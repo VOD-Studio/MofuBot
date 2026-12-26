@@ -1,5 +1,5 @@
 # 只列直接用到的，版本是一起测过的一组。torch 从哪里装由 Dockerfile 决定。
-torch==2.11.0
+torch==2.13.0
 torchaudio==2.11.0
 numpy==2.5.5
 scipy==1.18.1
