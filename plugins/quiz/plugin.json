@@ -1,0 +1,9 @@
+{
+	"id": "quiz",
+	"name": "知识挑战",
+	"version": "1.0.0",
+	"description": "根据本站的公开摘要猜标题，作答后查看得分与原文来源。",
+	"author": "MofuBot",
+	"protocol": 1,
+	"command": ["./plugin"]
+}
