@@ -29,6 +29,14 @@ make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 - 一笔提交只解决一个问题，带上它的测试、文档和更新日志。每一笔都能单独构建和回退。
 - 公共能力先提交，用到它的地方后提交。无关的修复和格式化另开一笔。
 
+## 官网
+
+`main` 有相关改动时，会构建 `site/` 并发布到两处：GitHub Pages，以及镜像 `ghcr.io/vod-studio/mofubot-site:latest`。镜像里只有静态页面和 nginx，监听 80 端口，绑定什么域名都不用重新构建。要放在自己的服务器上时运行它，并由前面的反向代理提供 HTTPS：
+
+```bash
+docker run -d --name mofubot-site --restart always --pull always -p 8080:80 ghcr.io/vod-studio/mofubot-site:latest
+```
+
 ## 发版
 
 版本号以 `CHANGELOG.md` 最上面的版本为准，不用手动打标签。
