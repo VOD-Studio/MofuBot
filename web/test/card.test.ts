@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Persona } from "../src/admin/api.ts";
-import { cardFromPng, personaFromCard } from "../src/admin/card.ts";
+import type { Persona } from "#admin/entities/persona/model/types.ts";
+import { cardFromPng, personaFromCard } from "#admin/pages/personas/lib/card.ts";
 
 const base: Persona = { id: "default", name: "Mofu", identity: "i", style: "s", greeting: "g", sticker_chance: 0.3 };
 const card = { spec: "chara_card_v2", data: { name: "小鲸", description: "{{char}}喜欢{{user}}", first_mes: "你好，{{user}}" } };

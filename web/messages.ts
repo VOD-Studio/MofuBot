@@ -1,6 +1,6 @@
 import ts from "typescript";
 
-/** 后台的界面文字直接用中文写在源码里。构建时把它们换成按语言查表的调用，译文在 src/admin/locales 里 */
+/** 后台的界面文字直接用中文写在源码里。构建时把它们换成按语言查表的调用，译文在 src/admin/shared/i18n/locales 里 */
 
 const CJK = /[\u3000-\u30ff\u4e00-\u9fff\uff00-\uffef]/;
 

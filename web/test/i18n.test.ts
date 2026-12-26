@@ -1,21 +1,21 @@
 import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
+import { language, served, servedIn, t, use } from "#admin/shared/i18n/i18n.ts";
 import { translate } from "../messages.ts";
-import { language, served, servedIn, t, use } from "../src/admin/i18n.ts";
 import { servedMessages } from "./served.ts";
 
 const src = new URL("../src/", import.meta.url).pathname;
 const locales = ["en", "ja"].map((name) => ({
 	name,
-	table: JSON.parse(readFileSync(`${src}admin/locales/${name}.json`, "utf8")),
+	table: JSON.parse(readFileSync(`${src}admin/shared/i18n/locales/${name}.json`, "utf8")),
 }));
 const holes = (text: string) => [...new Set(text.match(/\{\d+/g))].sort().join();
 
 afterEach(() => use({ ui: {}, server: {} }));
 
 test("每一处文字都有译文，也没有多余的", () => {
-	const files = globSync(["admin/**/*.{ts,tsx}", "shared/*.{ts,tsx}"], { cwd: src }).filter((f) => !f.endsWith("i18n.ts"));
+	const files = globSync(["admin/**/*.{ts,tsx}", "common/*.{ts,tsx}"], { cwd: src }).filter((f) => !f.endsWith("i18n.ts"));
 	const ui = new Set(files.flatMap((file) => translate(readFileSync(src + file, "utf8"), file).messages));
 	for (const { name, table } of locales) {
 		for (const [part, wanted] of [

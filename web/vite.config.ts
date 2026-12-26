@@ -14,10 +14,10 @@ const localized: Plugin = {
 	name: "localized",
 	enforce: "pre",
 	transform(code, id) {
-		if (!/\/src\/(admin|shared)\/.*\.tsx?$/.test(id) || id.endsWith("/i18n.ts")) return;
+		if (!/\/src\/(admin|common)\/.*\.tsx?$/.test(id) || id.endsWith("/i18n.ts")) return;
 		const out = translate(code, id);
 		if (out.messages.length === 0) return;
-		const runtime = new URL("./src/admin/i18n.ts", import.meta.url).pathname;
+		const runtime = new URL("./src/admin/shared/i18n/i18n.ts", import.meta.url).pathname;
 		return { code: `${out.code}\nimport { rich as __rich, t as __t } from ${JSON.stringify(runtime)};`, map: null };
 	},
 };
@@ -36,7 +36,7 @@ export default defineConfig(({ mode }) => ({
 					outDir: "dist",
 					emptyOutDir: false,
 					target: "es2022",
-					lib: { entry: "src/widget/main.tsx", formats: ["iife"], name: "__mofubotWidget", fileName: () => "widget.js" },
+					lib: { entry: "src/widget/app/main.tsx", formats: ["iife"], name: "__mofubotWidget", fileName: () => "widget.js" },
 				}
 			: {
 					outDir: "dist/admin",

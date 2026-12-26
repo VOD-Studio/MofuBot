@@ -29,7 +29,7 @@ docker run -d --name mofubot -p 8787:8787 -v mofubot:/data ghcr.io/vod-studio/mo
 
 后台有中文、英文和日文，默认跟随浏览器，可以在登录页或导航底部切换，选择保存在当前浏览器。运行日志、网站登记的功能名称、插件说明和人设内容保持原文，不影响 MofuBot 用什么语言说话。
 
-增加一种语言时，在 `web/src/admin/i18n.ts` 登记，并按现有文件的格式在 `web/src/admin/locales/` 添加译文。
+增加一种语言时，在 `web/src/admin/shared/i18n/i18n.ts` 登记，并按现有文件的格式在 `web/src/admin/shared/i18n/locales/` 添加译文。
 
 ## 从网站后台直接登录
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { zones } from "../src/admin/zones.ts";
+import { zones } from "#admin/widgets/site-settings/lib/zones.ts";
 
 test("时区按时差排列，自己所在的排在最前，常用城市能搜到", () => {
 	const [here, ...rest] = zones();

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Api } from "../src/widget/api.ts";
-import { Chat } from "../src/widget/chat.ts";
+import type { Api } from "#widget/features/chat/api/client.ts";
+import { Chat } from "#widget/features/chat/model/chat.ts";
 
 const hooks = () => ({ functions: new Map() });
 

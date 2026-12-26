@@ -1,0 +1,125 @@
+import type { ReactNode } from "react";
+import { cn } from "../lib/utils.ts";
+import { Sheet, SheetContent, SheetTitle } from "./base/sheet.tsx";
+import { Icon, type IconName, Tape } from "./icon.tsx";
+import { Column, Scroll, useWide } from "./scroll.tsx";
+import { TONES, type Tone } from "./tone.ts";
+
+/** 整个页面：标题行和内容。手机上标题直接写在格子布上，内容放在白卡片里 */
+export function Page({
+	title,
+	back,
+	badge,
+	view,
+	children,
+	actions,
+}: {
+	title: string;
+	back?: ReactNode;
+	badge?: ReactNode;
+	actions?: ReactNode;
+	/** 页面里当前的栏目，换栏目后从头显示 */
+	view?: string;
+	children: ReactNode;
+}) {
+	return (
+		<main className="flex min-w-0 flex-1 flex-col max-md:gap-5 max-md:px-2.5 max-md:pt-5 max-md:pb-32 md:my-4 md:mr-4 md:overflow-hidden md:rounded-[38px] md:bg-card md:shadow-[0_14px_30px_-14px_var(--shade)]">
+			<header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2.5 max-md:px-2.5 md:min-h-17.5 md:px-8 md:pt-6.5">
+				<div className="flex min-w-0 items-center gap-2">
+					{back}
+					<h1 className="min-w-0 truncate font-cute text-[32px]/11">
+						<span className="marked">{title}</span>
+					</h1>
+				</div>
+				{badge}
+				<div className="ml-auto flex max-w-full flex-wrap items-center gap-2.5">{actions}</div>
+			</header>
+			{/* 手机上跟着整个网页滚动，浏览器的地址栏才会收起来 */}
+			<Scroll
+				key={view}
+				className="grow max-md:[&>.scroll-view]:overflow-visible"
+				inner="flex min-h-full min-w-0 flex-col gap-6 max-md:rounded-[34px] max-md:bg-card max-md:p-4 max-md:shadow-[0_14px_30px_-14px_var(--shade)] md:px-8 md:pt-5 md:pb-8"
+			>
+				{children}
+			</Scroll>
+		</main>
+	);
+}
+
+/** 一块内容。有 tone 时是色块，dotted 是带圆点的操作区，都没有时直接放在页面上 */
+export function Card({
+	title,
+	hint,
+	icon,
+	actions,
+	tone,
+	dotted,
+	tape,
+	className,
+	children,
+}: {
+	title?: ReactNode;
+	hint?: ReactNode;
+	icon?: IconName;
+	actions?: ReactNode;
+	tone?: Tone;
+	dotted?: boolean;
+	tape?: boolean;
+	className?: string;
+	children?: ReactNode;
+}) {
+	return (
+		<section
+			className={cn(
+				"relative flex min-w-0 flex-col gap-4",
+				(tone || dotted) && "rounded-4xl p-5 [--field:var(--paper)] sm:p-6",
+				tone && TONES[tone],
+				dotted && "sheet-dots",
+				className,
+			)}
+		>
+			{tape && <Tape />}
+			{(title || actions) && (
+				<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+					{icon && <Icon name={icon} size={54} className="-my-1 -rotate-5" />}
+					<div className="min-w-0 flex-1 basis-40">
+						{title && <h2 className="wrap-anywhere font-cute text-[22px]/7.5">{title}</h2>}
+						{hint && <div className="wrap-anywhere text-mut text-sm">{hint}</div>}
+					</div>
+					{actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+				</div>
+			)}
+			{children}
+		</section>
+	);
+}
+
+/** 详情。屏幕够宽时是 Columns 里的一栏，手机上从底部升起，open 只影响手机 */
+export function Detail({
+	title,
+	open,
+	onClose,
+	className,
+	children,
+}: {
+	title: string;
+	open: boolean;
+	onClose: () => void;
+	className?: string;
+	children: ReactNode;
+}) {
+	if (useWide())
+		return (
+			<Column label={title} className={className}>
+				{children}
+			</Column>
+		);
+	return (
+		<Sheet open={open} onOpenChange={(next) => !next && onClose()}>
+			<SheetContent side="bottom" aria-describedby={undefined} className="max-h-[94dvh] gap-0">
+				<SheetTitle className="truncate py-5 pr-18 pl-5">{title}</SheetTitle>
+				<Scroll inner="px-4 pt-4 pb-[max(--spacing(5),env(safe-area-inset-bottom))]">{children}</Scroll>
+			</SheetContent>
+		</Sheet>
+	);
+}

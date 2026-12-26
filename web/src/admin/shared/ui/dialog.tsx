@@ -1,0 +1,76 @@
+import type { ReactNode } from "react";
+import { cn } from "../lib/utils.ts";
+import { useAction } from "./action.ts";
+import { Dialog as BaseDialog, DialogContent, DialogTitle } from "./base/dialog.tsx";
+import { Button } from "./button.tsx";
+import { Scroll } from "./scroll.tsx";
+
+/** 表单对话框，手机上从底部升起。没有 onSave 时只用来查看 */
+export function Dialog({
+	title,
+	onClose,
+	onSave,
+	saveLabel = "保存",
+	actions,
+	children,
+}: {
+	title: string;
+	onClose: () => void;
+	onSave?: () => Promise<unknown>;
+	saveLabel?: string;
+	/** 放在底部左侧的操作，例如删除 */
+	actions?: ReactNode;
+	children: ReactNode;
+}) {
+	const [state, run] = useAction();
+	return (
+		<BaseDialog open onOpenChange={(open) => !open && onClose()}>
+			{/* 填写时误点外面不会丢掉内容 */}
+			<DialogContent
+				aria-describedby={undefined}
+				onInteractOutside={(e) => onSave && e.preventDefault()}
+				// 用键盘调整顺序时，Esc 只取消这次移动
+				onEscapeKeyDown={(e) => document.querySelector("[data-dragging]") && e.preventDefault()}
+			>
+				<form
+					className="flex min-h-0 flex-col"
+					// 用 Tab 切换时浏览器不一定把整个控件滚到可见处，较高的输入框和绕回第一项时尤其如此
+					onKeyUp={(e) => e.key === "Tab" && e.target instanceof HTMLElement && e.target.scrollIntoView({ block: "nearest" })}
+					onSubmit={(event) => {
+						event.preventDefault();
+						event.stopPropagation();
+						void run(async () => {
+							await onSave?.();
+							onClose();
+						});
+					}}
+				>
+					<DialogTitle className="px-6 pt-6 pr-18 pb-3">{title}</DialogTitle>
+					<Scroll inner="flex flex-col gap-4.5 px-6 pt-1.5 pb-5">{children}</Scroll>
+					<footer className="flex flex-wrap justify-end gap-2.5 px-6 pt-3 pb-[max(--spacing(6),env(safe-area-inset-bottom))]">
+						{actions && <div className="mr-auto flex gap-2">{actions}</div>}
+						{onSave && <Button onClick={onClose}>取消</Button>}
+						<Button type="submit" kind="primary" state={state}>
+							{onSave ? saveLabel : "好"}
+						</Button>
+					</footer>
+				</form>
+			</DialogContent>
+		</BaseDialog>
+	);
+}
+
+/** 有改动时出现的保存按钮，跟随滚动，手机上停在底部导航之上 */
+export const SaveBar = ({ dirty, onSave }: { dirty: boolean; onSave: () => Promise<unknown> }) => (
+	<div
+		className={cn(
+			"pointer-events-none sticky bottom-28 z-10 flex justify-end transition-[opacity,translate,visibility] duration-300 md:bottom-8",
+			// 保存成功后先让按钮打完勾再收起
+			!dirty && "invisible translate-y-3 opacity-0 delay-700",
+		)}
+	>
+		<Button kind="primary" className="pointer-events-auto min-w-36" onClick={onSave}>
+			保存
+		</Button>
+	</div>
+);
