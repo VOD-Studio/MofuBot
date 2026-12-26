@@ -40,7 +40,7 @@ jobs:
 
   commits:
     name: Check commit messages
-    if: github.event_name == 'pull_request'
+    # 只在 PR 里检查，但条件要写在步骤上：整个任务被跳过时，GitHub 会连后面的 Release 一起跳过
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -48,7 +48,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - env:
+      - if: github.event_name == 'pull_request'
+        env:
           RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
         run: ./scripts/check-commits.sh "$RANGE"
 
@@ -101,8 +102,7 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
-          # 提交信息只在 PR 里检查，推送到 main 时跳过
-          for result in $RESULTS; do [ "$result" = success ] || [ "$result" = skipped ] || exit 1; done
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
 
   release:
     name: Release
