@@ -1,0 +1,62 @@
+[
+	{
+		"file": "hi.webp",
+		"description": "莫芙笑着朝你挥手",
+		"emotions": ["打招呼", "你好", "早上好", "欢迎"]
+	},
+	{
+		"file": "like.webp",
+		"description": "莫芙眨着眼竖起大拇指，旁边有星星",
+		"emotions": ["赞同", "很棒", "没问题", "收到"]
+	},
+	{
+		"file": "love.webp",
+		"description": "莫芙闭眼笑着用双手比心",
+		"emotions": ["喜欢", "感谢", "开心", "爱你"]
+	},
+	{
+		"file": "huh.webp",
+		"description": "莫芙歪着头，手指点着下巴",
+		"emotions": ["疑惑", "好奇", "思考", "没听懂"]
+	},
+	{
+		"file": "sweat.webp",
+		"description": "莫芙闭紧眼睛苦笑，头边冒出汗滴",
+		"emotions": ["尴尬", "无奈", "心虚", "抱歉"]
+	},
+	{
+		"file": "cry.webp",
+		"description": "莫芙张大嘴哭，眼泪飞了出来",
+		"emotions": ["大哭", "难过", "委屈", "遗憾"]
+	},
+	{
+		"file": "angry.webp",
+		"description": "莫芙鼓着脸叉手，头边冒着火气",
+		"emotions": ["生气", "不满", "哼"]
+	},
+	{
+		"file": "nap.webp",
+		"description": "莫芙坐在地上抱着小被子睡着了",
+		"emotions": ["困了", "晚安", "睡觉", "累了"]
+	},
+	{
+		"file": "eat.webp",
+		"description": "莫芙闭着眼抱着饭团开心地吃",
+		"emotions": ["吃饭", "饿了", "好吃", "满足"]
+	},
+	{
+		"file": "look.webp",
+		"description": "莫芙举着放大镜凑近看",
+		"emotions": ["查找", "看看", "围观", "认真"]
+	},
+	{
+		"file": "flag.webp",
+		"description": "莫芙笑着挥舞一面小旗",
+		"emotions": ["加油", "庆祝", "恭喜", "出发"]
+	},
+	{
+		"file": "roll.webp",
+		"description": "莫芙裹着云朵毯子，只露出笑脸",
+		"emotions": ["好冷", "舒服", "休息", "害羞"]
+	}
+]
