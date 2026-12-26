@@ -54,6 +54,12 @@ lint-web:
 boundaries: ## 检查没有引用具体网站或仓库之外的代码
 	./scripts/check-boundaries.sh
 
+# rhysd/actionlint 1.7.12 不识别 GitHub Actions 的 concurrency.queue。
+check-workflows: ## 校验工作流、交付脚本和 CI 门禁，需要 ShellCheck 和 jq
+	go run actionlint.kjanat.dev/cmd/actionlint@v1.17.1
+	shellcheck -x scripts/ci-*.sh scripts/test-ci-plan.sh scripts/publish-*.sh scripts/deploy-site.sh scripts/release-notes.sh
+	./scripts/test-ci-plan.sh
+
 ci: boundaries deps lint test ## 完整检查
 
 run: build ## 本地启动服务

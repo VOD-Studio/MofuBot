@@ -9,6 +9,7 @@
 ```bash
 make deps build  # 同时装好 git 钩子
 make ci          # 完整检查，提交前运行
+make check-workflows  # 改了工作流或发布脚本时运行，需要 ShellCheck 和 jq
 make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 ```
 
@@ -32,14 +33,16 @@ make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 
 ### CI 检查什么
 
+每个 PR 和 `main` 上的推送都会检查仓库规则。其余任务按[变更路径](scripts/ci-plan.sh)选择：改聊天窗口也要测内嵌它的 Go 服务，改官网页面不用构建主镜像，改翻唱服务可以单独测。移动文件同时看新旧位置，共享输入或未知路径按全量检查。`CI OK` 对照计划逐项核对；只有明确不需要的任务才能跳过。
+
 | 任务 | 内容 |
 | --- | --- |
-| Check repository rules | 仓库边界、工作流的写法、更新日志的版本号、提交说明和 PR 标题。改完 PR 标题后重跑这个任务 |
+| Check repository rules | 仓库边界、工作流、更新文件和版本递增、检查计划、提交说明和 PR 标题。改完 PR 标题后重跑这个任务 |
 | Go and SDK | Go 测试与静态检查，用 TypeScript SDK 连一次真正的服务，本地是 `make test-go test-sdk lint-go` |
 | Web and site | 全部 TypeScript 的类型与格式检查，后台和官网的测试，本地是 `make lint-web test-web` |
 | Test the cover service | 翻唱服务的测试 |
-| Build the image | 构建镜像，启动后等它变为健康 |
-| Scan dependencies | 依赖漏洞。只提醒，不拦合并 |
+| Build the image | 核对镜像内的版本和构建提交，启动服务并检查健康状态 |
+| Scan dependencies | 发现依赖漏洞时提醒；扫描工具运行出错会拦截合并 |
 
 ## 官网
 
@@ -77,6 +80,18 @@ gh workflow run site.yml --ref main
 
 已合并的版本目录不能再改。两个 PR 都开了 `0.2.3`，另一个先合并时，先同步 `main`，**只把自己新增的文件**移到 `changelog/0.2.4/`，不要重命名整个目录。运行 `./scripts/release-notes.sh --check origin/main` 复核：输出待发布的版本号，空输出表示不发主程序。
 
+### 合并与补发
+
+`main` 的 `CI OK` 通过后，发布任务排队执行，不用手动打标签：
+
+1. 只取本次 CI 验证过的镜像，推送 `ghcr.io/vod-studio/mofubot:<版本>`，对照远端摘要和镜像 ID。
+2. 创建指向该提交的 `v<版本>` 标签和 GitHub Release，附更新说明与镜像摘要。
+3. 只有当前最高版本才能更新 `latest`。补发旧版不会让使用 `latest` 的部署退回去。
+
+中断时在**原来的运行**里重跑失败的任务，复用已验证的镜像（保留 14 天）。如果既有标签指向别的提交或同版本镜像摘要冲突，停止发布并核对来源，不移动标签、不覆盖镜像。已经交付的内容有误时发下一个补丁版本。
+
+翻唱服务 `ghcr.io/vod-studio/mofubot-cover` 不跟主程序版本。`cover/` 的内容改变时按目录树标识复用或构建镜像，只有当前 `main` 上的那棵树能更新它的 `latest`。
+
 ## 仓库设置
 
 由管理员登录 `gh` 后运行一次，规则或设置改动后再运行一次：
@@ -93,12 +108,12 @@ gh workflow run site.yml --ref main
 
 | 对象 | 是否保护 | 规则 |
 | --- | --- | --- |
-| `main` | [是](.github/rulesets/main.json) | 不能删除或强制推送；只能通过 PR 用合并提交合并；`CI OK` 必须通过；评审对话必须全部解决 |
+| `main` | [是](.github/rulesets/main.json) | 不能删除或强制推送；只能通过 PR 用合并提交合并；分支须与 `main` 同步且 `CI OK` 通过；评审对话必须全部解决 |
 | `v*` 标签 | [是](.github/rulesets/release-tags.json) | 不能删除或移动，保证版本对应的源码不变 |
 | 其他分支 | 否 | 临时的工作分支，允许强制推送，合并后自动删除 |
 
 - 两条规则都没有例外名单，管理员也要遵守。
-- 必选检查只有 `CI OK`，它汇总了其余检查。新增检查时加进 `ci.yml` 里 `ci-ok` 的 `needs`，不用改规则。
+- 必选检查只有 `CI OK`。新增检查时同时更新 `ci.yml` 的 `ci-ok.needs`、[计划](scripts/ci-plan.sh)、[门禁](scripts/ci-gate.sh)和[门禁测试](scripts/test-ci-plan.sh)，不用改远端规则。
 - 不要求批准人数，否则只有一位维护者在线时无法合并。需要时把 `required_approving_review_count` 改为 `1`；要求由 [CODEOWNERS](.github/CODEOWNERS) 批准时，再把 `require_code_owner_review` 改为 `true`。
 
 ### 其他设置
