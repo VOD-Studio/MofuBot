@@ -112,7 +112,7 @@ The documentation is currently in Chinese. You can also read and [search it on t
 | Adjust personality, voice and stickers | [Personality and mood](docs/personas.md) · [Voice](docs/voice.md) · [Singing and covers](docs/songs.md) · [Stickers](docs/stickers.md) |
 | Have it chat in groups, keep a journal and set reminders | [Chat rooms](docs/rooms.md) · [Memory, journal and reminders](docs/memory.md) |
 | Choose models, control costs, use vision and images | [Models](docs/models.md) · [Prices and balances](docs/costs.md) · [Images](docs/images.md) |
-| Add web access, MCP servers, agents and plugins | [Web access, files and agents](docs/extensions.md) · [Plugins](docs/plugins.md) · [Writing plugins](sdk/plugin/README.md) |
+| Add web access, MCP servers, agents and plugins | [Web access, files and agents](docs/extensions.md) · [Plugins](docs/plugins.md) · [Official plugins](https://github.com/VOD-Studio/MofuBot-Plugins) · [Writing plugins](sdk/plugin/README.md) |
 | Find out why it is silent, offline or costing more | [Troubleshooting](docs/troubleshooting.md) |
 
 ## Run from source
