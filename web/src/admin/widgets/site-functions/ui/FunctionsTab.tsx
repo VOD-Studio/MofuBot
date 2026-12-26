@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Settings } from "#admin/entities/site/model/types.ts";
+import type { Settings, SiteFunction } from "#admin/entities/site/model/types.ts";
 import { amend, useData } from "#admin/shared/api/query.ts";
 import { cn } from "#admin/shared/lib/utils.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
@@ -9,7 +9,6 @@ import { Die, Icon } from "#admin/shared/ui/icon.tsx";
 import { Item, List } from "#admin/shared/ui/list.tsx";
 import { Column, Columns, Scroll } from "#admin/shared/ui/scroll.tsx";
 import { TONES } from "#admin/shared/ui/tone.ts";
-import type { SiteFunction } from "../model/types.ts";
 
 const RISK = {
 	read: { label: "只读", tone: "mint" },
@@ -85,6 +84,7 @@ export function FunctionsTab({ base }: { base: string }) {
 								<div className="mt-auto flex flex-wrap gap-1.5">
 									<Tag tone={risk.tone}>{risk.label}</Tag>
 									{f.public && <Tag tone="paper">访客可用</Tag>}
+									{f.grant && <Tag tone="paper">要站长授权</Tag>}
 									{f.admin && <Tag tone="paper">仅管理员</Tag>}
 									{f.target === "page" && <Tag tone="paper">在页面里执行</Tag>}
 								</div>

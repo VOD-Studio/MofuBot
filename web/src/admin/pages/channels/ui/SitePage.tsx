@@ -8,6 +8,7 @@ import { Page } from "#admin/shared/ui/page.tsx";
 import { Tabs } from "#admin/shared/ui/tabs.tsx";
 import { ContentTab } from "#admin/widgets/site-content/ui/ContentTab.tsx";
 import { FunctionsTab } from "#admin/widgets/site-functions/ui/FunctionsTab.tsx";
+import { GrantsTab } from "#admin/widgets/site-grants/ui/GrantsTab.tsx";
 import { SettingsTab } from "#admin/widgets/site-settings/ui/SettingsTab.tsx";
 import { type TabId, tabOf } from "../model/tabs.ts";
 import { Back } from "./Back.tsx";
@@ -15,6 +16,7 @@ import { Back } from "./Back.tsx";
 const TABS: Record<TabId, { label: string; Tab: ComponentType<{ base: string; site: Site }> }> = {
 	settings: { label: "设置", Tab: SettingsTab },
 	functions: { label: "功能", Tab: FunctionsTab },
+	grants: { label: "权限", Tab: GrantsTab },
 	content: { label: "内容检索", Tab: ContentTab },
 };
 

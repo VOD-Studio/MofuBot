@@ -2,6 +2,7 @@
 const NEEDS = {
 	settings: ["settings", "personas", "prompts"],
 	functions: ["functions", "settings"],
+	grants: ["grants", "functions", "settings"],
 	content: ["documents"],
 };
 const SHARED = new Set(["personas", "prompts"]);

@@ -48,7 +48,7 @@ export const Area = ({
 	onChange,
 	rows = 3,
 	...rest
-}: Value<string> & Pick<ComponentProps<"textarea">, "rows" | "required" | "placeholder" | "aria-label">) => (
+}: Value<string> & Pick<ComponentProps<"textarea">, "rows" | "required" | "placeholder" | "maxLength" | "aria-label">) => (
 	<textarea
 		{...useField()}
 		{...rest}

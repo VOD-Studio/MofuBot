@@ -19,6 +19,8 @@ export interface Settings {
 	widget: { enabled: boolean; color: string; position: string };
 	limits: { guest_messages: number; user_messages: number; tokens: number; pictures: number; voices: number; songs: number };
 	disabled_functions: string[];
+	/** 站长授权过的功能只听管理员的 */
+	grant_admin_only: boolean;
 	guests_allowed: boolean;
 	retention_days: number;
 	memory: boolean;
@@ -26,6 +28,24 @@ export interface Settings {
 	journal: JournalSettings;
 	/** 改写过的场景说明，空字符串使用内置的 */
 	prompts: Record<string, string>;
+}
+export interface SiteFunction {
+	name: string;
+	title: string;
+	description: string;
+	group?: string;
+	risk: "read" | "write" | "confirm";
+	target?: string;
+	public?: boolean;
+	admin?: boolean;
+	/** 要站长在网站上同意之后才能用 */
+	grant?: boolean;
+}
+/** 站长现在授权的功能，以及最近一次申请 */
+export interface Grants {
+	all: boolean;
+	functions: string[];
+	request: { all?: boolean; functions?: string[]; reason?: string; requested_at: string; answered_at?: string } | null;
 }
 export interface JournalSettings {
 	diary: boolean;
