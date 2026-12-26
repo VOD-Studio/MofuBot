@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -129,18 +130,23 @@ func (s *Service) Run(ctx context.Context) {
 	if err := s.InstallBuiltin(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("添加内置表情失败", "error", err)
 	}
+	var next time.Time
 	for {
-		wait := 24 * time.Hour
+		full := !time.Now().Before(next)
+		if full {
+			next = time.Now().Add(24 * time.Hour)
+		}
 		sync, stop := context.WithCancel(ctx)
 		s.mu.Lock()
 		s.stop = stop
 		s.mu.Unlock()
-		err := s.SyncKits(sync)
+		err := s.syncKits(sync, full)
 		interrupted := sync.Err() != nil
 		stop()
+		wait := time.Until(next)
 		if err != nil && !interrupted {
 			slog.Warn("同步在线表情套组失败，稍后重试", "error", err)
-			wait = 10 * time.Minute
+			wait = min(wait, 10*time.Minute)
 		}
 		select {
 		case <-ctx.Done():
@@ -207,7 +213,11 @@ func validKit(raw string) error {
 // SyncKits 让表情库与设置里的在线套组一致：下载新增和更新的图片，移除作者撤下的图片。
 // 管理员删除或拒绝过的表情保持原样。去掉的套组移除它的表情，停用的分组保留已有的、不再更新。
 // 一个套组失败不影响其余的。
-func (s *Service) SyncKits(ctx context.Context) error {
+func (s *Service) SyncKits(ctx context.Context) error { return s.syncKits(ctx, true) }
+
+// syncKits 只联系还没有完成的套组，full 为真时全部重新检查。作者的网站和 GitHub 都限制请求次数，
+// 改一个开关不能把全部套组重查一遍。
+func (s *Service) syncKits(ctx context.Context, full bool) error {
 	config, err := s.Settings(ctx)
 	if err != nil {
 		return err
@@ -228,8 +238,19 @@ func (s *Service) SyncKits(ctx context.Context) error {
 	if err := s.saveKits(ctx, states); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	if full {
+		for _, state := range states {
+			s.pending[state.URL] = true
+		}
+	}
+	due := maps.Clone(s.pending)
+	s.mu.Unlock()
 	var errs []error
 	for _, state := range states {
+		if !due[state.URL] {
+			continue
+		}
 		err := s.syncKit(ctx, config, state, states)
 		if ctx.Err() != nil {
 			return ctx.Err() // 进度留给下一次同步更新
@@ -243,6 +264,13 @@ func (s *Service) SyncKits(ctx context.Context) error {
 				v.Error = err.Error()
 			}
 		})
+		if err == nil {
+			s.mu.Lock()
+			if ctx.Err() == nil {
+				delete(s.pending, state.URL)
+			}
+			s.mu.Unlock()
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -256,7 +284,7 @@ func (s *Service) saveKits(ctx context.Context, keep []*kitState) error {
 		}
 	}
 	raw, _ := json.Marshal(used)
-	if _, err := s.db.Write.ExecContext(ctx, `DELETE FROM stickers WHERE source = ? AND id NOT IN (SELECT value FROM json_each(?))`, SourceKit, string(raw)); err != nil {
+	if _, err := s.db.Write.ExecContext(ctx, `DELETE FROM stickers WHERE id IN (SELECT id FROM stickers WHERE source = ? AND id NOT IN (SELECT value FROM json_each(?)))`, SourceKit, string(raw)); err != nil {
 		return err
 	}
 	return s.db.SetSetting(ctx, kitsKey, keep)

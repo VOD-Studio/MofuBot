@@ -3,8 +3,10 @@ package sticker
 import (
 	"bytes"
 	"crypto/sha1" // #nosec G505 -- 与清单的指纹格式一致
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/gif"
@@ -24,6 +26,7 @@ type fakeKit struct {
 	metas []map[string]any
 	fail  bool
 	gifs  int
+	asked int // 读取清单的次数
 }
 
 func (k *fakeKit) add(name, emotion, dir string, shade uint8) {
@@ -39,6 +42,7 @@ func (k *fakeKit) add(name, emotion, dir string, shade uint8) {
 func (k *fakeKit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/kit.json":
+		k.asked++
 		_ = json.NewEncoder(w).Encode(map[string]any{"schema": "sticker-kit/1", "kit": "fish", "packs": []map[string]string{{"key": "鱼", "title": "小鱼"}}, "stickers": k.metas,
 			"attribution": map[string]any{"author": "作者", "links": []map[string]string{{"url": "javascript:alert(1)"}, {"url": "https://author.example"}}}})
 	case r.URL.Path == "/api/kit/fish":
@@ -296,5 +300,68 @@ func TestUpgradeSingleKit(t *testing.T) {
 	list, err := s.List(t.Context())
 	if err != nil || len(list) != 1 || list[0].Status != StatusRejected || kit.gifs != 0 || !slices.Equal(list[0].Groups, []string{address + "#鱼"}) {
 		t.Errorf("不应重新下载或丢掉审核结果：%+v %v", list, err)
+	}
+}
+
+// 改开关只联系需要更新的套组，否则几十个套组每点一次就重查一遍，很快会被限流。
+func TestToggleSyncsOnlyThatKit(t *testing.T) {
+	first, second := &fakeKit{files: map[string][]byte{}}, &fakeKit{files: map[string][]byte{}}
+	first.add("甲", "开心", "", 1)
+	second.add("乙", "生气", "", 2)
+	a, b := httptest.NewTLSServer(first), httptest.NewTLSServer(second)
+	defer a.Close()
+	defer b.Close()
+	s := New(openTest(t), nil)
+	s.client = a.Client()
+	s.client.Transport.(*http.Transport).TLSClientConfig.InsecureSkipVerify = true // #nosec G402 -- 两个测试服务器
+	kits := []string{a.URL + "/kit.json", b.URL + "/kit.json"}
+	save := func(want string, off ...string) {
+		t.Helper()
+		if err := s.SaveSettings(t.Context(), Settings{Kits: kits, Off: off}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.syncKits(t.Context(), false); err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprint(first.asked, second.asked); got != want {
+			t.Errorf("停用 %v 后两个套组各联系了 %s 次，应为 %s", off, got, want)
+		}
+	}
+	save("1 1")
+	<-s.kick
+	save("1 1", packID(kits[0], "鱼"))
+	if len(s.kick) != 0 {
+		t.Error("停用已经装好的分组不需要同步")
+	}
+	save("2 1")
+
+	first.fail = true
+	first.add("丙", "困惑", "", 3)
+	if err := s.SyncKits(t.Context()); err == nil {
+		t.Error("应报告失败的套组")
+	}
+	first.fail = false
+	save("4 2") // 重试只联系上次失败的
+}
+
+// 图片存在行的中间，查列表时读到它就要读完整个表情库，几百 MB 的库会让每次操作卡住很久。
+func TestListSkipsImages(t *testing.T) {
+	db := openTest(t)
+	for _, query := range []string{
+		`SELECT ` + columns + ` FROM stickers ORDER BY status <> 'pending', created_at DESC, id`,
+		`SELECT ` + columns + ` FROM stickers WHERE status = 'approved'`,
+		`SELECT id FROM stickers WHERE source = 'kit'`,
+		`SELECT id FROM stickers WHERE source <> 'kit' AND status <> 'rejected' ORDER BY uses DESC, created_at DESC`,
+	} {
+		plan, err := store.Query(t.Context(), db.Read, func(r *sql.Rows) (v string, err error) {
+			var skip int
+			return v, r.Scan(&skip, &skip, &skip, &v)
+		}, `EXPLAIN QUERY PLAN `+query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(plan[0], "COVERING INDEX") {
+			t.Errorf("%s\n没有只用索引：%v", query, plan)
+		}
 	}
 }
