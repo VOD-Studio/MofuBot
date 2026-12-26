@@ -34,13 +34,27 @@ test("站内链接、锚点和图片都存在", () => {
 	// 代码示例里的地址不是链接
 	for (const { path, html } of pages)
 		for (const [, url = ""] of html.replace(/<code.*?<\/code>/gs, "").matchAll(/\s(?:href|src|srcset)="([^"]*)"/g))
-			check(path, url);
+			for (const one of url.split(", ")) check(path, one.replace(/ \d+w$/, ""));
 	for (const name of readdirSync(join(dist, "_astro")).filter((file) => file.endsWith(".css")))
 		for (const [, url = ""] of readFileSync(join(dist, "_astro", name), "utf8").matchAll(/url\(["']?([^"')]+)/g))
 			check(name, url);
 	const sections: Section[] = JSON.parse(readFileSync(join(dist, "search.json"), "utf8"));
 	for (const { url } of sections) check("search.json", base + url);
 	assert.deepEqual(broken, []);
+});
+
+test("标题用到的字都在裁好的字体里", () => {
+	for (const { path, html } of pages) {
+		const range = /unicode-range:([^}]+)}/.exec(html)?.[1]?.split(",") ?? [];
+		const known = new Set(range.map((code) => String.fromCodePoint(Number.parseInt(code.slice(2), 16))));
+		assert.ok(known.size > 100, `${path} 没有标题字体`);
+		const titles = [...html.matchAll(/<h[1-3][ >].*?<\/h[1-3]>/gs)].map(([title]) => title.replace(/<[^>]*>/g, "")).join("");
+		assert.deepEqual(
+			[...titles].filter((char) => /\p{Script=Han}/u.test(char) && !known.has(char)),
+			[],
+			path,
+		);
+	}
 });
 
 test("脚本里用到的图片都存在", () => {

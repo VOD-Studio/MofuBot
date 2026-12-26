@@ -1,14 +1,41 @@
 ---
+import { Image } from "astro:assets";
+import type { ImageMetadata } from "astro";
 import type { HTMLAttributes } from "astro/types";
 import { url } from "../lib/site.ts";
 
-/** public/img 里的一张图。宽高必须写明，加载时周围的内容才不会移动。 */
+/**
+ * 一张图。大图放在 src/img，构建时压成几种宽度，浏览器按显示的大小取用；
+ * 小图放在 public/img，脚本和样式也按地址使用。宽高必须写明，加载时周围的内容才不会移动。
+ */
 interface Props extends Omit<HTMLAttributes<"img">, "src"> {
 	name: string;
 	width: number;
 	height: number;
+	/** 显示的宽度，用来挑选下载哪一张。省略时，屏幕放得下就按 width 算 */
+	sizes?: string;
 }
-const { name, alt = "", loading = "lazy", ...rest } = Astro.props;
+const { name, alt = "", loading = "lazy", sizes, width, height, ...rest } = Astro.props;
+const files = import.meta.glob<ImageMetadata>("../img/*.webp", { eager: true, import: "default" });
+const file = files[`../img/${name}.webp`];
+const shown = sizes ?? `(max-width: ${width}px) 100vw, ${width}px`;
 ---
 
-<img src={url(`img/${name}.webp`)} {alt} {loading} {...rest} />
+{
+	file ? (
+		<Image
+			src={file}
+			format="avif"
+			quality={55}
+			widths={[480, 960, 1440, 1920].filter((w) => w < file.width).concat(file.width)}
+			sizes={loading === "lazy" ? `auto, ${shown}` : shown}
+			{alt}
+			{loading}
+			{width}
+			{height}
+			{...rest}
+		/>
+	) : (
+		<img src={url(`img/${name}.webp`)} {alt} {loading} {width} {height} {...rest} />
+	)
+}
