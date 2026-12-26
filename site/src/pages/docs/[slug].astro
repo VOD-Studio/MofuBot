@@ -26,7 +26,7 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 		<details class="doc-side" open>
 			<summary>文档目录</summary>
 			<div class="seg" role="group" aria-label="看哪一部分">
-				{PARTS.map((part) => <button type="button" data-tab={part.name} aria-pressed={String(part.name === doc.part)}>{part.name}</button>)}
+				{PARTS.map((part) => <button type="button" data-tab={part.name} aria-pressed={part.name === doc.part}>{part.name}</button>)}
 			</div>
 			<Search compact />
 			{

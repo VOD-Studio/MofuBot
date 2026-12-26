@@ -877,28 +877,41 @@ a.card:hover {
 	--astro-code-token-punctuation: #d9cdec;
 	--astro-code-token-comment: #b3a5d1;
 	--astro-code-token-link: #ffc9b5;
-	position: relative;
-	background: #332a49;
+	overflow: hidden;
+	background: #342a4b;
 	color: #f3edfb;
-	border-radius: 20px;
+	border-radius: 22px;
 }
+.code header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 46px;
+	padding: 0 8px 0 20px;
+	background: #40345b;
+	font-size: 14px;
+	color: #cfc4e4;
+}
+/* 长行折到下一行，不用横着拖。Shiki 在行内样式里写了不折行 */
 .code pre {
 	margin: 0;
-	overflow-x: auto;
-	padding: 20px 22px 8px;
+	padding: 16px 20px 18px;
 	font: 14px / 1.75 var(--mono);
 	tab-size: 2;
+	white-space: pre-wrap !important;
+	overflow-wrap: anywhere;
 }
 .copy {
-	display: block;
-	min-height: 44px;
-	margin-left: 10px;
-	padding: 0 12px;
+	min-height: 38px;
+	padding: 0 14px;
 	border: 0;
+	border-radius: 13px;
 	background: none;
-	color: #ffc9b5;
-	font-size: 14px;
+	color: #ffb39a;
 	font-weight: 700;
+}
+.copy:hover {
+	background: #4e416c;
 }
 .note {
 	display: flex;
@@ -1351,11 +1364,9 @@ td {
 	margin-top: 8px;
 }
 .docs-parts a {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 0 14px;
-	padding: 12px 18px;
+	display: block;
+	padding: 11px 18px;
+	line-height: 1.6;
 	border-radius: 20px;
 	background: light-dark(rgb(255 255 255 / 0.78), rgb(255 255 255 / 0.07));
 	color: var(--ink);
@@ -1368,6 +1379,7 @@ td {
 	font-weight: 700;
 }
 .docs-parts span {
+	display: block;
 	color: var(--mut);
 	font-size: 15px;
 }
@@ -1525,6 +1537,39 @@ td {
 .prose li {
 	margin-bottom: 6px;
 }
+.prose ol {
+	list-style: none;
+	padding: 0;
+	counter-reset: step;
+}
+.prose ol > li {
+	position: relative;
+	padding: 0 0 14px 52px;
+	margin: 0;
+	counter-increment: step;
+}
+.prose ol > li::before {
+	content: counter(step);
+	position: absolute;
+	left: 0;
+	top: -4px;
+	display: grid;
+	place-items: center;
+	width: 36px;
+	height: 36px;
+	border-radius: 13px;
+	background: light-dark(#ffd9c9, #6b4438);
+	font: 500 19px var(--cute);
+}
+.prose blockquote {
+	margin: 22px 0;
+	padding: 16px 22px;
+	border-radius: 24px;
+	background: light-dark(#fff1c9, #4f4030);
+}
+.prose blockquote p {
+	margin: 0;
+}
 .prose li::marker {
 	color: var(--coral);
 }
@@ -1538,9 +1583,29 @@ td {
 	padding: 2px 6px;
 	overflow-wrap: anywhere;
 }
+.prose .scroll {
+	border-radius: 24px;
+	background: var(--card);
+}
 .prose table {
 	font-size: 15px;
 	min-width: 480px;
+}
+.prose :is(th, td) {
+	padding: 12px 18px;
+	border: 0;
+}
+.prose th {
+	background: var(--sky);
+	font-size: 14px;
+	color: var(--mut);
+}
+/* 变量名和接口地址整个留在一行，太宽时表格横向滚动 */
+.prose td code {
+	overflow-wrap: normal;
+}
+.prose tbody tr + tr > * {
+	border-top: 2px solid var(--paper);
 }
 .near {
 	display: grid;

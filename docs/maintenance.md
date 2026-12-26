@@ -15,7 +15,9 @@
    ```bash
    docker pull ghcr.io/vod-studio/mofubot:latest
    docker rm -f mofubot
-   docker run -d --name mofubot -p 8787:8787 -v mofubot:/data ghcr.io/vod-studio/mofubot:latest
+   docker run -d --name mofubot -p 8787:8787 \
+     -v mofubot:/data \
+     ghcr.io/vod-studio/mofubot:latest
    ```
 
 后台左侧显示当前安装的版本号，手机上在“更多”里，可以对照[更新日志](../CHANGELOG.md)查看这版的变化。“系统 → 维护”还显示构建时的提交、已经运行的时间、占用的空间和上次备份的时间。
