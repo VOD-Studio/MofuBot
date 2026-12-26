@@ -146,22 +146,52 @@ export function Columns({ at = "lg", className, children }: { at?: "lg" | "xl"; 
 	);
 }
 
-/** Columns 里的一栏 */
-export function Column({ label, className, children }: { label?: string; className?: string; children: ReactNode }) {
-	const apart = useContext(Apart);
-	return apart ? (
-		<Scroll
-			role={label ? "region" : undefined}
-			aria-label={label}
-			className="-mx-4 last:-mr-8 last:[&>.scroll-view>*]:pr-8"
-			inner={cn("flex min-h-full flex-col px-4 pt-5 pb-8", className)}
-		>
-			{children}
-		</Scroll>
-	) : (
-		// biome-ignore lint/a11y/useAriaPropsSupportedByRole: 有名称时角色是 region
-		<div role={label ? "region" : undefined} aria-label={label} className={cn("flex min-w-0 flex-col", className)}>
-			{children}
+/** 这一栏是不是自己滚动，不是时跟着页面滚动 */
+export const useApart = () => useContext(Apart);
+
+/**
+ * Columns 里的一栏。pin 是决定“看什么”的那部分，固定在上面，只有 children 滚动；view 变了从头显示。
+ * 跟着页面滚动时 pin 停在顶上，太高的东西不要放进来
+ */
+export function Column({
+	label,
+	pin,
+	view,
+	className,
+	children,
+}: {
+	label?: string;
+	pin?: ReactNode;
+	view?: string;
+	className?: string;
+	children: ReactNode;
+}) {
+	const apart = useApart();
+	const named = { role: label ? "region" : undefined, "aria-label": label };
+	if (!apart)
+		return (
+			<div {...named} className={cn("flex min-w-0 flex-col", className)}>
+				{/* 停住时上沿会被页面的渐隐盖住，留出的空白正好在那里 */}
+				{pin && <div className="sticky top-0 z-10 -mt-3 bg-card pt-3 pb-2 md:-mt-6 md:pt-6">{pin}</div>}
+				{children}
+			</div>
+		);
+	if (!pin)
+		return (
+			<Scroll
+				{...named}
+				className="-mx-4 last:-mr-8 last:[&>.scroll-view>*]:pr-8"
+				inner={cn("flex min-h-full flex-col px-4 pt-5 pb-8", className)}
+			>
+				{children}
+			</Scroll>
+		);
+	return (
+		<div {...named} className="-mx-4 flex min-h-0 min-w-0 flex-col">
+			<div className="shrink-0 px-4 pt-5 pb-2">{pin}</div>
+			<Scroll key={view} className="grow" inner={cn("flex min-h-full flex-col px-4 pt-2 pb-8", className)}>
+				{children}
+			</Scroll>
 		</div>
 	);
 }

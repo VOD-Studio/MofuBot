@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { FACE } from "#common/face.ts";
 import { cn } from "../lib/utils.ts";
 import { ICONS, type IconName } from "./icons.ts";
+import { TONES, type Tone } from "./tone.ts";
 
 export type { IconName };
 
@@ -25,6 +26,10 @@ export const Icon = ({ name, size, className }: { name: IconName; size: number; 
 const DIES = ["#8fcdff", "#ffd968", "#8fe3c6", "#c9b5ff", "#ffbe92", "#ffa6c1"];
 /** 由名字得到的序号，同一个名字在各处都是同一种颜色 */
 const hash = (text: string) => [...text].reduce((sum, c) => (sum * 31 + (c.codePointAt(0) ?? 0)) >>> 0, 7);
+
+const TINTS: Tone[] = ["sky", "lemon", "mint", "lilac", "peach", "pink"];
+/** 和 Die 同一个颜色的浅底色 */
+export const tintOf = (name: string) => TONES[TINTS[hash(name) % TINTS.length] as Tone];
 
 /** 写着首字的小方块，用来区分没有图片的条目。round 时是圆的，用来表示人 */
 export const Die = ({

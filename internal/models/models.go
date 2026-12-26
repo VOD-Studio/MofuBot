@@ -1197,6 +1197,8 @@ func (s *Service) record(call Call, m Model, u llm.Usage, start time.Time, callE
 // UsageRow 是按日期、网站、任务和模型汇总的用量。
 type UsageRow struct {
 	Day string `json:"day"`
+	// Hour 是当地的几点，只看一天时才按小时分开，其余为 0。
+	Hour int `json:"hour"`
 	// Site 是网站名称，与网站无关的调用为空。
 	Site string `json:"site"`
 	Task string `json:"task"`
@@ -1227,22 +1229,22 @@ type Failure struct {
 
 const (
 	// usageFrom 用现在的名称合并改过名的模型，?1 是起始时间，?2 是当地时间比 UTC 早的秒数。
-	usageFrom = `WITH u AS (SELECT l.*, date(l.created_at + ?2, 'unixepoch') AS day, coalesce(nullif(m.name, ''), m.model, l.model_name) AS model,
+	usageFrom = `WITH u AS (SELECT l.*, date(l.created_at + ?2, 'unixepoch') AS day, CAST(strftime('%H', l.created_at + ?2, 'unixepoch') AS INTEGER) AS hour, coalesce(nullif(m.name, ''), m.model, l.model_name) AS model,
 			l.error LIKE '%context canceled%' AS stopped
 		FROM usage_log l LEFT JOIN models m ON m.id = l.model_id WHERE l.created_at >= ?1) `
 	maxFailures = 200
 )
 
-// Usage 汇总最近若干天的用量和失败原因，offset 是当地时间与 UTC 的差，用来划分日期。
+// Usage 汇总最近若干天的用量和失败原因，offset 是当地时间与 UTC 的差，用来划分日期。只看一天时再按小时分开。
 func (s *Service) Usage(ctx context.Context, days int, offset time.Duration) ([]UsageRow, []Failure, error) {
 	shift := int64(offset / time.Second)
 	today := (time.Now().Unix() + shift) / 86400
 	since := (today-int64(days)+1)*86400 - shift
 	rows, err := store.Query(ctx, s.db.Read, func(rows *sql.Rows) (r UsageRow, err error) {
-		err = rows.Scan(&r.Day, &r.Site, &r.Task, &r.Model, &r.Calls, &r.Errors, &r.Stopped, &r.Input, &r.Output, &r.Cached, &r.Cost, &r.AvgMS)
+		err = rows.Scan(&r.Day, &r.Hour, &r.Site, &r.Task, &r.Model, &r.Calls, &r.Errors, &r.Stopped, &r.Input, &r.Output, &r.Cached, &r.Cost, &r.AvgMS)
 		return r, err
-	}, usageFrom+`SELECT day, coalesce(s.name, ''), task, u.model, count(*), sum(error <> '' AND NOT stopped), sum(stopped), sum(input_tokens), sum(output_tokens), sum(cached_tokens), sum(cost), avg(duration_ms)
-		FROM u LEFT JOIN sites s ON s.id = u.site_id GROUP BY day, u.site_id, task, u.model ORDER BY day DESC, sum(cost) DESC`, since, shift)
+	}, usageFrom+`SELECT day, iif(?3 = 1, hour, 0) AS at, coalesce(s.name, ''), task, u.model, count(*), sum(error <> '' AND NOT stopped), sum(stopped), sum(input_tokens), sum(output_tokens), sum(cached_tokens), sum(cost), avg(duration_ms)
+		FROM u LEFT JOIN sites s ON s.id = u.site_id GROUP BY day, at, u.site_id, task, u.model ORDER BY day DESC, at DESC, sum(cost) DESC`, since, shift, days)
 	if err != nil {
 		return nil, nil, err
 	}
