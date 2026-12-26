@@ -1135,6 +1135,9 @@
 		"换好了，下一句话就由它来说": "Switched. It says the next line"
 	},
 	"server": {
+		"无法确定当前网站或对话": "Could not identify the current site or conversation.",
+		"读不到活动记录，请联系管理员检查存档": "Could not read activity records. Ask the administrator to check the saved data.",
+		"活动记录没有保存，请联系管理员检查数据目录": "Activity records were not saved. Ask the administrator to check the data directory.",
 		"参数不对，需要 song 或 lyrics": "Invalid arguments, song or lyrics is required",
 		"lyrics 需要 4 到 300 字": "lyrics must be 4 to 300 characters",
 		"歌词含有不能发送的词": "The lyrics contain blocked words",
