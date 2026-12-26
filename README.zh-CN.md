@@ -64,7 +64,7 @@ flowchart LR
 2. 打开 <http://localhost:8787/admin/>，用凭据进入，在“能力 → 模型”里选择服务商并粘贴密钥。
 3. 在“机器人”页右边和它试聊；要让它上班，在“渠道”里给它加一个地方。
 
-正式使用时放在支持 HTTPS 的反向代理后面，并固定版本号，见[部署与维护](docs/operations.md)。
+正式使用时放在支持 HTTPS 的反向代理后面，并固定版本号，见[部署](docs/operations.md)和[备份与升级](docs/maintenance.md)。
 
 ## 接入你的网站
 
@@ -95,7 +95,7 @@ await bot.run(signal);
 | TypeScript | [`sdk/typescript`](sdk/typescript)，需要 Node.js 22.18+，还没有发布到 npm |
 | 其他语言 | 按[接入协议](protocol/README.md)直接发 HTTP 请求 |
 
-登录身份、操作确认和窗口外观见[接入网站](docs/integration.md)。
+登录身份和操作确认见[接入网站](docs/integration.md)，窗口外观见[放上聊天窗口](docs/widget.md)。
 
 <p align="center"><img src="docs/images/chat.webp" alt="聊天窗口：下单前先请用户确认" width="320"></p>
 
@@ -105,14 +105,15 @@ await bot.run(signal);
 
 | 想做什么 | 看这里 |
 | --- | --- |
-| 把网站接进来 | [接入网站](docs/integration.md) · [接入协议](protocol/README.md) |
-| 选模型、控制费用、看图画图和语音 | [模型](docs/models.md) |
-| 调整性格、记忆和表情包 | [机器人、记忆与表情包](docs/personas.md) |
-| 让它在群里聊天、写日记、提醒 | [聊天室、日记、提醒与待办](docs/rooms.md) |
-| 接入 Telegram、QQ、微信 | [其他聊天平台](docs/platforms.md) |
-| 联网、MCP、智能体 | [联网、文件、MCP、智能体与插件](docs/extensions.md) |
-| 自己写插件 | [编写插件](sdk/plugin/README.md) |
-| 部署、备份和排查 | [部署与维护](docs/operations.md) |
+| 部署，配好第一个模型 | [部署](docs/operations.md) · [第一次打开后台](docs/getting-started.md) |
+| 备份、升级、换服务器 | [备份、升级与搬家](docs/maintenance.md) |
+| 把网站接进来 | [接入网站](docs/integration.md) · [放上聊天窗口](docs/widget.md) · [接入协议](protocol/README.md) |
+| 接入 QQ、Telegram、微信 | [接入聊天平台](docs/platforms.md) · [对外接口](docs/platform-api.md) |
+| 调整性格、声音和表情 | [性格与心情](docs/personas.md) · [声音](docs/voice.md) · [唱歌与翻唱](docs/songs.md) · [表情包](docs/stickers.md) |
+| 让它在群里聊天、写日记、提醒 | [聊天室](docs/rooms.md) · [记忆、日记与提醒](docs/memory.md) |
+| 选模型、控制费用、看图画图 | [选模型](docs/models.md) · [价格与余额](docs/costs.md) · [看图与画图](docs/images.md) |
+| 联网、MCP、智能体和插件 | [联网、文件与智能体](docs/extensions.md) · [插件](docs/plugins.md) · [写插件](sdk/plugin/README.md) |
+| 它不回话、连不上、花费变多 | [常见问题](docs/troubleshooting.md) |
 
 ## 从源码运行
 
@@ -139,4 +140,4 @@ MOFUBOT_SITE_KEY=<站点密钥> make example
 
 ## 许可证
 
-[MIT](LICENSE)。在线表情套组不在本仓库里，使用前先看[作者的许可](docs/personas.md#在线套组)；翻唱服务的镜像含有 Seed-VC，整体按 [GPL-3.0](cover/README.md) 分发。
+[MIT](LICENSE)。在线表情套组不在本仓库里，使用前先看[作者的许可](docs/stickers.md#在线套组)；翻唱服务的镜像含有 Seed-VC，整体按 [GPL-3.0](cover/README.md) 分发。

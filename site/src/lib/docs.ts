@@ -1,28 +1,92 @@
-export type Doc = { group: string; file: string; slug: string; title: string; icon: string; description: string };
+import { REPO } from "./project.ts";
 
-const doc = (group: string, file: string, slug: string, title: string, icon: string, description: string): Doc => ({
-	group,
-	file,
-	slug,
-	title,
-	icon,
-	description,
-});
+export type Doc = { part: string; group: string; file: string; slug: string; title: string; description: string };
 
-/** 出现在文档站里的文件，顺序就是目录的顺序。路径从仓库根目录算起。 */
-export const DOCS = [
-	doc("开始", "docs/operations.md", "operations", "部署与维护", "server", "用容器运行、配置、备份和排查"),
-	doc("开始", "docs/integration.md", "integration", "接入网站", "plug", "用 SDK 连接网站，放上聊天窗口"),
-	doc("使用", "docs/models.md", "models", "模型", "ask", "选模型、控制费用、看图画图和语音"),
-	doc("使用", "docs/personas.md", "personas", "机器人、记忆与表情包", "heart", "性格、心情、声线和长期记忆"),
-	doc("使用", "docs/rooms.md", "rooms", "聊天室、日记与提醒", "group", "在群里聊天、写日记、按时提醒"),
-	doc("使用", "docs/platforms.md", "platforms", "其他聊天平台", "chat", "接入 Telegram、QQ 和微信"),
-	doc("使用", "docs/extensions.md", "extensions", "联网、文件与 MCP", "search", "联网检索、MCP 服务和智能体"),
-	doc("开发", "protocol/README.md", "protocol", "接入协议", "lock", "用任何语言直接发 HTTP 请求"),
-	doc("开发", "sdk/plugin/README.md", "plugins", "编写插件", "puzzle", "增加工具、命令和模型来源"),
+const doc = (file: string, slug: string, title: string, description: string) => ({ file, slug, title, description });
+
+/** 文档站的目录，顺序就是上一篇、下一篇的顺序。路径从仓库根目录算起。 */
+export const PARTS = [
+	{
+		name: "手册",
+		description: "部署、配置和日常使用",
+		groups: [
+			{
+				name: "开始",
+				docs: [
+					doc("docs/operations.md", "operations", "部署", "一条命令运行，配置项都在这里"),
+					doc("docs/getting-started.md", "getting-started", "第一次打开后台", "接上模型、选机器人、选去哪里"),
+					doc("docs/maintenance.md", "maintenance", "备份、升级与搬家", "数据在哪里，怎么换服务器"),
+				],
+			},
+			{
+				name: "渠道",
+				docs: [
+					doc("docs/platforms.md", "platforms", "接入聊天平台", "账号设置、绑定和断线重连"),
+					doc("docs/qq.md", "qq", "QQ", "创建官方机器人，填两个编号"),
+					doc("docs/telegram.md", "telegram", "Telegram", "找 @BotFather 要一个令牌"),
+					doc("docs/wechat.md", "wechat", "微信", "扫一次码，只支持私聊"),
+				],
+			},
+			{
+				name: "机器人",
+				docs: [
+					doc("docs/personas.md", "personas", "性格与心情", "资料、换人和情绪起伏"),
+					doc("docs/voice.md", "voice", "声音", "选音色，或者自己做一个"),
+					doc("docs/songs.md", "songs", "唱歌与翻唱", "歌单、点歌和现编的歌"),
+					doc("docs/stickers.md", "stickers", "表情包", "分组、在线套组和自己上传"),
+					doc("docs/memory.md", "memory", "记忆、日记与提醒", "它记得什么，怎么让它忘掉"),
+				],
+			},
+			{
+				name: "对话",
+				docs: [doc("docs/rooms.md", "rooms", "聊天室", "什么时候开口，说多少，记住什么")],
+			},
+			{
+				name: "能力",
+				docs: [
+					doc("docs/models.md", "models", "选模型", "分配用途、备用模型和多个密钥"),
+					doc("docs/costs.md", "costs", "价格与余额", "钱花在哪里，还剩多少"),
+					doc("docs/images.md", "images", "看图与画图", "发图提问，让它画一张"),
+					doc("docs/extensions.md", "extensions", "联网、文件与智能体", "检索、MCP 服务和外部智能体"),
+					doc("docs/plugins.md", "plugins", "插件", "从市场安装，自带的怎么用"),
+				],
+			},
+			{
+				name: "出问题时",
+				docs: [doc("docs/troubleshooting.md", "troubleshooting", "常见问题", "不回话、连不上、花费突然变多")],
+			},
+		],
+	},
+	{
+		name: "开发",
+		description: "把网站接进来，或者扩展它",
+		groups: [
+			{
+				name: "接入网站",
+				docs: [
+					doc("docs/integration.md", "integration", "接入网站", "用 Go 或 TypeScript SDK 推送内容、登记功能"),
+					doc("docs/widget.md", "widget", "放上聊天窗口", "HTML、React、Vue、Svelte 与 Angular"),
+					doc("protocol/README.md", "protocol", "接入协议", "用任何语言直接发 HTTP 请求"),
+				],
+			},
+			{
+				name: "扩展",
+				docs: [
+					doc("sdk/plugin/README.md", "plugin-sdk", "写插件", "工具、命令、钩子和模型来源"),
+					doc("docs/platform-api.md", "platform-api", "对外接口", "接自己的程序或其他平台"),
+				],
+			},
+		],
+	},
 ];
 
-export const GROUPS = [...new Set(DOCS.map((d) => d.group))].map((name) => ({
-	name,
-	docs: DOCS.filter((d) => d.group === name),
-}));
+/** 只在 GitHub 上看的 */
+export const CONTRIBUTING = {
+	href: `${REPO}/blob/main/CONTRIBUTING.md`,
+	title: "参与开发",
+	description: "准备环境、运行测试、提交改动",
+};
+
+export const DOCS: Doc[] = PARTS.flatMap((part) =>
+	part.groups.flatMap((group) => group.docs.map((d) => ({ ...d, part: part.name, group: group.name }))),
+);

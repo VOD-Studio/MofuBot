@@ -64,7 +64,7 @@ You need Docker and an API key for a model provider. The image is `linux/amd64` 
 2. Open <http://localhost:8787/admin/> and sign in with the token. Under **Skills → Models**, pick a provider and paste its key. The admin is available in English, Chinese and Japanese.
 3. Say hello on the **Bots** page. To put the bot to work, give it a place under **Channels**.
 
-In production, put it behind a reverse proxy with HTTPS and pin a version. See [Deployment and maintenance](docs/operations.md).
+In production, put it behind a reverse proxy with HTTPS and pin a version. See [Deployment](docs/operations.md) and [Backup and upgrades](docs/maintenance.md).
 
 ## Connect your site
 
@@ -95,7 +95,7 @@ await bot.run(signal);
 | TypeScript | [`sdk/typescript`](sdk/typescript), needs Node.js 22.18+, not on npm yet |
 | Any other language | Plain HTTP, as described in the [protocol](protocol/README.md) |
 
-See [Connect a site](docs/integration.md) for user identity, confirmations and styling.
+See [Connect a site](docs/integration.md) for user identity and confirmations, and [The chat window](docs/widget.md) for placement and styling.
 
 <p align="center"><img src="docs/images/chat.webp" alt="The chat window asking the user to confirm before placing an order" width="320"></p>
 
@@ -105,14 +105,15 @@ The documentation is currently in Chinese. You can also read and [search it on t
 
 | To do this | Read |
 | --- | --- |
-| Connect a site | [Connect a site](docs/integration.md) · [Protocol](protocol/README.md) |
-| Choose models, control costs, use vision, images and voice | [Models](docs/models.md) |
-| Adjust personality, memory and stickers | [Bots, memory and stickers](docs/personas.md) |
-| Have it chat in groups, keep a journal and set reminders | [Chat rooms, journal, reminders and to-dos](docs/rooms.md) |
-| Connect Telegram, QQ or WeChat | [Other chat platforms](docs/platforms.md) |
-| Add web access, MCP servers and external agents | [Web access, files, MCP, agents and plugins](docs/extensions.md) |
-| Write a plugin | [Writing plugins](sdk/plugin/README.md) |
-| Deploy, back up and troubleshoot | [Deployment and maintenance](docs/operations.md) |
+| Deploy it and set up the first model | [Deployment](docs/operations.md) · [First time in the console](docs/getting-started.md) |
+| Back up, upgrade or move servers | [Backup, upgrades and moving](docs/maintenance.md) |
+| Connect a site | [Connect a site](docs/integration.md) · [The chat window](docs/widget.md) · [Protocol](protocol/README.md) |
+| Connect QQ, Telegram or WeChat | [Chat platforms](docs/platforms.md) · [Platform API](docs/platform-api.md) |
+| Adjust personality, voice and stickers | [Personality and mood](docs/personas.md) · [Voice](docs/voice.md) · [Singing and covers](docs/songs.md) · [Stickers](docs/stickers.md) |
+| Have it chat in groups, keep a journal and set reminders | [Chat rooms](docs/rooms.md) · [Memory, journal and reminders](docs/memory.md) |
+| Choose models, control costs, use vision and images | [Models](docs/models.md) · [Prices and balances](docs/costs.md) · [Images](docs/images.md) |
+| Add web access, MCP servers, agents and plugins | [Web access, files and agents](docs/extensions.md) · [Plugins](docs/plugins.md) · [Writing plugins](sdk/plugin/README.md) |
+| Find out why it is silent, offline or costing more | [Troubleshooting](docs/troubleshooting.md) |
 
 ## Run from source
 
@@ -139,4 +140,4 @@ MOFUBOT_SITE_KEY=<site key> make example
 
 ## License
 
-[MIT](LICENSE). Online sticker packs are not part of this repository; read [their authors' terms](docs/personas.md#在线套组) before using them. The cover service image contains Seed-VC and is distributed under [GPL-3.0](cover/README.md) as a whole.
+[MIT](LICENSE). Online sticker packs are not part of this repository; read [their authors' terms](docs/stickers.md#在线套组) before using them. The cover service image contains Seed-VC and is distributed under [GPL-3.0](cover/README.md) as a whole.
