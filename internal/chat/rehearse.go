@@ -101,7 +101,7 @@ func (s *Service) RehearseIn(ctx context.Context, current *site.Site, roomID str
 	}
 	reach := s.reach(current, roomID)
 	said, err := s.Assistant.Speak(ctx, assistant.Speech{
-		Site: current, RoomID: room.ID, Rules: rules(*room, config, false),
+		Site: current, RoomID: room.ID, Persona: &p, Rules: rules(*room, config, false),
 		Note:      func(p persona.Persona) string { return p.Group },
 		Situation: situation(reach.Platform, *room, config, t, target, level, occasion{}) + s.elsewhere(ctx, current.ID, *room, config) + s.recall(ctx, current.ID, *room, config, messages, target) + s.lookBack(ctx, current.ID, *room, config, messages, target) + s.learned(ctx, current.ID, *room, config.Chat, messages),
 		Text:      messages[target-1].Text, Voice: reach.Voice, NoPictures: !reach.Pictures,

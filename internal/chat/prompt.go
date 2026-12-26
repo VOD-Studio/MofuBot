@@ -9,7 +9,6 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/llm"
 	"github.com/VOD-Studio/mofubot/internal/meme"
 	"github.com/VOD-Studio/mofubot/internal/models"
-	"github.com/VOD-Studio/mofubot/internal/mood"
 	"github.com/VOD-Studio/mofubot/internal/persona"
 	"github.com/VOD-Studio/mofubot/internal/settings"
 	"github.com/VOD-Studio/mofubot/internal/site"
@@ -174,7 +173,7 @@ const considerFormat = `
 
 func (s *Service) consider(ctx context.Context, current *site.Site, r Room, p persona.Persona, config settings.Settings, t transcript, why occasion) (decision, error) {
 	var d decision
-	feeling := s.Assistant.Moods.Line(ctx, mood.Key(current.ID, r.ID, r.Direct), p)
+	feeling := s.Assistant.Moods.Line(ctx, s.moodKey(ctx, current.ID, r, p), p)
 	system := "你的名字是" + p.Name + "。\n\n<身份>\n" + p.Identity + "\n</身份>\n\n<场景>\n" + config.Prompt(settings.PromptConsider, ConsiderRules) + considerFormat
 	prompt := fmt.Sprintf("聊天室：%s\n%s\n\n<聊天记录>\n%s</聊天记录>", r.Name, feeling, t.text)
 	if note := meme.Note(recentText(t.messages, 3)); note != "" {

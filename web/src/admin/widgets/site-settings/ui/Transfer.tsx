@@ -15,7 +15,7 @@ interface Report {
 }
 
 const KINDS: Record<string, string> = {
-	personas: "人设",
+	personas: "机器人",
 	settings: "网站设置",
 	rooms: "聊天室和学到的说法",
 	memories: "记忆",

@@ -20,7 +20,7 @@ English · [简体中文](README.zh-CN.md)
 
 </div>
 
-<p align="center"><img src="docs/images/admin.webp" alt="The Chat rooms page in the admin: its groups on the left, the conversation in the middle, and how much it talks in this group on the right" width="860"></p>
+<p align="center"><img src="docs/images/admin.webp" alt="The admin overview: who is on duty, where it works, what it just did, and what needs your attention" width="860"></p>
 
 MofuBot is a self-hosted service that any website can connect to. Your site hands it public content and the functions you want to offer. Visitors can then ask questions on the page, and signed-in users can have it act for them. The same character can also join your site's chat rooms, Telegram, QQ and WeChat.
 
@@ -31,7 +31,7 @@ MofuBot is a self-hosted service that any website can connect to. Your site hand
 | **Answers questions about your site** | Uses only the public content your site pushes, and cites its sources |
 | **Gets things done for users** | Calls functions your site registers. Your site checks permissions, and important actions need the user's confirmation |
 | **Chats in groups** | Decides for itself whether to reply, wait or stay quiet, without being mentioned. Sends voice messages, pictures and stickers |
-| **Has a personality** | 16 built-in personas, or generate one from a sentence. It has moods and long-term memory, and keeps a daily journal |
+| **Has a personality** | 16 built-in bots, or generate one from a sentence. It has moods and long-term memory, and keeps a daily journal |
 | **Works with the models you choose** | Speaks the OpenAI, Anthropic and Gemini protocols. Paste a key and it finds out what each model is good for, with fallback models if you want them |
 | **Fits anywhere on the page** | Float the chat window in a corner, or embed it with the `<mofubot-widget>` element in plain HTML, React, Vue, Svelte, Angular and more |
 | **Can be extended** | Web search, MCP servers, external agents, and plugins that add tools, commands and model providers |
@@ -61,14 +61,14 @@ You need Docker and an API key for a model provider. The image is `linux/amd64` 
    docker cp mofubot:/data/admin-token - | tar xO
    ```
 
-2. Open <http://localhost:8787/admin/> and sign in with the token. On the Models page, pick a provider and paste its key. The admin is available in English, Chinese and Japanese.
-3. On the Personas page, choose **Try it** and say hello.
+2. Open <http://localhost:8787/admin/> and sign in with the token. Under **Skills → Models**, pick a provider and paste its key. The admin is available in English, Chinese and Japanese.
+3. Say hello on the **Bots** page. To put the bot to work, give it a place under **Channels**.
 
 In production, put it behind a reverse proxy with HTTPS and pin a version. See [Deployment and maintenance](docs/operations.md).
 
 ## Connect your site
 
-First add your site on the Websites page of the admin to get a site key.
+First add your site under **Channels → Add a place** in the admin to get a site key.
 
 **1. Connect from your server.** Push public content and register the functions you want to offer:
 
@@ -81,7 +81,7 @@ bot.handle(
 await bot.run(signal);
 ```
 
-**2. Put the chat window on your page.** Turn it on in the site's settings in the admin, then add this line at the end of the page:
+**2. Put the chat window on your page.** Open the site under **Channels**, turn the window on in its settings, then add this line at the end of the page:
 
 ```html
 <script src="https://bot.example.com/widget.js" data-site="<site ID>" defer></script>
@@ -107,7 +107,7 @@ The documentation is currently in Chinese. You can also read and [search it on t
 | --- | --- |
 | Connect a site | [Connect a site](docs/integration.md) · [Protocol](protocol/README.md) |
 | Choose models, control costs, use vision, images and voice | [Models](docs/models.md) |
-| Adjust personality, memory and stickers | [Personas, memory and stickers](docs/personas.md) |
+| Adjust personality, memory and stickers | [Bots, memory and stickers](docs/personas.md) |
 | Have it chat in groups, keep a journal and set reminders | [Chat rooms, journal, reminders and to-dos](docs/rooms.md) |
 | Connect Telegram, QQ or WeChat | [Other chat platforms](docs/platforms.md) |
 | Add web access, MCP servers and external agents | [Web access, files, MCP, agents and plugins](docs/extensions.md) |

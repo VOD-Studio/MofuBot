@@ -24,7 +24,7 @@ export function Prompts({ base }: { base: string }) {
 	const [open, setOpen] = useState<Scene>();
 	const [text, setText] = useState("");
 	return (
-		<Card title="各个场合怎么说话" hint="人设管性格，这里管规矩。">
+		<Card title="各个场合怎么说话" hint="机器人管性格，这里管规矩。">
 			<ul className="flex flex-col gap-2">
 				{(Object.keys(SCENES) as Scene[]).map((scene) => (
 					<li key={scene}>

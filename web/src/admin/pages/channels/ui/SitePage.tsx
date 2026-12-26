@@ -1,0 +1,48 @@
+import { Navigate, useParams } from "@tanstack/react-router";
+import { type ComponentType, Suspense } from "react";
+import { type Site, siteName } from "#admin/entities/site/model/types.ts";
+import { Connected } from "#admin/entities/site/ui/Connected.tsx";
+import { useData } from "#admin/shared/api/query.ts";
+import { Loading } from "#admin/shared/ui/display.tsx";
+import { Page } from "#admin/shared/ui/page.tsx";
+import { Tabs } from "#admin/shared/ui/tabs.tsx";
+import { ContentTab } from "#admin/widgets/site-content/ui/ContentTab.tsx";
+import { FunctionsTab } from "#admin/widgets/site-functions/ui/FunctionsTab.tsx";
+import { SettingsTab } from "#admin/widgets/site-settings/ui/SettingsTab.tsx";
+import { type TabId, tabOf } from "../model/tabs.ts";
+import { Back } from "./Back.tsx";
+
+const TABS: Record<TabId, { label: string; Tab: ComponentType<{ base: string; site: Site }> }> = {
+	settings: { label: "设置", Tab: SettingsTab },
+	functions: { label: "功能", Tab: FunctionsTab },
+	content: { label: "内容检索", Tab: ContentTab },
+};
+
+export function SitePage() {
+	const { site: id, tab: chosen } = useParams({ from: "/channels/site/$site/{-$tab}" });
+	const { sites } = useData<{ sites: Site[] }>("sites", () => 10_000);
+	const site = sites.find((s) => s.id === id);
+	const tab = tabOf(chosen);
+	if (!site) return <Navigate to="/channels" replace />;
+	const { Tab } = TABS[tab];
+	return (
+		<Page
+			title={siteName(site)}
+			view={tab}
+			back={<Back />}
+			badge={<Connected site={site} />}
+			actions={
+				<Tabs
+					label="网站的栏目"
+					value={tab}
+					items={TABS}
+					link={(next) => ({ to: "/channels/site/$site/{-$tab}", params: { site: id, tab: next } })}
+				/>
+			}
+		>
+			<Suspense key={`${id}/${tab}`} fallback={<Loading />}>
+				<Tab base={`sites/${id}`} site={site} />
+			</Suspense>
+		</Page>
+	);
+}

@@ -122,7 +122,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	rooms := &chat.Service{DB: db, Assistant: bot, Broker: calls, Stickers: stickers, Memory: memories}
 	bot.Extensions = append(bot.Extensions, rooms)
 	calls.Decided, changes.Chat = rooms.Decided, rooms
-	platforms := &platform.Service{DB: db, Box: box, Sites: sites, Chat: rooms, Broker: calls, Version: cfg.Version}
+	platforms := &platform.Service{DB: db, Box: box, Sites: sites, Chat: rooms, Settings: bot.Settings, Broker: calls, Version: cfg.Version}
 	rooms.Outlet = platforms
 	covers := &cover.Service{DB: db, Models: modelService, Songs: songs, Personas: bot.Personas, Sites: sites, Chat: rooms, Broker: calls, Timbre: voice.Of}
 	singer.Covers = covers

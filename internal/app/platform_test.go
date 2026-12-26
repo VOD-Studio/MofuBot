@@ -15,6 +15,7 @@ import (
 
 	"github.com/VOD-Studio/mofubot/internal/chat"
 	"github.com/VOD-Studio/mofubot/internal/memory"
+	"github.com/VOD-Studio/mofubot/internal/persona"
 	"github.com/VOD-Studio/mofubot/internal/platform"
 	"github.com/VOD-Studio/mofubot/internal/settings"
 	"github.com/VOD-Studio/mofubot/protocol"
@@ -442,5 +443,69 @@ func TestPlatformAPI(t *testing.T) {
 	}
 	if got := r.app.Platforms.Reach(chat.ExternalPrefix + v.ID + ":g:1"); got.Online || got.Platform != "我的脚本" {
 		t.Errorf("停用后仍显示名称：%+v", got)
+	}
+}
+
+// 平台账号可以有自己的人设，不影响网站和别的账号。
+func TestPlatformPersona(t *testing.T) {
+	r, tg := withPlatforms(t), newFakeTelegram(t)
+	v := r.connect(tg, nil)
+	save := func(name string) string {
+		t.Helper()
+		p, err := r.app.Assistant.Personas.Save(t.Context(), persona.Persona{Name: name, Identity: "你是" + name, Style: "简短", Greeting: "你好", StateChance: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.ID
+	}
+	speaks := func(who string) {
+		t.Helper()
+		r.model.script(reply{text: "在"})
+		tg.say(5, 5, "在吗")
+		tg.next()
+		if seen := r.model.lastMessages(); !strings.Contains(seen, "你是"+who) {
+			t.Fatalf("应由%s回答：%s", who, seen)
+		}
+	}
+	host := func() string {
+		t.Helper()
+		var out struct {
+			OnDuty      map[string]struct{ Persona string } `json:"on_duty"`
+			OnPlatforms map[string]struct{ Persona string } `json:"on_platforms"`
+		}
+		r.admin(http.MethodGet, "personas", nil, &out)
+		if out.OnDuty[r.siteID].Persona != "default" {
+			t.Fatalf("网站的人设不应改变：%+v", out)
+		}
+		return out.OnPlatforms[v.ID].Persona
+	}
+	first, second := save("松果"), save("云朵")
+	if host() != "default" {
+		t.Fatal("没有选过时应跟着网站")
+	}
+	a := v.Account
+	a.PersonaID = first
+	saved, _, err := r.app.Platforms.Save(t.Context(), r.siteID, a)
+	if err != nil || saved.PersonaSince.IsZero() {
+		t.Fatalf("应记下换人设的时间：%+v %v", saved, err)
+	}
+	speaks("松果")
+	if host() != first {
+		t.Fatal("后台应显示账号自己的人设")
+	}
+
+	if err := r.app.Platforms.ReplacePersona(t.Context(), first, second); err != nil {
+		t.Fatal(err)
+	}
+	speaks("云朵")
+	r.admin(http.MethodDelete, "personas/"+second, nil, nil)
+	if host() != "default" {
+		t.Fatal("人设删掉后应跟着网站")
+	}
+
+	// 换成和网站一样的人设，名字没有变，不算换过。
+	a.PersonaID = "default"
+	if saved, _, err = r.app.Platforms.Save(t.Context(), r.siteID, a); err != nil || !saved.PersonaSince.IsZero() {
+		t.Fatalf("不应算换过：%+v %v", saved, err)
 	}
 }

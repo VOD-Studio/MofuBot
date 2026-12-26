@@ -1,0 +1,35 @@
+import { useParams } from "@tanstack/react-router";
+import { type ComponentType, Suspense } from "react";
+import { Loading } from "#admin/shared/ui/display.tsx";
+import { Page } from "#admin/shared/ui/page.tsx";
+import { Tabs } from "#admin/shared/ui/tabs.tsx";
+import { AgentsTab } from "#admin/widgets/agents/ui/AgentsTab.tsx";
+import { ModelsTab } from "#admin/widgets/models/ui/ModelsTab.tsx";
+import { PluginsTab } from "#admin/widgets/plugins/ui/PluginsTab.tsx";
+import { ToolsTab } from "#admin/widgets/tools/ui/ToolsTab.tsx";
+import { type TabId, tabOf } from "../model/tabs.ts";
+
+const TABS: Record<TabId, { label: string; Tab: ComponentType }> = {
+	models: { label: "模型", Tab: ModelsTab },
+	tools: { label: "联网与工具", Tab: ToolsTab },
+	agents: { label: "智能体", Tab: AgentsTab },
+	plugins: { label: "插件", Tab: PluginsTab },
+};
+
+export function SkillsPage() {
+	const tab = tabOf(useParams({ from: "/skills/{-$tab}" }).tab);
+	const { Tab } = TABS[tab];
+	return (
+		<Page
+			title="能力"
+			view={tab}
+			actions={
+				<Tabs label="能力的栏目" value={tab} items={TABS} link={(next) => ({ to: "/skills/{-$tab}", params: { tab: next } })} />
+			}
+		>
+			<Suspense key={tab} fallback={<Loading />}>
+				<Tab />
+			</Suspense>
+		</Page>
+	);
+}

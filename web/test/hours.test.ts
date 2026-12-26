@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hoursFrom, levelOf, periodsFrom } from "#admin/widgets/site-chat/lib/hours.ts";
+import { hoursFrom, levelOf, periodsFrom } from "#admin/widgets/rooms/lib/hours.ts";
 
 test("跨过零点的时段展开成小时", () => {
 	const hours = hoursFrom([{ from: "23:00", to: "02:00", factor: 0 }]);

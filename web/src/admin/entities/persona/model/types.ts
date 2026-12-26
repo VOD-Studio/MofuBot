@@ -1,3 +1,5 @@
+/** 没有设置过时主动发语音的概率，与服务端的默认值一致 */
+export const VOICE_CHANCE = 0.3;
 export interface Persona {
 	id: string;
 	name: string;
@@ -33,10 +35,16 @@ export interface Voice {
 	/** 不知道时没有 */
 	gender?: "female" | "male" | "neutral";
 }
+export interface Duty {
+	persona: string;
+	mood: { text: string; at: string };
+}
 export interface PersonaLibrary {
 	personas: Persona[];
 	default: Persona;
 	presets: Persona[];
-	/** 每个网站现在由谁当值，键是网站编号 */
-	on_duty: Record<string, { persona: string; mood: { text: string; at: string } }>;
+	/** 每个网站现在由谁接待，键是网站编号 */
+	on_duty: Record<string, Duty>;
+	/** 每个平台账号由谁接待，键是平台账号的编号 */
+	on_platforms: Record<string, Duty>;
 }

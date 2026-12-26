@@ -19,7 +19,7 @@ import (
 )
 
 // ErrInvalid 表示人设内容不合法。
-var ErrInvalid = errors.New("人设无效")
+var ErrInvalid = errors.New("机器人的资料不对")
 
 // Persona 描述 MofuBot 以谁的身份说话。
 type Persona struct {
@@ -279,7 +279,7 @@ func (s *Service) Save(ctx context.Context, p Persona) (*Persona, error) {
 	}
 	now := time.Now()
 	if builtin(p.ID) {
-		return nil, fmt.Errorf("%w: 内置人设不能修改，请复制一份", ErrInvalid)
+		return nil, fmt.Errorf("%w: 自带的机器人不能修改，请复制一份", ErrInvalid)
 	}
 	if p.ID == "" {
 		b := make([]byte, 8)

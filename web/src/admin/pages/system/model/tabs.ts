@@ -1,0 +1,7 @@
+import { USAGE } from "#admin/widgets/usage/model/types.ts";
+
+/** 每个栏目一打开就要的数据 */
+const NEEDS = { usage: [USAGE], logs: ["logs"], care: ["status"] };
+export type TabId = keyof typeof NEEDS;
+export const tabOf = (id = ""): TabId => (Object.hasOwn(NEEDS, id) ? (id as TabId) : "usage");
+export const tabNeeds = (tab?: string) => NEEDS[tabOf(tab)];

@@ -103,7 +103,7 @@ func (s *Service) balances(ctx context.Context, b *strings.Builder) error {
 		return err
 	}
 	if len(sites) > 1 {
-		b.WriteString("几个网站共用模型，余额只能在 MofuBot 后台的“模型”页查看。\n\n")
+		b.WriteString("几个网站共用模型，余额只能在 MofuBot 后台的“能力 → 模型”里查看。\n\n")
 		return nil
 	}
 	providers, err := s.Models.Providers(ctx)

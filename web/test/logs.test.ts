@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseLogs } from "#admin/pages/maintenance/lib/logs.ts";
+import { parseLogs } from "#admin/widgets/logs/lib/logs.ts";
 
 test("拆开日志的级别，跨行内容跟着前一条", () => {
 	assert.deepEqual(

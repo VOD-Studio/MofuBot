@@ -23,7 +23,7 @@ type Speech struct {
 	RoomID string
 	// Speaker 是要回应的人，没有具体的人时为空。
 	Speaker Speaker
-	// Persona 替换网站选用的人设，用于试聊还没有保存的人设，通常为空。
+	// Persona 替换网站选用的人设，例如平台账号自己的，或者试聊时还没有保存的。
 	Persona *persona.Persona
 	// Mood 是心情属于谁，见 mood.Key，留空时用网站的。
 	Mood string

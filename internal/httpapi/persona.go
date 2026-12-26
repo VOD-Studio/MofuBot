@@ -10,7 +10,7 @@ import (
 	"github.com/VOD-Studio/mofubot/protocol"
 )
 
-// duty 是一个网站现在由谁当值，和他的心情。
+// duty 是一个网站或平台账号现在由谁当值，和他的心情。
 type duty struct {
 	Persona string    `json:"persona"`
 	Mood    mood.Mood `json:"mood"`
@@ -25,14 +25,28 @@ func (s *Server) personaRoutes() {
 			return
 		}
 		onDuty, err := s.duties(r.Context())
+		if err != nil {
+			respond(w, r, nil, err)
+			return
+		}
+		onPlatforms, err := s.platformDuties(r.Context(), onDuty)
 		respond(w, r, struct {
 			*persona.Library
-			OnDuty map[string]duty `json:"on_duty"`
-		}{library, onDuty}, err)
+			OnDuty      map[string]duty `json:"on_duty"`
+			OnPlatforms map[string]duty `json:"on_platforms"`
+		}{library, onDuty, onPlatforms}, err)
+	})
+	s.admin("DELETE /v1/admin/personas/{id}", func(w http.ResponseWriter, r *http.Request) {
+		ctx, id := context.WithoutCancel(r.Context()), r.PathValue("id")
+		err := a.Personas.Delete(ctx, id)
+		if err == nil {
+			err = s.Platforms.ReplacePersona(ctx, id, "")
+		}
+		respond(w, r, nil, err)
 	})
 	save(s, "PUT /v1/admin/personas", 1<<20, func(ctx context.Context, _ *http.Request, in struct {
 		persona.Persona
-		// Replaces 是另存之前的人设，正在用它的网站一起换成新的这份。
+		// Replaces 是另存之前的人设，正在用它的网站和平台账号一起换成新的这份。
 		Replaces string `json:"replaces"`
 	}) (*persona.Persona, error) {
 		saved, err := a.Personas.Save(ctx, in.Persona)
@@ -51,6 +65,11 @@ func (s *Server) personaRoutes() {
 				if err := s.appoint(ctx, siteID, saved.ID); err != nil {
 					return nil, err
 				}
+			}
+		}
+		if in.Replaces != "" {
+			if err := s.Platforms.ReplacePersona(context.WithoutCancel(ctx), in.Replaces, saved.ID); err != nil {
+				return nil, err
 			}
 		}
 		return saved, nil
@@ -78,6 +97,28 @@ func (s *Server) duties(ctx context.Context) (map[string]duty, error) {
 			return nil, err
 		}
 		out[v.ID] = duty{p.ID, s.Assistant.Moods.Current(ctx, v.ID, p)}
+	}
+	return out, nil
+}
+
+// platformDuties 返回各个平台账号由谁当值，没有另外选人设的跟着网站。
+func (s *Server) platformDuties(ctx context.Context, sites map[string]duty) (map[string]duty, error) {
+	list, err := s.Platforms.All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]duty{}
+	for _, v := range list {
+		host := sites[v.SiteID]
+		if v.PersonaID == "" || v.PersonaID == host.Persona {
+			out[v.ID] = host
+			continue
+		}
+		p, err := s.Assistant.Personas.Get(ctx, v.PersonaID)
+		if err != nil {
+			return nil, err
+		}
+		out[v.ID] = duty{p.ID, s.Assistant.Moods.Current(ctx, mood.Key(v.SiteID, "", false, p.ID), p)}
 	}
 	return out, nil
 }

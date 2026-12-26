@@ -30,6 +30,10 @@ func (s *Server) platformRoutes() {
 		respond(w, r, protocol.PollResponse{Events: events}, err)
 	})
 
+	s.admin("GET /v1/admin/platforms", func(w http.ResponseWriter, r *http.Request) {
+		list, err := s.Platforms.All(r.Context())
+		respond(w, r, map[string]any{"kinds": platform.Kinds(), "platforms": list}, err)
+	})
 	s.admin("GET /v1/admin/sites/{id}/platforms", func(w http.ResponseWriter, r *http.Request) {
 		list, err := s.Platforms.List(r.Context(), r.PathValue("id"))
 		respond(w, r, map[string]any{"kinds": platform.Kinds(), "platforms": list}, err)
@@ -37,6 +41,9 @@ func (s *Server) platformRoutes() {
 	save(s, "PUT /v1/admin/sites/{id}/platforms", 64<<10, func(ctx context.Context, r *http.Request, in platform.Account) (map[string]any, error) {
 		// 浏览器断开时也要把连接换成新的设置。
 		v, key, err := s.Platforms.Save(context.WithoutCancel(ctx), r.PathValue("id"), in)
+		if err == nil && in.PersonaID != "" {
+			s.preparePersonaStickers(ctx, in.PersonaID)
+		}
 		return map[string]any{"platform": v, "key": key}, err
 	})
 	s.admin("DELETE /v1/admin/sites/{id}/platforms/{platform}", func(w http.ResponseWriter, r *http.Request) {

@@ -44,9 +44,13 @@ type Service struct {
 }
 
 // Key 区分心情属于谁。群聊、评论区和聊天窗口共用网站的心情，私聊各有各的，免得透露给别人。
-func Key(siteID, roomID string, direct bool) string {
-	if direct {
+// other 是和网站不同的人设，平台账号可以另外选，这时心情单独一份。
+func Key(siteID, roomID string, direct bool, other string) string {
+	switch {
+	case direct:
 		return siteID + "|" + roomID
+	case other != "":
+		return siteID + "/" + other
 	}
 	return siteID
 }

@@ -127,9 +127,9 @@ func (s *Service) query(ctx context.Context, where string, args ...any) ([]Job, 
 func (s *Service) Ready(ctx context.Context) error {
 	switch {
 	case !s.Models.Ready(ctx, models.TaskCover):
-		return errors.New("还没有接上翻唱服务，先在“模型”页添加")
+		return errors.New("还没有接上翻唱服务，先在“能力 → 模型”里添加")
 	case !s.Models.Ready(ctx, models.TaskSpeech):
-		return errors.New("还没有能说话的模型，不知道人设的声音是什么样")
+		return errors.New("还没有能说话的模型，不知道它的声音是什么样")
 	}
 	return nil
 }
@@ -260,7 +260,7 @@ func (s *Service) work(ctx context.Context, v Job) error {
 func (s *Service) persona(ctx context.Context, id string) (persona.Persona, error) {
 	v, err := s.Personas.Get(ctx, id)
 	if err == nil && v.ID != id {
-		err = fmt.Errorf("%w: 没有这个人设，可能已经删除", ErrInvalid)
+		err = fmt.Errorf("%w: 没有这个机器人，可能已经删除", ErrInvalid)
 	}
 	return v, err
 }
@@ -277,7 +277,7 @@ func (s *Service) make(ctx context.Context, v Job) (*llm.Sound, error) {
 	// 参考的话不是说给谁听的，不算进网站的语音次数。
 	voice, err := s.Models.Speak(ctx, models.Call{Task: models.TaskSpeech}, sample, s.Timbre(who))
 	if err != nil {
-		return nil, fmt.Errorf("没有录到人设的声音: %w", err)
+		return nil, fmt.Errorf("没有录到它的声音: %w", err)
 	}
 	call := models.Call{Task: models.TaskCover, SiteID: v.site}
 	if v.lyrics != "" {
