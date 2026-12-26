@@ -15,10 +15,41 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    name: Build and test
+  rules:
+    name: Check repository rules
+    # 只在 PR 里检查提交，但条件要写在步骤上：整个任务被跳过时，GitHub 会连后面的 Release 一起跳过
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: make boundaries
+      - name: Check the workflows
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.7 -color
+      - name: Check the version in the changelog
+        run: ./scripts/release-notes.sh --version
+      - name: Check commit messages
+        if: github.event_name == 'pull_request'
+        env:
+          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        run: ./scripts/check-commits.sh "$RANGE"
+      - name: Check the pull request title
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.type != 'Bot'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+        # 现取标题：改完标题后重跑这个任务就行，不用再推一次提交
+        run: ./scripts/check-commits.sh --title "$(gh api "$PULL" --jq .title)"
+
+  go:
+    name: Go and SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -34,24 +65,27 @@ jobs:
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           version: v2.12.2
-      - run: make ci
-      - name: Check the version in the changelog
-        run: ./scripts/release-notes.sh --version
+          install-only: true
+      # 前端内嵌在二进制里，测试会先构建它，检查也要用到
+      - run: make deps test-go test-sdk
+      - run: make lint-go
 
-  commits:
-    name: Check commit messages
-    # 只在 PR 里检查，但条件要写在步骤上：整个任务被跳过时，GitHub 会连后面的 Release 一起跳过
+  web:
+    name: Web and site
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - if: github.event_name == 'pull_request'
-        env:
-          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
-        run: ./scripts/check-commits.sh "$RANGE"
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: make deps
+      - run: make lint-web
+      - run: make test-web
 
   cover:
     name: Test the cover service
@@ -90,9 +124,39 @@ jobs:
           docker logs mofubot
           exit 1
 
+  # 漏洞只提醒不拦合并：修复要升级依赖，不该卡住无关的改动。扫描工具自己出错时才失败
+  vulnerabilities:
+    name: Scan dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: make deps web
+      - name: govulncheck
+        run: |
+          go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 -format json ./... > "$RUNNER_TEMP/go.json"
+          # 只有代码真的调用到、并且已经有修复版本的才提醒
+          jq -r 'select(.finding.trace[0].function and .finding.fixed_version) | .finding | "\(.osv) \(.trace[0].module) 升级到 \(.fixed_version)"' "$RUNNER_TEMP/go.json" | sort -u | tee "$RUNNER_TEMP/found.txt"
+          while read -r line; do echo "::warning title=依赖漏洞::$line"; done < "$RUNNER_TEMP/found.txt"
+      - name: pnpm audit
+        run: |
+          # 有漏洞时退出码也不是 0，按有没有结果区分
+          pnpm audit --prod --json > "$RUNNER_TEMP/npm.json" || jq -e .metadata "$RUNNER_TEMP/npm.json" > /dev/null
+          jq -r '.advisories[]? | select(.severity == "high" or .severity == "critical") | "\(.module_name) \(.severity)：\(.title)"' "$RUNNER_TEMP/npm.json" | while read -r line; do echo "::warning title=依赖漏洞::$line"; done
+
   ci-ok:
     name: CI OK
-    needs: [check, commits, cover, image]
+    needs: [rules, go, web, cover, image, vulnerabilities]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2

@@ -86,6 +86,7 @@ jobs:
         run: |
           {
             ./scripts/release-notes.sh
+            # shellcheck disable=SC2016 # 反引号是 Markdown
             printf '\n### 镜像\n\n`%s:%s`，摘要 `%s`\n' "$IMAGE" "$VERSION" "$DIGEST"
           } > "$RUNNER_TEMP/notes.md"
           gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest="$LATEST"

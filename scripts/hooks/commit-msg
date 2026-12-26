@@ -1,0 +1,3 @@
+#!/bin/sh
+# 提交说明不符合约定时不让提交，规则见 CONTRIBUTING.md“提交约定”
+exec "$(git rev-parse --show-toplevel)/scripts/check-commits.sh" --message "$1"
