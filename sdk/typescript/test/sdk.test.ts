@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { ConfirmationRequired, MofuBot, SiteError } from "../src/index.ts";
+import { ConfirmationRequired, type GrantState, MofuBot, SiteError } from "../src/index.ts";
 
 /** 用真实的服务端二进制验证，避免两种语言的 SDK 各自理解协议 */
 const binary = process.env.MOFUBOT_BIN ?? join(import.meta.dirname, "../../../bin/mofubot");
@@ -21,6 +21,9 @@ let endpoint = "";
 let server: ReturnType<typeof spawn>;
 let running: Promise<void>;
 let bot: MofuBot;
+/** 图书馆保存的授权 */
+let granted: GrantState | null = null;
+const notices: unknown[] = [];
 
 async function until(check: () => Promise<boolean>): Promise<void> {
 	for (let i = 0; i < 200; i++) {
@@ -71,6 +74,16 @@ before(async () => {
 		identityKey: privateKey.export({ type: "pkcs8", format: "pem" }) as string,
 		site: { name: "小镇图书馆", url: "https://library.example", origins: ["https://library.example"] },
 		source: { manifest: async () => [{ id: book.id, revision: book.revision }], documents: async () => [book] },
+		permissions: {
+			load: async () => granted,
+			save: async (state) => {
+				granted = state;
+			},
+			allow: ({ user }) => {
+				if (user?.sub !== "librarian") throw new SiteError("forbidden", "只有馆长可以");
+			},
+			owner: (request) => request.headers.get("cookie") === "user=librarian",
+		},
 	});
 	bot
 		.handle(
@@ -84,6 +97,9 @@ before(async () => {
 		.handle({ name: "renew", title: "续借", description: "续借一本书", risk: "confirm" }, (_: unknown, { callId }) => {
 			throw new ConfirmationRequired({ id: callId, title: "确认续借", expires_at: new Date(Date.now() + 60_000).toISOString() });
 		});
+	bot.handle({ name: "post_notice", title: "发通知", description: "发一条通知", risk: "write", own: true, grant: true }, (args) =>
+		notices.push(args),
+	);
 	running = bot.run(stop.signal);
 	await until(async () => (await admin("/v1/admin/sites")).sites[0].documents === 1);
 });
@@ -122,6 +138,46 @@ test("按调用者身份返回结果，并拒绝伪造身份", async () => {
 	const forged = Buffer.from(JSON.stringify({ sub: "2", aud: "mofubot", exp: 9e9, jti: "x" })).toString("base64url");
 	assert.equal((await call("my_loans", `${head}.${forged}.${signature}`)).error.code, "invalid_identity");
 	assert.equal((await call("renew", token)).status, "confirmation_required");
+});
+
+test("站长授权之后才能使用，收回后立刻失效", async () => {
+	const page = (method: string, body?: unknown, headers: Record<string, string> = { cookie: "user=librarian" }) =>
+		bot.permissionsHandler(
+			new Request("https://library.example/mofubot/permissions", {
+				method,
+				headers,
+				body: body ? JSON.stringify(body) : undefined,
+			}),
+		);
+	const post = async (sub: string) =>
+		(
+			await admin(`/v1/admin/sites/${bot.siteId}/calls`, {
+				function: "post_notice",
+				arguments: { text: "闭馆" },
+				identity: sub && bot.signIdentity({ sub, name: sub }),
+			})
+		).error?.code;
+	assert.equal(await post("librarian"), "not_granted");
+	await admin(`/v1/admin/sites/${bot.siteId}/grants`, { all: true, reason: "帮忙发通知" });
+	await until(async () => granted?.request?.all === true);
+	const request = granted?.request;
+	assert.equal(request?.reason, "帮忙发通知");
+
+	const yes = { all: true, functions: [], answered: request?.id };
+	assert.equal((await page("PUT", yes, {})).status, 403);
+	assert.equal((await page("PUT", yes, { cookie: "user=librarian", origin: "https://evil.example" })).status, 403);
+	assert.equal((await page("PUT", yes, { cookie: "user=librarian", origin: "null" })).status, 403);
+	assert.equal(granted?.all, undefined);
+	const shown = await (await page("PUT", yes)).json();
+	assert.deepEqual([shown.all, shown.request, shown.available.length], [true, null, 1]);
+	assert.equal((await admin(`/v1/admin/sites/${bot.siteId}/grants`)).all, true);
+
+	assert.equal(await post("reader"), "forbidden");
+	assert.equal(await post(""), "login_required");
+	assert.equal(await post("librarian"), undefined);
+	assert.deepEqual(notices, [{ text: "闭馆" }]);
+	assert.equal((await page("PUT", { functions: [] })).status, 200);
+	assert.equal(await post("librarian"), "not_granted");
 });
 
 test("列出聊天室里能用的命令", async () => {

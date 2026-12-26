@@ -30,6 +30,7 @@ MofuBot is a self-hosted service that any website can connect to. Your site hand
 | --- | --- |
 | **Answers questions about your site** | Uses only the public content your site pushes, and cites its sources |
 | **Gets things done for users** | Calls functions your site registers. Your site checks permissions, and important actions need the user's confirmation |
+| **Helps run the site** | Asks the site owner for permission to kick people, post notices, start games and more. The owner allows each one on the site and can take it back at any time |
 | **Chats in groups** | Decides for itself whether to reply, wait or stay quiet, without being mentioned. Sends voice messages, pictures and stickers |
 | **Has a personality** | 16 built-in bots, or generate one from a sentence. It has moods and long-term memory, and keeps a daily journal |
 | **Works with the models you choose** | Speaks the OpenAI, Anthropic and Gemini protocols. Paste a key and it finds out what each model is good for, with fallback models if you want them |

@@ -32,6 +32,8 @@ type Caller struct {
 	CallID string
 	// Images 是 MofuBot 画好、要随发布一起使用的图片，使用 data URL。只在 Own 功能中出现。
 	Images []string
+	// Asker 是聊天室里提出要求的那条消息，此时 User 为空。只在站长授权过的功能中出现。
+	Asker *protocol.ChatAsker
 }
 
 // Handler 执行一项功能并返回可序列化为 JSON 的结果。
@@ -78,6 +80,8 @@ type Options struct {
 	OnAsk func(context.Context, protocol.Call, protocol.Function) error
 	// OnSong 在有人点歌时提供原曲，供 MofuBot 翻唱，留空表示不提供。只给有权使用的歌，没有时返回错误。
 	OnSong func(context.Context, protocol.SongRequest) (*protocol.SongResult, error)
+	// Permissions 让站长授权 MofuBot 使用标记了 Grant 的功能，留空时不能登记这类功能。
+	Permissions *Permissions
 }
 
 // Client 维护网站与 MofuBot 的连接。
@@ -89,6 +93,8 @@ type Client struct {
 	handlers  map[string]Handler
 	resync    chan struct{}
 	siteID    string
+	// grants 让收到申请和站长答复不会互相覆盖。
+	grants sync.Mutex
 }
 
 // New 创建 Client，不发起网络请求。
@@ -140,6 +146,9 @@ func (c *Client) RegisterPage(f protocol.Function) error {
 func (c *Client) register(f protocol.Function, h Handler) error {
 	if err := f.Validate(); err != nil {
 		return err
+	}
+	if f.Grant && (c.opts.Permissions == nil || !c.opts.Permissions.complete()) {
+		return errNoPermissions
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -298,7 +307,14 @@ func (c *Client) Connect(ctx context.Context) error {
 	if functions == nil {
 		functions = []protocol.Function{}
 	}
-	return c.do(ctx, http.MethodPut, "/v1/site/functions", protocol.RegisterFunctions{Functions: functions}, nil)
+	if err := c.do(ctx, http.MethodPut, "/v1/site/functions", protocol.RegisterFunctions{Functions: functions}, nil); err != nil {
+		return err
+	}
+	// 旧版本的 MofuBot 没有这个接口，不能因此连不上。
+	if err := c.SyncGrants(ctx); err != nil {
+		c.opts.Logger.Warn("没有把授权告诉 MofuBot", "error", err)
+	}
+	return nil
 }
 
 // Run 保持连接直到 ctx 结束。网络或服务故障时退避重试，不会返回错误。
@@ -383,6 +399,10 @@ func (c *Client) dispatch(ctx context.Context, e protocol.Event) {
 		if err := c.do(sendCtx, http.MethodPost, "/v1/site/songs/"+e.Song.ID+"/result", result, nil); err != nil {
 			c.opts.Logger.Warn("提供原曲失败", "title", e.Song.Title, "error", err)
 		}
+	case e.Type == protocol.EventGrant && e.Grant != nil && c.opts.Permissions != nil:
+		if err := c.requested(ctx, *e.Grant); err != nil {
+			c.opts.Logger.Warn("处理授权申请失败", "error", err)
+		}
 	case e.Type == protocol.EventProfile && e.Profile != nil && c.opts.OnProfile != nil:
 		if err := c.opts.OnProfile(ctx, *e.Profile); err != nil {
 			c.opts.Logger.Warn("更换聊天账号的资料失败", "error", err)
@@ -440,7 +460,16 @@ func (c *Client) execute(ctx context.Context, call protocol.Call) (result protoc
 		}
 		caller.User = user
 	}
-	if call.Asker != nil {
+	if function.Grant {
+		caller.Asker = call.Asker
+		ctx, cancel := context.WithDeadline(ctx, call.ExpiresAt)
+		defer cancel()
+		if err := c.authorize(ctx, caller, function); err != nil {
+			return resultOf(nil, err)
+		}
+	}
+	// 站长授权过、影响有限的功能直接执行，其余的都要本人确认。
+	if call.Asker != nil && (!function.Grant || function.Risk == protocol.RiskConfirm) {
 		if c.opts.OnAsk == nil {
 			return failure("unavailable", "网站不支持在聊天室里代办")
 		}

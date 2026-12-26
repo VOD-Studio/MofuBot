@@ -4,9 +4,10 @@ import { Avatar } from "#common/Avatar.tsx";
 import { when } from "#common/format.ts";
 import { Markdown } from "#common/Markdown.tsx";
 import { ADD, BACK, CLOCK, CLOSE, DOC, HEART, MORE, outlined, PICTURE, SEND, TRASH } from "#common/shapes.ts";
+import { ConfirmCard } from "#widget/shared/ui/ConfirmCard.tsx";
 import type { Command, Config, Conversation, Memories } from "../api/client.ts";
 import { shrink } from "../lib/picture.ts";
-import type { Chat, Message, PendingConfirmation } from "../model/chat.ts";
+import type { Chat, Message } from "../model/chat.ts";
 import { Process, SourceStack } from "./Steps.tsx";
 
 const ICONS = {
@@ -44,38 +45,6 @@ export interface WidgetProps {
 }
 
 type Guard = (action: Promise<unknown>) => void;
-
-function ConfirmCard({ value, chat }: { value: PendingConfirmation; chat: Chat }) {
-	const [answer, setAnswer] = useState<boolean>();
-	const sending = value.state === "sending";
-	const decide = (approve: boolean) => {
-		setAnswer(approve);
-		void chat.decide(value.id, approve);
-	};
-	return (
-		<section class={`confirm ${value.danger ? "danger" : ""}`} aria-label={value.title}>
-			<span class="tape" aria-hidden="true" />
-			<h3>{value.title}</h3>
-			{value.summary && <p>{value.summary}</p>}
-			{value.details && value.details.length > 0 && (
-				<dl>{value.details.map((d) => [<dt key={`${d.label}-t`}>{d.label}</dt>, <dd key={`${d.label}-d`}>{d.value}</dd>])}</dl>
-			)}
-			{value.error && (
-				<p class="error-text" role="alert">
-					{value.error}
-				</p>
-			)}
-			<div class="buttons">
-				<button type="button" class="button main" disabled={sending} onClick={() => decide(true)}>
-					{sending && answer ? <span class="spinner" /> : "确认"}
-				</button>
-				<button type="button" class="button" disabled={sending} onClick={() => decide(false)}>
-					{sending && answer === false ? <span class="spinner" /> : "取消"}
-				</button>
-			</div>
-		</section>
-	);
-}
 
 /** 对话里的图片要带身份读取。刚发出的还是 data URL，浏览器不允许直接打开，只显示 */
 function Picture({ path, alt, chat }: { path: string; alt: string; chat: Chat }) {
@@ -163,7 +132,13 @@ function MessageView({
 			{message.confirmations
 				.filter((c) => c.state === "waiting" || c.state === "sending")
 				.map((c) => (
-					<ConfirmCard key={c.id} value={c} chat={chat} />
+					<ConfirmCard
+						key={c.id}
+						value={c}
+						sending={c.state === "sending"}
+						error={c.error}
+						decide={(approve) => void chat.decide(c.id, approve)}
+					/>
 				))}
 			{pictures?.map((path) => (
 				<Picture key={path} path={path} alt="生成的图片" chat={chat} />

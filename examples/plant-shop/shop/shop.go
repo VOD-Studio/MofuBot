@@ -36,9 +36,14 @@ type Order struct {
 	Quantity int    `json:"quantity"`
 }
 
-type pendingOrder struct {
+// Owner 是店长的用户编号，只有店长能授权 MofuBot 和停用顾客。
+const Owner = "boss"
+
+// pending 是等着本人确认的操作，ban 不为空时是停用这位顾客，否则是下单。
+type pending struct {
 	callID, customer string
 	order            Order
+	ban              string
 	expires          time.Time
 }
 
@@ -54,17 +59,23 @@ type Shop struct {
 	// OnSong 在有人点歌时提供原曲，需要在 Connect 之前设置。留空表示不提供。
 	OnSong func(context.Context, protocol.SongRequest) (*protocol.SongResult, error)
 
+	// Sender 查出聊天室里的一条消息是谁发的，需要在 Connect 之前设置。留空时聊天室里的人都不能让 MofuBot 管理店铺。
+	Sender func(protocol.ChatAsker) string
+
 	mu      sync.Mutex
 	plants  []Plant
 	carts   map[string]map[string]int
 	orders  []Order
-	pending map[string]pendingOrder
+	pending map[string]pending
+	banned  map[string]bool
+	notices []string
+	grants  mofubot.GrantState
 	bot     *mofubot.Client
 }
 
 // New 创建带有示例数据的店铺。
 func New(url string) *Shop {
-	return &Shop{URL: url, carts: map[string]map[string]int{}, pending: map[string]pendingOrder{}, plants: []Plant{
+	return &Shop{URL: url, carts: map[string]map[string]int{}, pending: map[string]pending{}, banned: map[string]bool{}, plants: []Plant{
 		{"monstera", "龟背竹", "喜欢明亮的散射光，土干透再浇水，冬天减少浇水。", 128, 6},
 		{"snake", "虎尾兰", "耐阴耐旱，两到三周浇一次水，积水容易烂根。", 59, 20},
 		{"calathea", "孔雀竹芋", "喜湿润，避免阳光直射，叶片卷曲说明空气太干。", 88, 0},
@@ -74,7 +85,7 @@ func New(url string) *Shop {
 // Connect 登记功能并返回可运行的 MofuBot 客户端。
 func (s *Shop) Connect(endpoint, siteKey string, key ed25519.PrivateKey) (*mofubot.Client, error) {
 	c, err := mofubot.New(mofubot.Options{
-		Endpoint: endpoint, SiteKey: siteKey, IdentityKey: key, Source: s, OnChat: s.OnChat, OnProfile: s.OnProfile, OnAsk: s.OnAsk, OnSong: s.OnSong,
+		Endpoint: endpoint, SiteKey: siteKey, IdentityKey: key, Source: s, OnChat: s.OnChat, OnProfile: s.OnProfile, OnAsk: s.OnAsk, OnSong: s.OnSong, Permissions: s.permissions(),
 		Site: protocol.Hello{Name: "半亩植物店", URL: s.URL, Description: "卖室内绿植，也教人养护。", Locale: "zh-CN", Origins: []string{s.URL}},
 	})
 	if err != nil {
@@ -95,6 +106,10 @@ func (s *Shop) Connect(endpoint, siteKey string, key ed25519.PrivateKey) (*mofub
 		c.Handle(protocol.Function{Name: "my_orders", Title: "我的订单", Description: "列出当前用户自己的订单", Risk: protocol.RiskRead}, s.myOrders),
 		c.Handle(protocol.Function{Name: "place_order", Title: "下单", Description: "为当前用户下单并扣减库存", Risk: protocol.RiskConfirm,
 			Parameters: object(`"sku":{"type":"string"},"quantity":{"type":"integer","minimum":1}`, "sku", "quantity")}, s.placeOrder),
+		c.Handle(protocol.Function{Name: "post_notice", Title: "发店铺公告", Description: "在首页发一条公告，所有人都能看到", Risk: protocol.RiskWrite, Own: true, Grant: true,
+			Parameters: object(`"text":{"type":"string"}`, "text")}, s.postNotice),
+		c.Handle(protocol.Function{Name: "ban_customer", Title: "停用顾客", Description: "停用一位顾客的账号，之后不能再下单", Risk: protocol.RiskConfirm, Own: true, Grant: true,
+			Parameters: object(`"customer":{"type":"string"}`, "customer")}, s.banCustomer),
 		c.RegisterPage(protocol.Function{Name: "open_page", Title: "打开页面", Description: "在当前标签页打开站内页面", Risk: protocol.RiskRead, Public: true,
 			Parameters: object(`"path":{"type":"string","description":"以 / 开头的站内路径"}`, "path")}),
 	)
@@ -205,17 +220,23 @@ func (s *Shop) placeOrder(_ context.Context, caller mofubot.Caller, args json.Ra
 	if err != nil {
 		return nil, err
 	}
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	id := hex.EncodeToString(b)
-	expires := time.Now().Add(5 * time.Minute)
+	if s.banned[caller.User.Subject] {
+		return nil, &protocol.Error{Code: "banned", Message: "账号已停用"}
+	}
+	id, expires := newID(), time.Now().Add(5*time.Minute)
 	// 保存的是解析后的参数，确认后只会执行这一份，之后无法再改动。
-	s.pending[id] = pendingOrder{callID: caller.CallID, customer: caller.User.Subject, expires: expires,
+	s.pending[id] = pending{callID: caller.CallID, customer: caller.User.Subject, expires: expires,
 		order: Order{ID: id[:8], Customer: caller.User.Subject, SKU: in.SKU, Quantity: in.Quantity}}
 	return nil, &mofubot.ConfirmationRequired{Confirmation: protocol.Confirmation{
 		ID: id, Title: "确认下单", Summary: "下单后会立即扣减库存。", ExpiresAt: expires,
 		Details: []protocol.ConfirmationDetail{{Label: "商品", Value: plant.Name}, {Label: "数量", Value: fmt.Sprint(in.Quantity)}, {Label: "合计", Value: fmt.Sprintf("¥%d", plant.Price*in.Quantity)}},
 	}}
+}
+
+func newID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 // Decide 处理用户在页面上的确认，customer 来自网站自己的登录状态。
@@ -230,6 +251,11 @@ func (s *Shop) Decide(ctx context.Context, customer, confirmationID string, appr
 	if !approve {
 		s.mu.Unlock()
 		return s.bot.Reject(ctx, p.callID)
+	}
+	if p.ban != "" {
+		s.banned[p.ban] = true
+		s.mu.Unlock()
+		return s.bot.Complete(ctx, p.callID, map[string]string{"banned": p.ban}, nil)
 	}
 	var failed error
 	for i := range s.plants {

@@ -294,8 +294,15 @@ func (r *run) functions(ctx context.Context) ([]protocol.Function, error) {
 	if err != nil {
 		return nil, err
 	}
+	granted, _, err := r.Sites.Grants(ctx, r.req.Site.ID)
+	if err != nil {
+		return nil, err
+	}
 	return slices.DeleteFunc(all, func(f protocol.Function) bool {
 		id := r.req.Identity
+		if f.Grant {
+			return !granted.Allows(f.Name) || slices.Contains(r.settings.DisabledFunctions, f.Name) || !r.mayOrder(f)
+		}
 		if f.Own {
 			// 只有管理员能让它用自己的账号发布内容。
 			allowed := id != nil && id.Admin
@@ -309,6 +316,17 @@ func (r *run) functions(ctx context.Context) ([]protocol.Function, error) {
 		}
 		return slices.Contains(r.settings.DisabledFunctions, f.Name) || (id == nil && !f.Public) || (f.Admin && !id.Admin)
 	}), nil
+}
+
+// mayOrder 判断对方能否叫它使用站长授权的功能。他自己有没有这项权限由网站判断。
+func (r *run) mayOrder(f protocol.Function) bool {
+	adminOnly := f.Admin || r.settings.GrantAdminOnly
+	if !r.scope.Room {
+		id := r.req.Identity
+		return id != nil && (id.Admin || !adminOnly)
+	}
+	// 需要确认的由网站在聊天室里请本人点头，网站不支持时不能用。
+	return r.requester != nil && (r.askerAdmin || !adminOnly) && (f.Risk != protocol.RiskConfirm || r.asker != nil)
 }
 
 // allows 判断这一轮能否使用某个工具。
@@ -347,14 +365,14 @@ func (r *run) toolbox(ctx context.Context, functions []protocol.Function) []Tool
 	// 自己发布内容的功能很少，总是直接交给模型，不用先查找。
 	own := 0
 	for _, f := range functions {
-		if f.Own {
+		if f.Own && !f.Grant {
 			own++
 		}
 	}
 	for _, f := range functions {
 		if t := r.functionTool(f); !r.allows(t) {
 			continue
-		} else if !f.Own && len(functions)-own > directFunctions {
+		} else if (!f.Own || f.Grant) && len(functions)-own > directFunctions {
 			r.hidden = append(r.hidden, t)
 		} else {
 			tools = append(tools, t)
@@ -403,8 +421,12 @@ func (r *run) functionTool(f protocol.Function) Tool {
 	if f.Risk != protocol.RiskRead {
 		icon = protocol.IconWrite
 	}
+	description := f.Description
+	if f.Grant {
+		description += "。用你自己的账号执行，只在对方明确要求时使用；网站会核对对方有没有这项权限，没有时照实告诉对方"
+	}
 	return Tool{
-		Name: f.Name, Title: cmp.Or(f.Title, f.Name), Icon: icon, Description: f.Description, Parameters: parameters, Group: f.Group, Keywords: f.Keywords,
+		Name: f.Name, Title: cmp.Or(f.Title, f.Name), Icon: icon, Description: description, Parameters: parameters, Group: f.Group, Keywords: f.Keywords,
 		ReadOnly: readsSite(f), External: readsSite(f), Write: f.Risk != protocol.RiskRead,
 		// 聊天室里不能在这里询问：自己发布的场景已经由 own 限定，替别人办的事由网站请本人确认。
 		AsksItself: f.Risk == protocol.RiskConfirm || r.scope.Room,
@@ -519,7 +541,11 @@ func (r *run) publish(ctx context.Context, f protocol.Function, args json.RawMes
 	if r.commit != nil && !r.commit() {
 		return "", toolError("这次发言已经被打断，没有发布")
 	}
-	out, err := r.do(ctx, broker.Request{SiteID: r.req.Site.ID, Function: f, Arguments: args, UserID: r.req.Owner, Images: images})
+	req := broker.Request{SiteID: r.req.Site.ID, Function: f, Arguments: args, UserID: r.req.Owner, Images: images}
+	if f.Grant {
+		req.Asker, req.Person = r.requester, r.scope.Speaker.ID
+	}
+	out, err := r.do(ctx, req)
 	status := "ok"
 	if err != nil {
 		status = "error"
@@ -613,7 +639,10 @@ func sameJSON(a, b json.RawMessage) bool {
 }
 
 func (r *run) call(ctx context.Context, f protocol.Function, args json.RawMessage) (string, error) {
-	if f.Own {
+	if f.Grant && r.scope.Room && f.Risk == protocol.RiskConfirm {
+		return r.propose(ctx, f, args)
+	}
+	if f.Own && (!f.Grant || r.scope.Room) {
 		return r.publish(ctx, f, args)
 	}
 	if r.asker != nil && f.Risk != protocol.RiskRead {

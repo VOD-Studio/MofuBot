@@ -56,12 +56,15 @@ func TestFunctionValidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*Function){
-		"名称含大写":  func(f *Function) { f.Name = "Search" },
-		"缺少说明":   func(f *Function) { f.Description = " " },
-		"未知风险":   func(f *Function) { f.Risk = "maybe" },
-		"访客可写":   func(f *Function) { f.Risk = RiskWrite },
-		"参数不是对象": func(f *Function) { f.Parameters = json.RawMessage(`{"type":"string"}`) },
-		"未知执行位置": func(f *Function) { f.Target = "moon" },
+		"名称含大写":        func(f *Function) { f.Name = "Search" },
+		"缺少说明":         func(f *Function) { f.Description = " " },
+		"未知风险":         func(f *Function) { f.Risk = "maybe" },
+		"访客可写":         func(f *Function) { f.Risk = RiskWrite },
+		"参数不是对象":       func(f *Function) { f.Parameters = json.RawMessage(`{"type":"string"}`) },
+		"未知执行位置":       func(f *Function) { f.Target = "moon" },
+		"授权的功能对访客开放":   func(f *Function) { f.Own, f.Grant = true, true },
+		"授权的功能只读":      func(f *Function) { f.Own, f.Grant, f.Public = true, true, false },
+		"授权的功能不是自己的账号": func(f *Function) { f.Grant, f.Public, f.Risk = true, false, RiskWrite },
 	} {
 		f := ok
 		mutate(&f)

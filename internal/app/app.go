@@ -21,6 +21,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/cover"
 	"github.com/VOD-Studio/mofubot/internal/draw"
 	"github.com/VOD-Studio/mofubot/internal/files"
+	"github.com/VOD-Studio/mofubot/internal/grant"
 	"github.com/VOD-Studio/mofubot/internal/httpapi"
 	"github.com/VOD-Studio/mofubot/internal/journal"
 	"github.com/VOD-Studio/mofubot/internal/knowledge"
@@ -110,13 +111,14 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	reminders := &reminder.Service{DB: db, Settings: siteSettings}
 	quota, songs := &models.Quota{Models: modelService}, &songbook.Service{DB: db}
 	changes := &updates.Service{Sites: sites, Own: updates.Parse(mofubot.Changelog)}
+	grants := &grant.Service{Sites: sites, Broker: calls}
 	singer := &voice.Service{Models: modelService, Settings: siteSettings, Quota: quota, Songs: songs}
 	bot := &assistant.Assistant{
 		Moods: &mood.Service{DB: db, Models: modelService},
 		DB:    db, Sites: sites, Broker: calls, Models: modelService, Knowledge: index,
 		Personas: persona.NewService(db), Settings: siteSettings,
 		Extensions: []assistant.Extension{memories, stickers, reminders, connections, documents, &draw.Service{Models: modelService, Settings: siteSettings, Quota: quota},
-			singer, &spend.Service{Models: modelService, Settings: siteSettings, Sites: sites}, changes, plugins},
+			singer, &spend.Service{Models: modelService, Settings: siteSettings, Sites: sites}, changes, grants, plugins},
 	}
 	reminders.Assistant, bot.Met = bot, connections.Met
 	rooms := &chat.Service{DB: db, Assistant: bot, Broker: calls, Stickers: stickers, Memory: memories}
@@ -129,7 +131,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	diary := &journal.Service{DB: db, Assistant: bot, Broker: calls, Chat: rooms}
 	return &App{
 		Sites: sites, Broker: calls, Assistant: bot, Plugins: plugins, Memory: memories, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Updates: changes, Covers: covers, stickers: stickers, coverURL: cfg.CoverURL, db: db,
-		Handler: httpapi.New(httpapi.Deps{Sites: sites, Broker: calls, AdminToken: cfg.AdminToken, Assistant: bot, Plugins: plugins, Memory: memories, Stickers: stickers, Songs: songs, Covers: covers, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Files: documents, Logs: cfg.Logs, DataDir: cfg.DataDir, Version: cfg.Version, Build: cfg.Build, Started: time.Now(), Assets: web.Files(), TrustProxy: cfg.TrustProxy}),
+		Handler: httpapi.New(httpapi.Deps{Sites: sites, Broker: calls, AdminToken: cfg.AdminToken, Assistant: bot, Plugins: plugins, Memory: memories, Stickers: stickers, Songs: songs, Covers: covers, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Files: documents, Grants: grants, Logs: cfg.Logs, DataDir: cfg.DataDir, Version: cfg.Version, Build: cfg.Build, Started: time.Now(), Assets: web.Files(), TrustProxy: cfg.TrustProxy}),
 	}, nil
 }
 

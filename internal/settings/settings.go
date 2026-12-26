@@ -31,6 +31,8 @@ type Settings struct {
 	Limits        Limits `json:"limits"`
 	// DisabledFunctions 是网站登记了但不允许使用的功能。
 	DisabledFunctions []string `json:"disabled_functions"`
+	// GrantAdminOnly 为真时，站长授权的功能只听网站管理员的。为假时听有相应权限的人的，由网站判断。
+	GrantAdminOnly bool `json:"grant_admin_only"`
 	// GuestsAllowed 决定未登录访客能否对话。
 	GuestsAllowed bool `json:"guests_allowed"`
 	// RetentionDays 是对话保留天数，0 表示一直保留。

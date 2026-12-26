@@ -75,6 +75,8 @@ export interface FunctionSpec {
 	admin?: boolean;
 	/** 以 MofuBot 自己的账号执行，例如发布自己的动态，risk 必须为 write */
 	own?: boolean;
+	/** 站长授权之后才能使用，例如踢人。必须同时标记 own，risk 为 write 或 confirm */
+	grant?: boolean;
 	/** 仅用于展示，权限由网站在执行时校验 */
 	permission?: string;
 	keywords?: string[];
@@ -85,13 +87,33 @@ export interface Call {
 	function: string;
 	arguments: unknown;
 	identity?: string;
-	/** 为真时以 MofuBot 自己的账号执行，此时没有 identity */
+	/** 为真时以 MofuBot 自己的账号执行。只有需要站长授权的功能才同时带 identity 或 asker，说明是谁要求的 */
 	own?: boolean;
 	/** 不为空时是有人在聊天室里提出这件事，此时没有 identity，必须请发这条消息的人本人确认 */
 	asker?: ChatAsker;
 	/** MofuBot 为这次发布画的图，data URL */
 	images?: string[];
 	expires_at: string;
+}
+
+/** 站长现在同意 MofuBot 使用的功能 */
+export interface Grants {
+	/** 为真时包括以后登记的功能 */
+	all?: boolean;
+	functions: string[];
+	/** 站长最近答复的申请，不论同意与否 */
+	answered?: string;
+}
+
+/** MofuBot 向站长提出的授权申请，新的代替旧的 */
+export interface GrantRequest {
+	id: string;
+	/** 为真时申请全部需要授权的功能，此时没有 functions */
+	all?: boolean;
+	functions?: string[];
+	/** 可能由模型写成，只能当作纯文本显示 */
+	reason?: string;
+	requested_at: string;
 }
 
 /** 聊天室里提出要求的那条消息 */
@@ -235,6 +257,7 @@ export interface SiteEvent {
 	chat?: ChatOutgoing;
 	profile?: Profile;
 	song?: SongRequest;
+	grant?: GrantRequest;
 }
 
 /** 有人在聊天室里点的一首歌，MofuBot 想要它的原曲来翻唱 */

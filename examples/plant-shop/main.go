@@ -66,9 +66,11 @@ var page = template.Must(template.New("").Parse(`<!doctype html><html lang="zh-C
 <meta name="viewport" content="width=device-width"><title>半亩植物店</title>
 <style>body{font:16px/1.7 system-ui;max-width:42rem;margin:3rem auto;padding:0 1rem}</style>
 <h1>半亩植物店</h1>
-<p>当前用户：{{if .User}}{{.User}}（<a href="/logout">退出</a>）{{else}}访客，<a href="/login?as=alice">以 alice 登录</a>{{end}}</p>
+<p>当前用户：{{if .User}}{{.User}}（<a href="/logout">退出</a>）{{else}}访客，<a href="/login?as=alice">以 alice 登录</a>，<a href="/login?as=boss">以店长登录</a>{{end}}</p>
+{{range .Notices}}<p>公告：{{.}}</p>{{end}}
 <ul>{{range .Plants}}<li><a href="{{.URL}}">{{.Title}}</a>：{{.Body}}</li>{{end}}</ul>
 {{if .User}}<h2>我的订单</h2><ul>{{range .Orders}}<li>{{.SKU}} × {{.Quantity}}</li>{{else}}<li>还没有订单</li>{{end}}</ul>{{end}}
+{{if .Owner}}<h2>MofuBot 的权限</h2><mofubot-permissions src="/mofubot/permissions"></mofubot-permissions>{{end}}
 <script>
 addEventListener("mofubot:ready", ({ detail: bot }) => {
   bot.identity(async () => (await fetch("/mofubot/identity")).text());
@@ -83,7 +85,7 @@ addEventListener("mofubot:ready", ({ detail: bot }) => {
 
 func routes(s *shop.Shop, bot *mofubot.Client, publicURL string) http.Handler {
 	user := func(r *http.Request) string {
-		if c, err := r.Cookie("demo_user"); err == nil {
+		if c, err := r.Cookie(shop.UserCookie); err == nil {
 			return c.Value
 		}
 		return ""
@@ -97,27 +99,28 @@ func routes(s *shop.Shop, bot *mofubot.Client, publicURL string) http.Handler {
 		}
 		docs, _ := s.Documents(r.Context(), ids)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := page.Execute(w, map[string]any{"User": user(r), "Plants": docs, "Orders": s.Orders(user(r)), "Bot": publicURL, "SiteID": bot.SiteID()}); err != nil {
+		if err := page.Execute(w, map[string]any{"User": user(r), "Plants": docs, "Orders": s.Orders(user(r)), "Notices": s.Notices(), "Owner": user(r) == shop.Owner, "Bot": publicURL, "SiteID": bot.SiteID()}); err != nil {
 			log.Print(err)
 		}
 	}
 	mux.HandleFunc("GET /{$}", home)
 	mux.HandleFunc("GET /plants/{sku}", home)
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: "demo_user", Value: r.URL.Query().Get("as"), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		http.SetCookie(w, &http.Cookie{Name: shop.UserCookie, Value: r.URL.Query().Get("as"), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})
 	mux.HandleFunc("GET /logout", func(w http.ResponseWriter, r *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: "demo_user", Path: "/", MaxAge: -1})
+		http.SetCookie(w, &http.Cookie{Name: shop.UserCookie, Path: "/", MaxAge: -1})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})
+	mux.Handle("/mofubot/permissions", bot.PermissionsHandler())
 	mux.HandleFunc("GET /mofubot/identity", func(w http.ResponseWriter, r *http.Request) {
 		name := user(r)
 		if name == "" {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		token, err := bot.SignIdentity(protocol.Identity{Subject: name, Name: name}, 5*time.Minute)
+		token, err := bot.SignIdentity(protocol.Identity{Subject: name, Name: name, Admin: name == shop.Owner}, 5*time.Minute)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

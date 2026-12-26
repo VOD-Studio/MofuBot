@@ -816,7 +816,7 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	if admin {
 		situation += "\n这条来自网站管理员。如果是要你发布内容，就用你自己的账号发布，成功后告诉对方地址。"
 	}
-	var asker *protocol.ChatAsker
+	var asker, requester *protocol.ChatAsker
 	actions, emojis := current.Hello.ChatActions && reach.Platform == "", current.Hello.Emojis
 	if reach.Platform != "" {
 		emojis = nil
@@ -824,8 +824,11 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	if about := s.about(ctx, current.ID, *room, reach.Platform != "", messages[target-1]); about != "" {
 		situation = about + "\n" + situation
 	}
-	if level == called && !report && actions && !room.Comments {
-		asker = &protocol.ChatAsker{RoomID: roomID, MessageID: messages[target-1].ID}
+	if level == called && !report && reach.Platform == "" && !room.Comments {
+		requester = &protocol.ChatAsker{RoomID: roomID, MessageID: messages[target-1].ID}
+		if actions {
+			asker = requester
+		}
 	}
 	messageID := ""
 	if level == called && !report {
@@ -844,7 +847,7 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 			return p.Group
 		},
 		Images: images, NoPictures: room.Comments || !reach.Pictures, Voice: reach.Voice && !room.Comments, Cards: !room.Comments && reach.Platform == "",
-		Own: func(protocol.Function) bool { return admin }, Asker: asker, Admin: admin, Commit: func() bool { return l.commit(ctx) }})
+		Own: func(protocol.Function) bool { return admin }, Asker: asker, Requester: requester, Admin: admin, Commit: func() bool { return l.commit(ctx) }})
 	idle()
 	if err != nil {
 		return passed, err

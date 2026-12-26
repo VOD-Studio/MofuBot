@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -255,6 +256,9 @@ type Function struct {
 	// Own 为真时以 MofuBot 自己的账号执行，不代表任何用户，例如发布自己的动态。只能用于 RiskWrite。
 	// 它只在 MofuBot 写日记、发动态，或者管理员要求时使用，调用不附带身份。
 	Own bool `json:"own,omitempty"`
+	// Grant 为真时，站长在网站上授权之后 MofuBot 才能使用，例如踢人。必须同时标记 Own。
+	// 它只在有人要求时使用，调用会带上是谁要求的，网站要确认他自己也有这项权限。
+	Grant bool `json:"grant,omitempty"`
 	// Permission 仅用于展示，真正的权限校验由网站在执行时完成。
 	Permission string   `json:"permission,omitempty"`
 	Keywords   []string `json:"keywords,omitempty"`
@@ -286,7 +290,10 @@ func (f Function) Validate() error {
 	if f.Public && f.Admin {
 		return fmt.Errorf("function %q 不能同时标记为 public 与 admin", f.Name)
 	}
-	if f.Own && (f.Risk != RiskWrite || f.Target == TargetPage || f.Public || f.Admin) {
+	if f.Grant && (!f.Own || f.Risk == RiskRead || f.Target == TargetPage || f.Public) {
+		return fmt.Errorf("function %q 需要站长授权，必须标记 own，risk 为 write 或 confirm，且不能标记为 public 或由页面执行", f.Name)
+	}
+	if f.Own && !f.Grant && (f.Risk != RiskWrite || f.Target == TargetPage || f.Public || f.Admin) {
 		return fmt.Errorf("function %q 以 MofuBot 的账号执行，risk 必须为 write，且不能标记为 public、admin 或由页面执行", f.Name)
 	}
 	if len(f.Parameters) > 0 {
@@ -317,6 +324,8 @@ const (
 	EventProfile EventType = "profile"
 	// EventSong 请求网站提供一首歌的原曲，只发给 Hello.Songs 为真的网站。
 	EventSong EventType = "song"
+	// EventGrant 请站长授权 MofuBot 使用一些功能。
+	EventGrant EventType = "grant"
 )
 
 // PollRequest 领取事件。没有事件时最多等待 WaitSeconds 秒。
@@ -338,7 +347,34 @@ type Event struct {
 	// Profile 是 MofuBot 现在的样子。
 	Profile *Profile     `json:"profile,omitempty"`
 	Song    *SongRequest `json:"song,omitempty"`
+	// Grant 是 MofuBot 提出的授权申请。
+	Grant *GrantRequest `json:"grant,omitempty"`
 }
+
+// GrantRequest 是 MofuBot 向站长提出的授权申请。新的申请代替旧的。
+type GrantRequest struct {
+	ID string `json:"id"`
+	// All 为真时申请全部需要授权的功能，包括以后登记的，此时 Functions 为空。
+	All       bool     `json:"all,omitempty"`
+	Functions []string `json:"functions,omitempty"`
+	// Reason 可能由模型写成，只能当作纯文本显示。
+	Reason      string    `json:"reason,omitempty"`
+	RequestedAt time.Time `json:"requested_at"`
+}
+
+// Grants 是站长现在同意 MofuBot 使用的功能，整体替换旧的。
+//
+// 它只让 MofuBot 知道自己能做什么，网站执行时仍要按自己保存的那一份核对。
+type Grants struct {
+	// All 为真时包括以后登记的功能。
+	All       bool     `json:"all,omitempty"`
+	Functions []string `json:"functions"`
+	// Answered 是站长最近答复的申请，不论同意与否。
+	Answered string `json:"answered,omitempty"`
+}
+
+// Allows 判断一项功能是否已经得到授权。
+func (g Grants) Allows(name string) bool { return g.All || slices.Contains(g.Functions, name) }
 
 // SongRequest 是有人在聊天室里点的一首歌，MofuBot 想要它的原曲来翻唱。
 type SongRequest struct {
@@ -394,9 +430,11 @@ type Call struct {
 	// 网站必须自行校验，不能相信 MofuBot 对用户的描述。
 	Identity string `json:"identity,omitempty"`
 	// Own 为真表示以 MofuBot 自己的账号执行，此时没有 Identity。
+	// 需要站长授权的功能例外：Identity 或 Asker 说明是谁要求的，网站要确认他有这项权限。
 	Own bool `json:"own,omitempty"`
 	// Asker 不为空表示有人在聊天室里提出这件事，此时没有 Identity。
 	// 网站必须自行查出这条消息是谁发的，请本人确认后才能执行，不论功能的风险等级。
+	// 只有站长授权过、风险为 RiskWrite 的功能可以直接执行。
 	Asker *ChatAsker `json:"asker,omitempty"`
 	// Images 是 MofuBot 为这次发布画的图，使用 data URL，仅在 Own 为真时出现。
 	Images    []string  `json:"images,omitempty"`

@@ -1,3 +1,4 @@
+import type { Confirmation } from "#widget/shared/model/confirmation.ts";
 import type { Step } from "../model/steps.ts";
 
 export interface Persona {
@@ -59,15 +60,6 @@ export interface Memories {
 	rooms: boolean;
 	profile: string;
 	memories: { id: string; content: string; updated_at: string }[];
-}
-
-export interface Confirmation {
-	id: string;
-	title: string;
-	summary?: string;
-	details?: { label: string; value: string }[];
-	danger?: boolean;
-	expires_at: string;
 }
 
 export interface Command {
