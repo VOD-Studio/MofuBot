@@ -98,6 +98,9 @@ type Reach struct {
 	Online bool
 	// Pictures 与 Voice 表示能发图片和语音。
 	Pictures, Voice bool
+	// Persona 是平台账号自己的人设，从 PersonaSince 起使用，为空时跟着网站。
+	Persona      string
+	PersonaSince time.Time
 }
 
 func (s *Service) reach(current *site.Site, roomID string) Reach {
@@ -459,9 +462,25 @@ func (s *Service) profile(ctx context.Context, siteID, roomID string) (settings.
 	}
 	if strings.HasPrefix(roomID, ExternalPrefix) {
 		config.Chat.Enabled = true // 这个开关只管网站自己的聊天室，平台有各自的开关
+		if s.Outlet != nil {
+			if on := s.Outlet.Reach(roomID); on.Persona != "" {
+				config.PersonaID, config.PersonaSince = on.Persona, on.PersonaSince
+			}
+		}
 	}
 	p, err := s.Assistant.Personas.Get(ctx, config.PersonaID)
 	return config, p, err
+}
+
+// moodKey 见 mood.Key，p 是这个聊天室里的人设。
+func (s *Service) moodKey(ctx context.Context, siteID string, room Room, p persona.Persona) string {
+	other := ""
+	if strings.HasPrefix(room.ID, ExternalPrefix) {
+		if _, host, err := s.profile(ctx, siteID, ""); err == nil && host.ID != p.ID {
+			other = p.ID
+		}
+	}
+	return mood.Key(siteID, room.ID, room.Direct, other)
 }
 
 // Wait 等待正在进行的回复结束。
@@ -767,7 +786,7 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 		if err != nil {
 			return passed, err
 		}
-		s.Assistant.Moods.Set(ctx, mood.Key(current.ID, roomID, room.Direct), p, d.Mood)
+		s.Assistant.Moods.Set(ctx, s.moodKey(ctx, current.ID, *room, p), p, d.Mood)
 		speak := d.speaks(messages)
 		l.look(Look{At: now, Spoke: speak, Why: clip(d.Why, 40)})
 		if d.Action == "wait" && !why.waited {
@@ -813,7 +832,7 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 		clean := cleaner(config.Chat, t)
 		watch = func(steps []protocol.Step, text string) { d.update(config, clean, steps, text) }
 	}
-	said, err := s.Assistant.Speak(ctx, assistant.Speech{Site: current, RoomID: roomID, MessageID: messageID, Watch: watch, Mood: mood.Key(current.ID, roomID, room.Direct), Speaker: s.speaker(ctx, roomID, messages[target-1].Sender.ID, messages[target-1].Sender.Name), Rules: rules(*room, config, actions) + emojiRules(emojis), Situation: situation + s.elsewhere(ctx, current.ID, *room, config) + s.recall(ctx, current.ID, *room, config, messages, target) + s.lookBack(ctx, current.ID, *room, config, messages, target) + s.learned(ctx, current.ID, *room, config.Chat, messages), Text: request(messages, why.calls, target), Called: level == called && !report,
+	said, err := s.Assistant.Speak(ctx, assistant.Speech{Site: current, RoomID: roomID, MessageID: messageID, Watch: watch, Persona: &p, Mood: s.moodKey(ctx, current.ID, *room, p), Speaker: s.speaker(ctx, roomID, messages[target-1].Sender.ID, messages[target-1].Sender.Name), Rules: rules(*room, config, actions) + emojiRules(emojis), Situation: situation + s.elsewhere(ctx, current.ID, *room, config) + s.recall(ctx, current.ID, *room, config, messages, target) + s.lookBack(ctx, current.ID, *room, config, messages, target) + s.learned(ctx, current.ID, *room, config.Chat, messages), Text: request(messages, why.calls, target), Called: level == called && !report,
 		Note: func(p persona.Persona) string {
 			if room.Direct {
 				return p.Private
@@ -848,7 +867,7 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 func (s *Service) feel(siteID string, room Room, p persona.Persona, t transcript) {
 	ctx, cancel := context.WithTimeout(context.Background(), speakTimeout)
 	defer cancel()
-	if err := s.Assistant.Moods.Feel(ctx, siteID, mood.Key(siteID, room.ID, room.Direct), p, t.text); err != nil {
+	if err := s.Assistant.Moods.Feel(ctx, siteID, s.moodKey(ctx, siteID, room, p), p, t.text); err != nil {
 		slog.Warn("更新心情失败", "site", siteID, "room", room.ID, "error", err)
 	}
 }

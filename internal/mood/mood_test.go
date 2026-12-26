@@ -17,13 +17,13 @@ func TestMood(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	s := &Service{DB: db}
-	ctx, site := t.Context(), Key("s1", "g", false)
+	ctx, site := t.Context(), Key("s1", "g", false, "")
 	p := persona.Persona{ID: "a", States: []string{"犯困"}, StateChance: 1}
 	if line := s.Line(ctx, site, p); !strings.Contains(line, "犯困") || !strings.Contains(line, "很强烈") {
 		t.Fatalf("拉满时应一直有心情，并且很明显：%q", line)
 	}
 	s.Set(ctx, site, p, "被夸了，有点得意")
-	private := Key("s1", "d", true)
+	private := Key("s1", "d", true, "")
 	s.Set(ctx, private, p, "替朋友难过")
 	if m := s.Current(ctx, site, p); m.Text != "被夸了，有点得意" {
 		t.Errorf("私聊里的心情不应影响别处：%+v", m)

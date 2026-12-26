@@ -142,7 +142,6 @@ func (s *Server) assistantAdminRoutes() {
 	})
 
 	s.personaRoutes()
-	s.remove("DELETE /v1/admin/personas/{id}", a.Personas.Delete)
 	save(s, "PUT /v1/admin/personas/{id}/voices", 64<<10, func(ctx context.Context, r *http.Request, in struct {
 		Voices map[string]string `json:"voices"`
 	}) (map[string]any, error) {

@@ -1,9 +1,10 @@
-// Package platform 让 MofuBot 用同一个人设出现在网站以外的聊天平台上。
+// Package platform 让 MofuBot 出现在网站以外的聊天平台上，每个账号可以有自己的人设。
 //
 // 每个平台只实现收发消息的 adapter。人设、记忆、发言方式和权限都由 chat 处理，与网站的聊天室相同。
 package platform
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -24,7 +25,9 @@ import (
 
 	"github.com/VOD-Studio/mofubot/internal/broker"
 	"github.com/VOD-Studio/mofubot/internal/chat"
+	"github.com/VOD-Studio/mofubot/internal/persona"
 	"github.com/VOD-Studio/mofubot/internal/secret"
+	"github.com/VOD-Studio/mofubot/internal/settings"
 	"github.com/VOD-Studio/mofubot/internal/site"
 	"github.com/VOD-Studio/mofubot/internal/store"
 	"github.com/VOD-Studio/mofubot/protocol"
@@ -122,6 +125,9 @@ type Account struct {
 	// Direct 是谁可以私聊。
 	Direct string `json:"direct"`
 	Groups bool   `json:"groups"`
+	// PersonaID 为空时跟着网站，PersonaSince 是换成它的时间。
+	PersonaID    string    `json:"persona_id"`
+	PersonaSince time.Time `json:"-"`
 	// Config 的含义由平台决定，读取时密钥已经隐去。
 	Config    map[string]string `json:"config"`
 	CreatedAt time.Time         `json:"created_at"`
@@ -177,6 +183,8 @@ type Service struct {
 	Box   *secret.Box
 	Sites *site.Service
 	Chat  *chat.Service
+	// Settings 用来得知网站的人设。
+	Settings *settings.Service
 	// Broker 只用于对外接口的消息队列，以账号编号区分。
 	Broker  *broker.Broker
 	Version string
@@ -232,7 +240,7 @@ func (s *Service) Reload(ctx context.Context) error {
 		now, _ := r.view()
 		if a, ok := wanted[id]; ok && reflect.DeepEqual(a.Config, now.Config) {
 			r.mu.Lock()
-			r.account = a // 名称和权限不影响连接
+			r.account = a // 名称、权限和人设不影响连接
 			r.mu.Unlock()
 			delete(wanted, id)
 			continue
@@ -420,15 +428,16 @@ func (s *Service) Reach(id string) chat.Reach {
 	r, room := s.find(id)
 	if r == nil {
 		account, _, _ := strings.Cut(strings.TrimPrefix(id, chat.ExternalPrefix), ":")
-		var kindID, name string
-		if err := s.DB.Read.QueryRow(`SELECT kind, name FROM platforms WHERE id = ?`, account).Scan(&kindID, &name); err != nil {
+		var a Account
+		var since int64
+		if err := s.DB.Read.QueryRow(`SELECT kind, name, persona_id, persona_since FROM platforms WHERE id = ?`, account).Scan(&a.Kind, &a.Name, &a.PersonaID, &since); err != nil {
 			return chat.Reach{Platform: "其他平台"}
 		}
-		return chat.Reach{Platform: label(Account{Kind: kindID, Name: name})}
+		return chat.Reach{Platform: label(a), Persona: a.PersonaID, PersonaSince: moment(since)}
 	}
 	account, status := r.view()
 	can := r.adapter.abilities()
-	return chat.Reach{Platform: label(account), Online: status.State == stateOnline && r.adapter.reachable(room), Pictures: can.Pictures, Voice: can.Voice}
+	return chat.Reach{Platform: label(account), Online: status.State == stateOnline && r.adapter.reachable(room), Pictures: can.Pictures, Voice: can.Voice, Persona: account.PersonaID, PersonaSince: account.PersonaSince}
 }
 
 // label 是告诉模型和后台的平台名称。对外接口用管理员取的名字，它说明了消息从哪里来。
@@ -546,20 +555,20 @@ func (s *Service) Owner(ctx context.Context, room, person string) string {
 func (s *Service) accounts(ctx context.Context, where string, args ...any) ([]Account, error) {
 	return store.Query(ctx, s.DB.Read, func(rows *sql.Rows) (a Account, err error) {
 		var sealed string
-		var created int64
-		if err = rows.Scan(&a.ID, &a.SiteID, &a.Kind, &a.Name, &a.Enabled, &a.Direct, &a.Groups, &sealed, &created); err != nil {
+		var created, since int64
+		if err = rows.Scan(&a.ID, &a.SiteID, &a.Kind, &a.Name, &a.Enabled, &a.Direct, &a.Groups, &a.PersonaID, &since, &sealed, &created); err != nil {
 			return a, err
 		}
 		if kind(a.Kind) == nil {
 			return a, fmt.Errorf("不认识的平台 %q", a.Kind)
 		}
-		a.CreatedAt = time.Unix(created, 0).UTC()
+		a.CreatedAt, a.PersonaSince = time.Unix(created, 0).UTC(), moment(since)
 		raw, err := s.Box.Open(sealed)
 		if err != nil {
 			return a, err
 		}
 		return a, json.Unmarshal([]byte(raw), &a.Config)
-	}, `SELECT p.id, p.site_id, p.kind, p.name, p.enabled, p.direct, p.groups, p.config, p.created_at FROM platforms p WHERE `+where+` ORDER BY p.created_at, p.id`, args...)
+	}, `SELECT p.id, p.site_id, p.kind, p.name, p.enabled, p.direct, p.groups, p.persona_id, p.persona_since, p.config, p.created_at FROM platforms p WHERE `+where+` ORDER BY p.created_at, p.id`, args...)
 }
 
 func (s *Service) account(ctx context.Context, siteID, id string) (*Account, error) {
@@ -573,9 +582,24 @@ func (s *Service) account(ctx context.Context, siteID, id string) (*Account, err
 	return &list[0], nil
 }
 
+// moment 读出保存的时间，0 表示没有。
+func moment(unix int64) time.Time {
+	if unix == 0 {
+		return time.Time{}
+	}
+	return time.Unix(unix, 0).UTC()
+}
+
 // List 列出网站的平台账号，密钥已经隐去。
 func (s *Service) List(ctx context.Context, siteID string) ([]View, error) {
-	list, err := s.accounts(ctx, `p.site_id = ?`, siteID)
+	return s.views(ctx, `p.site_id = ?`, siteID)
+}
+
+// All 列出全部网站的平台账号，密钥已经隐去。
+func (s *Service) All(ctx context.Context) ([]View, error) { return s.views(ctx, `1 = 1`) }
+
+func (s *Service) views(ctx context.Context, where string, args ...any) ([]View, error) {
+	list, err := s.accounts(ctx, where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -635,6 +659,9 @@ func (s *Service) Save(ctx context.Context, siteID string, in Account) (v *View,
 			return nil, "", fmt.Errorf("%w: 不能改成另一个平台", ErrInvalid)
 		}
 		config = old.Config
+		if in.PersonaSince, err = s.since(ctx, *old, in.PersonaID); err != nil {
+			return nil, "", err
+		}
 	} else if k.Scan {
 		return nil, "", fmt.Errorf("%w: 这个平台需要扫码接入", ErrInvalid)
 	}
@@ -665,6 +692,43 @@ func (s *Service) Save(ctx context.Context, siteID string, in Account) (v *View,
 	return v, key, nil
 }
 
+// since 返回账号换成人设 id 之后，从什么时候起是这个人设。网站本来就是这个人设时接着算，聊天记录里的名字没有变。
+func (s *Service) since(ctx context.Context, old Account, id string) (time.Time, error) {
+	if id == old.PersonaID || id == "" {
+		return old.PersonaSince, nil
+	}
+	now, from := old.PersonaID, old.PersonaSince
+	if now == "" {
+		config, err := s.Settings.Get(ctx, old.SiteID)
+		if err != nil {
+			return time.Time{}, err
+		}
+		now, from = cmp.Or(config.PersonaID, persona.Default().ID), config.PersonaSince
+	}
+	if now == id {
+		return from, nil
+	}
+	return time.Now(), nil
+}
+
+// ReplacePersona 把用着旧人设的账号都换成新的，id 为空时跟着网站。
+func (s *Service) ReplacePersona(ctx context.Context, old, id string) error {
+	list, err := s.accounts(ctx, `p.persona_id = ? AND p.persona_id <> ''`, old)
+	if err != nil || len(list) == 0 {
+		return err
+	}
+	for _, a := range list {
+		since, err := s.since(ctx, a, id)
+		if err != nil {
+			return err
+		}
+		if _, err := s.DB.Write.ExecContext(ctx, `UPDATE platforms SET persona_id = ?, persona_since = ? WHERE id = ?`, id, max(since.Unix(), 0), a.ID); err != nil {
+			return err
+		}
+	}
+	return s.Reload(ctx)
+}
+
 // write 保存账号并立即生效。changed 表示换了平台账号，收到哪里了等状态要重新开始。
 func (s *Service) write(ctx context.Context, a Account, changed bool) (*View, error) {
 	raw, err := json.Marshal(a.Config)
@@ -674,9 +738,9 @@ func (s *Service) write(ctx context.Context, a Account, changed bool) (*View, er
 	if a.CreatedAt.IsZero() {
 		a.CreatedAt = time.Now()
 	}
-	if _, err := s.DB.Write.ExecContext(ctx, `INSERT INTO platforms (id, site_id, kind, name, enabled, direct, groups, config, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET name = excluded.name, enabled = excluded.enabled, direct = excluded.direct, groups = excluded.groups, config = excluded.config, state = CASE WHEN ? THEN '' ELSE state END`,
-		a.ID, a.SiteID, a.Kind, a.Name, a.Enabled, a.Direct, a.Groups, s.Box.Seal(string(raw)), a.CreatedAt.Unix(), changed); err != nil {
+	if _, err := s.DB.Write.ExecContext(ctx, `INSERT INTO platforms (id, site_id, kind, name, enabled, direct, groups, persona_id, persona_since, config, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET name = excluded.name, enabled = excluded.enabled, direct = excluded.direct, groups = excluded.groups, persona_id = excluded.persona_id, persona_since = excluded.persona_since, config = excluded.config, state = CASE WHEN ? THEN '' ELSE state END`,
+		a.ID, a.SiteID, a.Kind, a.Name, a.Enabled, a.Direct, a.Groups, a.PersonaID, max(a.PersonaSince.Unix(), 0), s.Box.Seal(string(raw)), a.CreatedAt.Unix(), changed); err != nil {
 		return nil, err
 	}
 	if err := s.Reload(ctx); err != nil {
