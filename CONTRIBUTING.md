@@ -42,11 +42,21 @@ make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 
 ## 官网
 
-`main` 有相关改动时，会构建 `site/` 并发布到两处：GitHub Pages，以及镜像 `ghcr.io/vod-studio/mofubot-site:latest`。镜像里只有静态页面和 nginx，监听 80 端口，绑定什么域名都不用重新构建。要放在自己的服务器上时运行它，并由前面的反向代理提供 HTTPS：
+`main` 有相关改动时，会构建 `site/` 并发布到两处：GitHub Pages，以及镜像 `ghcr.io/vod-studio/mofubot-site:latest`。镜像里只有静态页面和 nginx，监听 80 端口，绑定什么域名都不用重新构建。在自己的服务器上直接运行时，由前面的反向代理提供 HTTPS：
 
 ```bash
 docker run -d --name mofubot-site --restart always --pull always -p 8080:80 ghcr.io/vod-studio/mofubot-site:latest
 ```
+
+也可以让 `main` 更新时自动部署：把服务器登记成带 `rua` 标签的 GitHub runner，前面用 nginx-proxy 转发和申请证书，再设置域名。运行方式见 [site/compose.yml](site/compose.yml)。
+
+```bash
+gh variable set SITE_DOMAIN --body <域名>
+gh variable set SITE_PROXY --body <代理地址>  # 服务器要走代理才能访问 GitHub 时设置
+gh workflow run site.yml
+```
+
+runner 登记在组织下时，要在组织的 Actions → Runner groups 里允许这个仓库使用。
 
 ## 发版
 

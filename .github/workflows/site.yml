@@ -18,7 +18,7 @@ on:
       - .github/workflows/site.yml
   pull_request:
     branches: [main]
-    paths: [site/Dockerfile, site/nginx.conf, .github/workflows/site.yml]
+    paths: [site/Dockerfile, site/nginx.conf, site/compose.yml, .github/workflows/site.yml]
   workflow_dispatch:
 
 concurrency:
@@ -63,6 +63,50 @@ jobs:
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE"
+
+  # 在自己的服务器上换成刚推送的镜像。没有设置仓库变量 SITE_DOMAIN 时不运行，设置方法见 CONTRIBUTING.md
+  deploy:
+    name: Deploy to the server
+    needs: image
+    if: vars.SITE_DOMAIN != '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, rua]
+    timeout-minutes: 10
+    concurrency:
+      group: site-deploy
+      cancel-in-progress: false
+    environment:
+      name: site
+      url: https://${{ vars.SITE_DOMAIN }}
+    env:
+      SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
+      # 服务器访问外网用的代理，不需要时留空
+      HTTP_PROXY: ${{ vars.SITE_PROXY }}
+      HTTPS_PROXY: ${{ vars.SITE_PROXY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        timeout-minutes: 3
+        with:
+          sparse-checkout: site/compose.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Update the container and wait until it answers
+        run: |
+          compose=(docker compose -f site/compose.yml)
+          for attempt in 1 2 3; do
+            if timeout --kill-after=5s 120s "${compose[@]}" pull; then break; fi
+            if [ "$attempt" -eq 3 ]; then
+              echo '::error::镜像拉取三次失败，继续使用正在运行的版本'
+              exit 1
+            fi
+            sleep "$((attempt * 10))"
+          done
+          "${compose[@]}" up -d
+          for _ in $(seq 20); do
+            if docker exec mofubot-site wget -q --spider http://127.0.0.1/; then exit 0; fi
+            sleep 1
+          done
+          docker logs --tail 50 mofubot-site
+          exit 1
 
   pages:
     name: Publish to GitHub Pages
