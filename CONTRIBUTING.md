@@ -29,6 +29,17 @@ make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 - 一笔提交只解决一个问题，带上它的测试、文档和更新日志。每一笔都能单独构建和回退。
 - 公共能力先提交，用到它的地方后提交。无关的修复和格式化另开一笔。
 
+### CI 检查什么
+
+| 任务 | 内容 |
+| --- | --- |
+| Check repository rules | 仓库边界、工作流的写法、更新日志的版本号、提交说明和 PR 标题。改完 PR 标题后重跑这个任务 |
+| Go and SDK | Go 测试与静态检查，用 TypeScript SDK 连一次真正的服务，本地是 `make test-go test-sdk lint-go` |
+| Web and site | 全部 TypeScript 的类型与格式检查，后台和官网的测试，本地是 `make lint-web test-web` |
+| Test the cover service | 翻唱服务的测试 |
+| Build the image | 构建镜像，启动后等它变为健康 |
+| Scan dependencies | 依赖漏洞。只提醒，不拦合并 |
+
 ## 官网
 
 `main` 有相关改动时，会构建 `site/` 并发布到两处：GitHub Pages，以及镜像 `ghcr.io/vod-studio/mofubot-site:latest`。镜像里只有静态页面和 nginx，监听 80 端口，绑定什么域名都不用重新构建。要放在自己的服务器上时运行它，并由前面的反向代理提供 HTTPS：
