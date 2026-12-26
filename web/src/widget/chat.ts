@@ -78,7 +78,8 @@ export class Chat {
 	#received = -1;
 	/** 页面功能只执行一次，重连后重放的事件不再触发 */
 	readonly #handled = new Set<string>();
-	#noticeTimer = 0;
+	#noticeTimer?: ReturnType<typeof setTimeout>;
+	#disposed = false;
 
 	constructor(api: Api, hooks: HostHooks, site: string, changed: () => void) {
 		this.#api = api;
@@ -87,7 +88,15 @@ export class Chat {
 		this.#changed = changed;
 	}
 
+	/** 窗口移除后调用：停止收听并取消定时查询。服务端会继续把话说完，再打开时能看到 */
+	dispose() {
+		this.#disposed = true;
+		this.#abort.abort();
+		clearTimeout(this.#noticeTimer);
+	}
+
 	#set(patch: Partial<ChatState>) {
+		if (this.#disposed) return;
 		this.state = { ...this.state, ...patch };
 		this.#changed();
 	}
@@ -121,7 +130,11 @@ export class Chat {
 		try {
 			return await this.open(id);
 		} catch {
+			// 身份可能还没有接上，按访客读不到不代表对话没了，留着编号等登录后再试。
+			const signedIn = await this.#api.signedIn().catch(() => false);
+			if (this.#disposed) return false;
 			this.reset();
+			if (!signedIn) this.#remember(id);
 			return false;
 		}
 	}
@@ -138,6 +151,7 @@ export class Chat {
 			"GET",
 			`/conversations/${id}`,
 		);
+		if (this.#disposed) return false;
 		this.#abort.abort();
 		this.#abort = new AbortController();
 		this.#remember(id);
@@ -171,10 +185,10 @@ export class Chat {
 			}
 			const { conversation_id, next_in } = await this.#api.json<{ conversation_id: string; next_in?: number }>("GET", "/notices");
 			if (conversation_id !== this.state.unread) this.#set({ unread: conversation_id });
-			if (next_in === undefined) return;
+			if (next_in === undefined || this.#disposed) return;
 			// 送达有十几秒的间隔；浏览器的定时器不能超过约 24 天。
 			clearTimeout(this.#noticeTimer);
-			this.#noticeTimer = window.setTimeout(() => void this.checkNotices(), Math.min(next_in + 25, 86_400) * 1000);
+			this.#noticeTimer = setTimeout(() => void this.checkNotices(), Math.min(next_in + 25, 86_400) * 1000);
 		} catch {
 			// 查询失败只影响红点，下次打开页面会再查。
 		}

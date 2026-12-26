@@ -33,6 +33,7 @@ MofuBot is a self-hosted service that any website can connect to. Your site hand
 | **Chats in groups** | Decides for itself whether to reply, wait or stay quiet, without being mentioned. Sends voice messages, pictures and stickers |
 | **Has a personality** | 16 built-in personas, or generate one from a sentence. It has moods and long-term memory, and keeps a daily journal |
 | **Works with the models you choose** | Speaks the OpenAI, Anthropic and Gemini protocols. Paste a key and it finds out what each model is good for, with fallback models if you want them |
+| **Fits anywhere on the page** | Float the chat window in a corner, or embed it with the `<mofubot-widget>` element in plain HTML, React, Vue, Svelte, Angular and more |
 | **Can be extended** | Web search, MCP servers, external agents, and plugins that add tools, commands and model providers |
 
 ## How it works

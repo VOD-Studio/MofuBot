@@ -1,0 +1,269 @@
+import { render } from "preact";
+import { Api, type Config, type IdentitySource } from "./api.ts";
+import { Chat, type HostHooks } from "./chat.ts";
+import css from "./style.css?inline";
+import { Widget } from "./Widget.tsx";
+
+export const TAG = "mofubot-widget";
+
+export type ConfirmHandler = (id: string, approve: boolean) => Promise<void> | void;
+/** 返回 true 表示网站已经处理了跳转 */
+export type NavigateHandler = (url: string) => boolean | undefined;
+
+const PROPERTIES = ["site", "endpoint", "theme", "launcher", "mode", "identity", "confirm", "navigate"] as const;
+
+/** 一次连接。标签移除或换了网站后作废，迟到的结果不再生效 */
+interface Session {
+	api: Api;
+	chat: Chat;
+	config?: Config;
+	stop: AbortController;
+}
+
+/**
+ * 聊天窗口标签 `<mofubot-widget site="…">`。放进页面后连接，移除后断开；在页面里挪动位置不会断开。
+ *
+ * 样式表里用 `:host([mode="inline"])` 区分嵌在页面里的窗口，解析后的明暗写在 `data-theme`。
+ */
+export class MofuBotElement extends HTMLElement {
+	static readonly observedAttributes = ["site", "endpoint", "theme", "launcher", "mode"];
+	/** 没有写 endpoint 时使用脚本所在的地址 */
+	static defaultEndpoint = "";
+
+	readonly #mount = document.createElement("div");
+	readonly #hooks: HostHooks = { functions: new Map() };
+	#identity: IdentitySource | null = null;
+	#navigate: NavigateHandler | null = null;
+	#session?: Session;
+	/** 当前连接的地址和网站，没有连接时为空 */
+	#target = "";
+	#opened = false;
+	#queued = "";
+
+	constructor() {
+		super();
+		const style = document.createElement("style");
+		style.textContent = css;
+		this.attachShadow({ mode: "open" }).append(style, this.#mount);
+	}
+
+	connectedCallback() {
+		// 框架可能在脚本加载完之前就给标签设了属性，那时还没有这些读写方法，要重新设一次。
+		for (const name of PROPERTIES) {
+			if (!Object.hasOwn(this, name)) continue;
+			const value = this[name];
+			delete this[name];
+			Object.assign(this, { [name]: value });
+		}
+		this.#sync();
+	}
+
+	disconnectedCallback() {
+		this.#sync();
+	}
+
+	attributeChangedCallback(name: string) {
+		if (name === "site" || name === "endpoint") this.#sync();
+		else if (name === "theme") this.#applyTheme();
+		else this.#draw();
+	}
+
+	/** 站点 ID */
+	get site() {
+		return this.getAttribute("site") ?? "";
+	}
+	set site(value: string | null) {
+		this.#attribute("site", value);
+	}
+	/** MofuBot 的地址，默认与脚本相同 */
+	get endpoint() {
+		return this.getAttribute("endpoint") ?? "";
+	}
+	set endpoint(value: string | null) {
+		this.#attribute("endpoint", value);
+	}
+	get theme(): "light" | "dark" | "auto" {
+		const value = this.getAttribute("theme");
+		return value === "light" || value === "dark" ? value : "auto";
+	}
+	set theme(value: "light" | "dark" | "auto" | null) {
+		this.#attribute("theme", value);
+	}
+	/** 为 none 时不显示按钮，由网站调用 open() */
+	get launcher(): "auto" | "none" {
+		return this.getAttribute("launcher") === "none" ? "none" : "auto";
+	}
+	set launcher(value: "auto" | "none" | null) {
+		this.#attribute("launcher", value);
+	}
+	/** floating 悬浮在页面角落，inline 占据标签所在的位置并一直展开 */
+	get mode(): "floating" | "inline" {
+		return this.getAttribute("mode") === "inline" ? "inline" : "floating";
+	}
+	set mode(value: "floating" | "inline" | null) {
+		this.#attribute("mode", value);
+	}
+
+	/** 提供当前用户的身份令牌，访客返回空值。换人登录后要调用 refresh() */
+	get identity() {
+		return this.#identity;
+	}
+	set identity(value: IdentitySource | null) {
+		// 框架每次渲染都可能传来新的函数，只换函数时不重新请求。
+		const changed = Boolean(value) !== Boolean(this.#identity);
+		this.#identity = value ?? null;
+		if (!changed || !this.#session) return;
+		const { api, chat, config } = this.#session;
+		api.forget();
+		if (!config) return;
+		// 服务端渲染的页面往往在窗口出现之后才接上身份，这时补上登录用户上次的对话。
+		if (value && !chat.state.conversationId && !chat.state.busy) void this.#restore(this.#session);
+		void chat.checkNotices();
+	}
+	/** 处理用户对操作的确认，应直接请求网站自己的接口 */
+	get confirm() {
+		return this.#hooks.confirm ?? null;
+	}
+	set confirm(value: ConfirmHandler | null) {
+		this.#hooks.confirm = value ?? undefined;
+	}
+	/** 点击站内链接时使用网站的路由 */
+	get navigate() {
+		return this.#navigate;
+	}
+	set navigate(value: NavigateHandler | null) {
+		this.#navigate = value ?? null;
+		this.#draw();
+	}
+
+	/** 窗口是否可用，未配置模型或已停用时为 false */
+	get ready() {
+		return Boolean(this.#session?.config);
+	}
+
+	/** 实现一项页面功能，名称与网站登记的一致。返回取消函数 */
+	on(name: string, handler: (args: never) => unknown): () => void {
+		const { functions } = this.#hooks;
+		functions.set(name, handler);
+		return () => {
+			if (functions.get(name) === handler) functions.delete(name);
+		};
+	}
+
+	/** 用户登录或退出后调用，重新读取身份并清空窗口 */
+	refresh() {
+		if (!this.#session) return;
+		const { api, chat, config } = this.#session;
+		api.forget();
+		chat.reset();
+		if (config) void chat.checkNotices();
+	}
+
+	open() {
+		this.#setOpen(true);
+	}
+
+	close() {
+		this.#setOpen(false);
+	}
+
+	/** 打开窗口并发送一条消息，还没准备好时等准备好再发 */
+	send(text: string) {
+		if (!this.#session?.config) {
+			this.#queued = text;
+			return;
+		}
+		this.#setOpen(true);
+		void this.#session.chat.send(text);
+	}
+
+	#attribute(name: string, value: string | null | undefined) {
+		if (value === null || value === undefined) this.removeAttribute(name);
+		else this.setAttribute(name, value);
+	}
+
+	/** 等同一批改动都完成后再看要不要重新连接，因此挪动标签、连续改几个属性都不会多连一次 */
+	#sync() {
+		queueMicrotask(() => {
+			const { site } = this;
+			const base = this.endpoint ? new URL(this.endpoint, document.baseURI).href : MofuBotElement.defaultEndpoint;
+			const endpoint = base.replace(/\/$/, "");
+			const target = this.isConnected && site && endpoint ? `${endpoint} ${site}` : "";
+			if (target === this.#target) return;
+			this.#disconnect();
+			this.#target = target;
+			if (site && target) this.#connect(endpoint, site).catch((error) => console.warn("[MofuBot]", error));
+		});
+	}
+
+	#disconnect() {
+		this.#session?.stop.abort();
+		this.#session?.chat.dispose();
+		this.#session = undefined;
+		this.#opened = false;
+		render(null, this.#mount);
+	}
+
+	async #connect(endpoint: string, site: string) {
+		const api = new Api(endpoint, site);
+		api.setIdentity(() => this.#identity?.());
+		const stop = new AbortController();
+		const session: Session = { api, stop, chat: new Chat(api, this.#hooks, site, () => this.#draw()) };
+		this.#session = session;
+		matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => this.#applyTheme(), { signal: stop.signal });
+		this.#applyTheme();
+
+		const config = await api.json<Config>("GET", "/config");
+		if (stop.signal.aborted || !config.ready) return;
+		session.config = config;
+		this.style.setProperty("--config-accent", config.widget.color);
+		await this.#restore(session);
+		if (stop.signal.aborted) return;
+		this.dispatchEvent(new CustomEvent("mofubot:available"));
+		if (this.#queued) {
+			const text = this.#queued;
+			this.#queued = "";
+			this.send(text);
+		}
+		void session.chat.checkNotices();
+	}
+
+	/** 恢复上次的对话。回答途中跳转页面时，自动展开并继续显示 */
+	async #restore(session: Session) {
+		const answering = await session.chat.restore();
+		if (session !== this.#session) return;
+		if (answering) this.#opened = true;
+		this.#draw();
+	}
+
+	#setOpen(value: boolean) {
+		// 嵌在页面里的窗口一直展开
+		if (this.mode === "inline") return;
+		this.#opened = value;
+		this.#draw();
+		if (value) void this.#session?.chat.openUnread().catch(() => undefined);
+		this.dispatchEvent(new CustomEvent("mofubot:toggle", { detail: value, bubbles: true }));
+	}
+
+	#applyTheme() {
+		const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+		this.dataset.theme = this.theme === "auto" ? (dark ? "dark" : "light") : this.theme;
+	}
+
+	#draw() {
+		if (!this.#session?.config) return;
+		const inline = this.mode === "inline";
+		render(
+			<Widget
+				config={this.#session.config}
+				chat={this.#session.chat}
+				open={inline || this.#opened}
+				inline={inline}
+				launcher={!inline && this.launcher !== "none"}
+				setOpen={(value) => this.#setOpen(value)}
+				navigate={this.#navigate ?? undefined}
+			/>,
+			this.#mount,
+		);
+	}
+}

@@ -48,6 +48,17 @@
 	--mb-shade: rgb(0 0 0 / 0.4);
 	color-scheme: dark;
 }
+/* 悬浮时标签本身不占位置；嵌在页面里时由网站给标签设置宽高 */
+:host {
+	display: contents;
+}
+:host([mode="inline"]) {
+	display: block;
+	height: 640px;
+}
+:host([hidden]) {
+	display: none;
+}
 * {
 	box-sizing: border-box;
 }
@@ -1191,6 +1202,25 @@ textarea::placeholder {
 	.menu {
 		top: 68px;
 	}
+}
+
+/* 边缘和露出的头像都留在标签的范围里 */
+:host([mode="inline"]) > div {
+	height: 100%;
+	padding: 34px 6px 6px;
+}
+.panel.inline {
+	position: relative;
+	z-index: 0;
+	inset: auto;
+	width: 100%;
+	height: 100%;
+	padding-bottom: 0;
+	border-radius: var(--mofubot-radius, 34px);
+	box-shadow: 0 0 0 6px var(--mb-edge);
+}
+.panel.inline .body {
+	border-radius: 0 0 var(--mofubot-radius, 34px) var(--mofubot-radius, 34px);
 }
 
 @keyframes think {
