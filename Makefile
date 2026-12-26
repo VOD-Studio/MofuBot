@@ -1,10 +1,14 @@
-.PHONY: help deps web site build test cover-test lint boundaries ci run example
+.PHONY: help deps hooks web site build test cover-test lint boundaries ci run example
 
 help: ## 显示帮助
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "%-12s %s\n", $$1, $$2}'
 
-deps: ## 安装前端依赖
+deps: hooks ## 安装前端依赖和 git 钩子
 	pnpm install --frozen-lockfile
+
+# 已经自己设过钩子目录时不改动；不在 git 仓库里时跳过
+hooks: ## 安装 git 钩子，提交时检查格式和提交说明
+	@git rev-parse --git-dir >/dev/null 2>&1 || exit 0; git config core.hooksPath >/dev/null || git config core.hooksPath scripts/hooks
 
 web: ## 构建聊天窗口与后台页面
 	pnpm --filter @mofubot/web build

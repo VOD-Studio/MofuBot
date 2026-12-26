@@ -1,0 +1,17 @@
+#!/bin/sh
+# 提交前的快速检查，只看暂存的文件；完整检查用 make ci
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+if [ "$(git symbolic-ref --short -q HEAD)" = main ]; then
+	echo "main 只接受 PR，先切到自己的分支" >&2
+	exit 1
+fi
+./scripts/check-boundaries.sh
+unformatted=$(git diff --cached --name-only --diff-filter=ACMR -z -- '*.go' | xargs -0 -r gofmt -l)
+if [ -n "$unformatted" ]; then
+	printf '这些文件没有格式化，运行 gofmt -w 后重新暂存：\n%s\n' "$unformatted" >&2
+	exit 1
+fi
+if [ -x node_modules/.bin/biome ]; then
+	node_modules/.bin/biome check --staged --no-errors-on-unmatched
+fi

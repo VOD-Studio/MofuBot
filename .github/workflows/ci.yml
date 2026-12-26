@@ -40,6 +40,9 @@ jobs:
 
   commits:
     name: Check commit messages
+    permissions:
+      contents: read
+      pull-requests: read
     # 只在 PR 里检查，但条件要写在步骤上：整个任务被跳过时，GitHub 会连后面的 Release 一起跳过
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -52,6 +55,13 @@ jobs:
         env:
           RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
         run: ./scripts/check-commits.sh "$RANGE"
+      - name: Check the pull request title
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.type != 'Bot'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+        # 现取标题：改完标题后重跑这个任务就行，不用再推一次提交
+        run: ./scripts/check-commits.sh --title "$(gh api "$PULL" --jq .title)"
 
   cover:
     name: Test the cover service

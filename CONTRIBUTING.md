@@ -7,7 +7,7 @@
 需要 Go 1.26.10+、Node.js 22.18+ 和 pnpm。
 
 ```bash
-make deps build
+make deps build  # 同时装好 git 钩子
 make ci          # 完整检查，提交前运行
 make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 ```
@@ -21,11 +21,11 @@ make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 
 ### 提交约定
 
-标题用中文 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)：`<type>(<scope>): <说明>`，例如 `fix(llm): 断线时自动重连`。CI 会检查 PR 里每一笔提交的标题。
+标题用中文 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)：`<type>(<scope>): <说明>`，例如 `fix(llm): 断线时自动重连`。`make deps` 装的钩子会在提交时检查，CI 用同一份规则检查 PR 的标题和每一笔提交，规则在 [scripts/check-commits.sh](scripts/check-commits.sh)。
 
 - `type` 取 `feat`、`fix`、`perf`、`refactor`、`docs`、`test`、`build`、`ci`、`chore`、`revert`；`scope` 写最小的改动单元，例如 `web/admin`、`assistant`、`site`。
-- 说明宜在 50 字内，直接说做了什么，不用 `+` 或 `、` 把几件事堆在一起；需要堆的时候就该拆成几笔。
-- 正文用列表写改动的事实，为什么这样做写在 PR 里。
+- 说明必须有中文，宜在 50 字内，直接说做了什么，不用 `+` 或 `、` 把几件事堆在一起；需要堆的时候就该拆成几笔。
+- 正文和标题之间空一行，用“- ”开头的列表写改动的事实，为什么这样做写在 PR 里。只有标题就够时不写正文。
 - 一笔提交只解决一个问题，带上它的测试、文档和更新日志。每一笔都能单独构建和回退。
 - 公共能力先提交，用到它的地方后提交。无关的修复和格式化另开一笔。
 
