@@ -16,6 +16,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/knowledge"
 	"github.com/VOD-Studio/mofubot/internal/llm"
 	"github.com/VOD-Studio/mofubot/internal/models"
+	"github.com/VOD-Studio/mofubot/internal/overview"
 	"github.com/VOD-Studio/mofubot/internal/persona"
 	"github.com/VOD-Studio/mofubot/internal/settings"
 	"github.com/VOD-Studio/mofubot/internal/site"
@@ -139,6 +140,14 @@ func (s *Server) assistantAdminRoutes() {
 		offset = max(-14*60, min(offset, 14*60))
 		rows, failures, err := a.Models.Usage(r.Context(), days, time.Duration(offset)*time.Minute)
 		respond(w, r, map[string]any{"usage": rows, "failures": failures}, err)
+	})
+
+	s.admin("GET /v1/admin/overview", func(w http.ResponseWriter, r *http.Request) {
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		zone := time.FixedZone("", max(-14*60, min(offset, 14*60))*60)
+		now := time.Now().In(zone)
+		out, err := overview.Read(r.Context(), a.DB, time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, zone))
+		respond(w, r, out, err)
 	})
 
 	s.personaRoutes()
