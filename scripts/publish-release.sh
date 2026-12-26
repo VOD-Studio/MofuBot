@@ -41,7 +41,7 @@ if [[ $release != '{}' ]]; then
 	' <<< "$release") || publish_error "$tag 的 GitHub Release 缺少唯一、有效的镜像摘要"
 fi
 
-# 让 Docker 直接读取归档；镜像 ID 是配置摘要，绑定镜像标签和解压后的层。
+# 让 Docker 直接读取归档。镜像 ID 随存储方式不同：containerd 是清单摘要，旧的 overlay2 是配置摘要，两种都由内容算出。
 docker image load --input "$1"
 image_id=$(docker image inspect mofubot:ci --format '{{json .}}' | jq -er --arg sha "$GITHUB_SHA" --arg version "$VERSION" '
 	select(.Os == "linux" and .Architecture == "amd64"
@@ -96,7 +96,7 @@ digest=$manifest_digest
 type=$manifest_type
 [[ -z $expected_digest || $digest == "$expected_digest" ]] || publish_error "$IMAGE:$VERSION 与已记录的摘要冲突，不得覆盖"
 remote_image_id=$(registry_config_digest "$version_manifest")
-[[ $remote_image_id == "$image_id" ]] || publish_error "$IMAGE:$VERSION 不是本次验证过的镜像，不得覆盖"
+[[ $digest == "$image_id" || $remote_image_id == "$image_id" ]] || publish_error "$IMAGE:$VERSION 不是本次验证过的镜像，不得覆盖"
 if [[ $restore_version == true ]]; then
 	registry_set_tag "$VERSION" "$version_manifest" "$type" "$digest"
 fi
