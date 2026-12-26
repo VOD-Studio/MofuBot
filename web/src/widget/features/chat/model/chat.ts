@@ -1,8 +1,8 @@
+import type { Confirmation } from "#widget/shared/model/confirmation.ts";
 import {
 	type Api,
 	ApiError,
 	type Command,
-	type Confirmation,
 	type Conversation,
 	type Extra,
 	type Memories,

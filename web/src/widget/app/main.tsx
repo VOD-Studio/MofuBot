@@ -1,4 +1,5 @@
 import type { IdentitySource } from "#widget/features/chat/api/client.ts";
+import { ConfirmElement, PermissionsElement } from "./cards.tsx";
 import { type ConfirmHandler, MofuBotElement, type NavigateHandler, TAG } from "./element.tsx";
 
 /** 用一行脚本接入时，网站页面通过它操作聊天窗口 */
@@ -24,7 +25,13 @@ export interface MofuBotWidget {
 
 const script = document.currentScript as HTMLScriptElement | null;
 if (script?.src) MofuBotElement.defaultEndpoint = new URL(".", script.src).href;
-if (!customElements.get(TAG)) customElements.define(TAG, MofuBotElement);
+for (const [tag, element] of [
+	[TAG, MofuBotElement],
+	["mofubot-permissions", PermissionsElement],
+	["mofubot-confirm", ConfirmElement],
+] as const) {
+	if (!customElements.get(tag)) customElements.define(tag, element);
+}
 
 /** 脚本带有 data-site 时自动放一个悬浮窗口，并提供 window.MofuBot */
 function start(source: HTMLScriptElement, site: string) {
