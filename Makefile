@@ -1,4 +1,4 @@
-.PHONY: help deps web build test cover-test lint ci standalone run example
+.PHONY: help deps web build test cover-test lint boundaries ci run example
 
 help: ## 显示帮助
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "%-12s %s\n", $$1, $$2}'
@@ -26,10 +26,10 @@ lint: ## 静态检查
 	@if command -v golangci-lint >/dev/null; then golangci-lint run; else go vet ./...; fi
 	pnpm check
 
-ci: deps lint test ## 完整检查
+boundaries: ## 检查没有引用具体网站或仓库之外的代码
+	./scripts/check-boundaries.sh
 
-standalone: ## 验证可脱离当前仓库构建
-	./scripts/check-standalone.sh
+ci: boundaries deps lint test ## 完整检查
 
 run: build ## 本地启动服务
 	./bin/mofubot serve
