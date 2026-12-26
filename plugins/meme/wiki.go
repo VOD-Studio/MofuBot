@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/VOD-Studio/mofubot/internal/meme"
 )
 
 const (
@@ -48,10 +50,16 @@ type entry struct {
 
 func (e entry) address() string { return origin + "/entry/" + url.PathEscape(e.Slug) }
 
-// named 判断词条说的就是 word，而不只是提到了它。
+// bare 去掉词条名后面用来区分的括号，例如“马超（马年梗）”。
+func bare(title string) string { return strings.TrimSpace(bracket.ReplaceAllString(title, "")) }
+
+var bracket = regexp.MustCompile(`[（(][^（()）]*[)）]\s*$`)
+
+// named 判断词条说的就是 word，而不只是提到了它。空格、标点和大小写不同也算。
 func (e entry) named(word string) bool {
-	same := func(s string) bool { return strings.EqualFold(strings.TrimSpace(s), word) }
-	return same(e.Title) || slices.ContainsFunc(e.Aliases, same)
+	word = meme.Squash(word)
+	same := func(s string) bool { return word != "" && meme.Squash(s) == word }
+	return same(e.Title) || same(bare(e.Title)) || slices.ContainsFunc(e.Aliases, same)
 }
 
 type cached struct {
@@ -76,13 +84,17 @@ func newWiki(base string) *wiki {
 
 // search 按名称、别名、关键词和正文查找，word 为空时返回最近更新的词条。
 func (w *wiki) search(ctx context.Context, word string, limit int) ([]entry, error) {
+	return w.page(ctx, word, limit, 0)
+}
+
+func (w *wiki) page(ctx context.Context, word string, limit, offset int) ([]entry, error) {
 	if r := []rune(word); len(r) > maxQuery {
 		word = string(r[:maxQuery])
 	}
 	var out struct {
 		Items []entry `json:"items"`
 	}
-	err := w.get(ctx, "/api/v1/public/memes?"+url.Values{"q": {word}, "limit": {fmt.Sprint(limit)}}.Encode(), &out, func() bool { return word != "" && len(out.Items) > 0 })
+	err := w.get(ctx, "/api/v1/public/memes?"+url.Values{"q": {word}, "limit": {fmt.Sprint(limit)}, "offset": {fmt.Sprint(offset)}}.Encode(), &out, func() bool { return word != "" && len(out.Items) > 0 })
 	return out.Items, err
 }
 
