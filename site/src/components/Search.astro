@@ -1,6 +1,20 @@
+---
+interface Props {
+	/** 位置小的地方不写标签，只留给读屏 */
+	compact?: boolean;
+}
+const { compact } = Astro.props;
+---
+
 <div class="search">
-	<label for="q">搜索文档</label>
-	<input id="q" type="search" placeholder="例如：备份、画图、Telegram" autocomplete="off" />
+	{!compact && <label for="q">搜索文档</label>}
+	<input
+		id="q"
+		type="search"
+		aria-label={compact ? "搜索文档" : undefined}
+		placeholder={compact ? "搜索" : "例如：备份、画图、Telegram"}
+		autocomplete="off"
+	/>
 	<div id="hits" aria-live="polite"></div>
 </div>
 

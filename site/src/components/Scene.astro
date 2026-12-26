@@ -22,7 +22,7 @@ const { n, time, name, side, tone, bg, title, text, href, more, scripted } = Ast
 
 <i class="mark" id={`day-${n}`} data-time={time}></i>
 <section class:list={["scene", side, tone]} style={`--bg:${bg}`} aria-labelledby={`h-${n}`}>
-	<Pic name={`day-${n}`} class="scene-img" width={1920} height={1080} />
+	<Pic name={`day-${n}`} class="scene-img" width={1920} />
 	<div class="wrap">
 		<div class="scene-text">
 			<p class="clock">{time} <span>{name}</span></p>

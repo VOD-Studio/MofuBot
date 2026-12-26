@@ -1,16 +1,19 @@
 ---
 import { Code } from "astro:components";
 import type { ComponentProps } from "astro/types";
+import { langName } from "../lib/markdown.ts";
 
 interface Props {
 	code: string;
 	lang?: ComponentProps<typeof Code>["lang"];
 	id?: string;
+	/** 标题栏上的字，省略时写语言的名字 */
+	title?: string;
 }
-const { code, lang = "html", id } = Astro.props;
+const { code, lang = "html", id, title = langName(String(lang)) } = Astro.props;
 ---
 
 <div class="code" {id}>
-	<Code {code} {lang} theme="css-variables" />
-	<button class="copy" type="button">复制</button>
+	<header><span>{title}</span><button class="copy" type="button">复制</button></header>
+	<Code {code} {lang} theme="css-variables" wrap />
 </div>

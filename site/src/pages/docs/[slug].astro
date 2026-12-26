@@ -1,9 +1,8 @@
 ---
 import { getEntry, render } from "astro:content";
-import Pic from "../../components/Pic.astro";
 import Search from "../../components/Search.astro";
 import Base from "../../layouts/Base.astro";
-import { DOCS, type Doc, GROUPS } from "../../lib/docs.ts";
+import { DOCS, type Doc, PARTS } from "../../lib/docs.ts";
 import { REPO } from "../../lib/project.ts";
 import { url } from "../../lib/site.ts";
 
@@ -22,44 +21,49 @@ const { Content, headings } = await render(entry);
 const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 ---
 
-<Base title={doc.title} description={doc.description} active="docs/index.html" class="doc">
+<Base title={doc.title} description={doc.description} active="docs/index.html" class="doc flat">
 	<div class="wrap doc-grid">
 		<details class="doc-side" open>
 			<summary>文档目录</summary>
-			<Search />
-			<nav aria-label="文档">
-				{
-					GROUPS.map((group) => (
-						<>
-							<h2>{group.name}</h2>
-							{group.docs.map((d) => (
-								<a href={url(`docs/${d.slug}.html`)} aria-current={d === doc ? "page" : undefined}>
-									{d.title}
-								</a>
-							))}
-						</>
-					))
-				}
-			</nav>
+			<div class="seg" role="group" aria-label="看哪一部分">
+				{PARTS.map((part) => <button type="button" data-tab={part.name} aria-pressed={part.name === doc.part}>{part.name}</button>)}
+			</div>
+			<Search compact />
+			{
+				PARTS.map((part) => (
+					<nav aria-label={part.name} data-pane={part.name} hidden={part.name !== doc.part}>
+						{part.groups.map((group) => (
+							<details open={part.name !== doc.part || group.name === doc.group}>
+								<summary>{group.name}</summary>
+								{group.docs.map((d) => (
+									<a href={url(`docs/${d.slug}.html`)} aria-current={d.slug === doc.slug ? "page" : undefined}>
+										{d.title}
+									</a>
+								))}
+							</details>
+						))}
+					</nav>
+				))
+			}
 		</details>
 		<article class="prose">
+			<p class="crumb">{doc.part} / {doc.group}</p>
 			<h1>{doc.title}</h1>
+			<p class="lead">{doc.description}</p>
 			<Content />
-			<div class="ask">
-				<Pic name="inspect" width={110} height={140} />
-				<p>
-					<b>没找到答案？</b><br />
-					到 <a href={`${REPO}/issues`}>GitHub 议题</a>里问，也可以直接<a href={`${REPO}/edit/main/${doc.file}`}>改进这一页</a>。
-				</p>
-			</div>
 			<div class="near">
 				{before ? <a href={url(`docs/${before.slug}.html`)}><small>上一篇</small>{before.title}</a> : <span></span>}
 				{after && <a href={url(`docs/${after.slug}.html`)}><small>下一篇</small>{after.title}</a>}
 			</div>
 		</article>
-		<nav class="toc" aria-label="本页目录">
+		<nav class="toc" aria-label="本页内容">
 			{toc.length > 0 && <h2>本页内容</h2>}
 			{toc.map((h) => <a class={`d${h.depth}`} href={`#${h.slug}`}>{h.text}</a>)}
+			<a class="edit" href={`${REPO}/edit/main/${doc.file}`}>在 GitHub 上改这一页</a>
+			<a href={`${REPO}/issues`}>没找到答案，去提问</a>
 		</nav>
 	</div>
+	<script>
+		import "../../scripts/doc.ts";
+	</script>
 </Base>

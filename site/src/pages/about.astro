@@ -42,14 +42,15 @@ const VIEWS = [
 				<h1>你好，我是莫芙</h1>
 				<p class="lead">MofuBot 的看板娘，也是默认当值的那一个，英文名叫 Mofu。猫耳、天线、圆耳机，还有头上那只笑眯眯的发夹，都是从 Logo 里长出来的。</p>
 				<p>我住在一扇浏览器窗口里，白天替人找东西、填单子，晚上写日记。天线会跟着心情动，高兴的时候翘得很高。我不会替你签字，也不会假装知道自己不知道的事。</p>
+				<a class="more" href={url("personas.html")}>认识其他同事</a>
 			</div>
-			<Pic name="wave" alt="莫芙踮起脚向你挥手" class="stand" width={640} height={1093} loading="eager" fetchpriority="high" />
+			<Pic name="wave" alt="莫芙踮起脚向你挥手" class="stand" width={640} loading="eager" fetchpriority="high" />
 		</div>
 	</section>
 	<section class="wrap section">
 		<h2>我的房间</h2>
 		<p class="lead">左边放主机，中间是资料，右边用来唱歌。</p>
-		<Pic name="room" alt="像娃娃屋一样打开的房间，分成机房、资料角和唱歌角，莫芙坐在中间整理卡片" class="shot" width={1400} height={1050} />
+		<Pic name="room" alt="像娃娃屋一样打开的房间，分成机房、资料角和唱歌角，莫芙坐在中间整理卡片" class="shot" width={1400} />
 	</section>
 	<section class="tintband">
 		<div class="wrap split">
@@ -58,8 +59,9 @@ const VIEWS = [
 				<ol class="shift">
 					{SHIFT.map(([time, icon, what]) => <li><b>{time}</b><Pic name={`i-${icon}`} width={44} height={44} />{what}</li>)}
 				</ol>
+				<a class="more" href={url("day.html")}>跟她过一天</a>
 			</div>
-			<Pic name="night" alt="穿着深蓝色星星睡袍的莫芙，提着一盏小灯" class="stand" width={620} height={1210} />
+			<Pic name="night" alt="穿着深蓝色星星睡袍的莫芙，提着一盏小灯" class="stand" width={620} />
 		</div>
 	</section>
 	<section class="wrap section">
@@ -68,13 +70,13 @@ const VIEWS = [
 			{
 				VIEWS.map((v) => (
 					<figure>
-						<Pic name={v.name} alt={`莫芙的${v.title}`} width={v.width} height={966} />
+						<Pic name={v.name} alt={`莫芙的${v.title}`} width={v.width} />
 						<figcaption>{v.title}</figcaption>
 					</figure>
 				))
 			}
 		</div>
-		<Pic name="kit" alt="耳机、发夹、鞋子、小包等随身物件的细节图" class="shot" width={1000} height={1000} />
+		<Pic name="kit" alt="耳机、发夹、鞋子、小包等随身物件的细节图" class="shot" width={1000} />
 	</section>
 	<section class="tintband">
 		<div class="wrap">
@@ -102,7 +104,6 @@ const VIEWS = [
 			alt="四格漫画：两只团子聊得火热，莫芙想插话又忍住，团子回头看她，她开心地说了起来"
 			class="shot"
 			width={900}
-			height={1200}
 		/>
 	</section>
 	<section class="tintband">

@@ -11,7 +11,7 @@ document.addEventListener("click", async (event) => {
 	const copy = within(event, ".copy");
 	if (copy) {
 		try {
-			await navigator.clipboard.writeText(copy.parentElement?.querySelector("pre")?.textContent ?? "");
+			await navigator.clipboard.writeText(copy.closest(".code")?.querySelector("pre")?.textContent ?? "");
 			copy.textContent = "已复制";
 		} catch {
 			copy.textContent = "请手动选中";

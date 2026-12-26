@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineHastPlugin } from "satteri";
+import { defineHastPlugin, type HastNode } from "satteri";
 import { DOCS } from "./docs.ts";
 import { REPO } from "./project.ts";
 
@@ -24,6 +24,34 @@ export function resolveLink(base: string, file: string, href: string): string {
 	return hash ? `${page}#${hash}` : page;
 }
 
+/** 代码块标题栏上写的名字，没有列出的照原样写 */
+const LANGS: Record<string, string> = {
+	bash: "命令",
+	sh: "命令",
+	html: "HTML",
+	json: "JSON",
+	http: "HTTP",
+	yaml: "YAML",
+	ts: "TypeScript",
+	tsx: "React",
+	go: "Go",
+	python: "Python",
+	svelte: "Svelte",
+	"vue-html": "Vue",
+	"angular-html": "Angular",
+};
+export const langName = (lang: string) => LANGS[lang] ?? lang;
+
+type Element = Extract<HastNode, { type: "element" }>;
+type Content = Element["children"][number];
+const text = (value: string): Content => ({ type: "text", value });
+const h = (tagName: string, properties: Record<string, string | string[]>, ...children: Content[]): Element => ({
+	type: "element",
+	tagName,
+	properties,
+	children,
+});
+
 /** 让仓库里给 GitHub 看的 Markdown 适合放进网站：标题由页面自己写，代码能复制，宽表格能横向滚动。 */
 export const docsMarkdown = (base: string) =>
 	defineHastPlugin({
@@ -43,8 +71,14 @@ export const docsMarkdown = (base: string) =>
 			},
 			{
 				filter: ["pre"],
-				visit: (node, ctx) =>
-					ctx.wrapNode(node, { raw: '<div class="code"><button class="copy" type="button">复制</button></div>' }),
+				visit(node, ctx) {
+					const lang = node.properties["data-language"] ?? node.properties.dataLanguage;
+					const button = h("button", { className: ["copy"], type: "button" }, text("复制"));
+					ctx.replaceNode(
+						node,
+						h("div", { className: ["code"] }, h("header", {}, h("span", {}, text(langName(String(lang ?? "")))), button), node),
+					);
+				},
 			},
 			{
 				filter: ["table"],
