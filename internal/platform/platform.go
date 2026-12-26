@@ -340,6 +340,9 @@ func (s *Service) connect(ctx context.Context, r *running, connected func()) (er
 			}
 		},
 		receive: func(ctx context.Context, in protocol.ChatIncoming) error { return s.receive(ctx, r, in) },
+		commands: func(ctx context.Context, direct bool) ([]protocol.ChatCommand, error) {
+			return s.Chat.Menu(ctx, account.SiteID, protocol.ChatCommandsRequest{Room: protocol.ChatRoom{ID: roomID(account.ID, ""), Direct: direct}})
+		},
 	})
 }
 

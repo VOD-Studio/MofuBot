@@ -2,6 +2,7 @@ package platform
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,8 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -253,7 +256,9 @@ func (t *telegram) run(ctx context.Context, h host) error {
 		}
 		h.save(state)
 	}
+	menu := t.menu(ctx, h)
 	for ctx.Err() == nil {
+		menu()
 		var updates []tgUpdate
 		if err := t.call(ctx, "getUpdates", map[string]any{"offset": state.Next, "timeout": 50, "allowed_updates": []string{"message", "edited_message"}}, &updates); err != nil {
 			return err
@@ -267,6 +272,46 @@ func (t *telegram) run(ctx context.Context, h host) error {
 		}
 	}
 	return ctx.Err()
+}
+
+type tgCommand struct {
+	Command     string `json:"command"`
+	Description string `json:"description"`
+}
+
+// tgCommandName 是 Telegram 允许的命令名称。
+var tgCommandName = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
+
+// menu 返回的函数把现在能用的命令放进输入框旁的菜单，和上次一样时不联系 Telegram。
+// 管理员在 @BotFather 那里自己写过菜单时不去改它。菜单只是提示，失败不影响收发消息。
+func (t *telegram) menu(ctx context.Context, h host) func() {
+	var own []tgCommand
+	if err := t.call(ctx, "getMyCommands", struct{}{}, &own); err != nil || len(own) > 0 {
+		return func() {}
+	}
+	shown := map[string][]tgCommand{}
+	return func() {
+		for scope, direct := range map[string]bool{"all_private_chats": true, "all_group_chats": false} {
+			commands, err := h.commands(ctx, direct)
+			if err != nil {
+				continue
+			}
+			list := []tgCommand{}
+			for _, c := range commands {
+				if !c.Admin && tgCommandName.MatchString(c.Name) && len(list) < 100 {
+					list = append(list, tgCommand{c.Name, clip(cmp.Or(strings.TrimSpace(c.Description), c.Name), 200)})
+				}
+			}
+			if slices.Equal(list, shown[scope]) {
+				continue
+			}
+			shown[scope] = list // 失败了也等到下次变化或重新连接再试
+			var done bool
+			if err := t.call(ctx, "setMyCommands", map[string]any{"commands": list, "scope": map[string]string{"type": scope}}, &done); err != nil && ctx.Err() == nil {
+				slog.Warn("设置 Telegram 命令菜单失败", "error", err)
+			}
+		}
+	}
 }
 
 func (t *telegram) take(ctx context.Context, h host, u tgUpdate) error {

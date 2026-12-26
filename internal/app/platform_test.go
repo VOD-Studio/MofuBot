@@ -33,10 +33,13 @@ type fakeTelegram struct {
 	last    int
 	message int
 	closed  chan struct{}
+	// own 是管理员自己写的菜单，menus 是按范围设置的菜单
+	own   string
+	menus map[string]string
 }
 
 func newFakeTelegram(t *testing.T) *fakeTelegram {
-	f := &fakeTelegram{t: t, sent: make(chan map[string]any, 20), last: 100, message: 1000, closed: make(chan struct{})}
+	f := &fakeTelegram{t: t, sent: make(chan map[string]any, 20), last: 100, message: 1000, closed: make(chan struct{}), own: "[]", menus: map[string]string{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(func() { close(f.closed); f.Close() })
 	return f
@@ -64,6 +67,14 @@ func (f *fakeTelegram) serve(w http.ResponseWriter, r *http.Request) {
 	case "getMe":
 		_, _ = io.WriteString(w, `{"ok":true,"result":{"id":7,"is_bot":true,"first_name":"Mofu","username":"mofu_bot","can_read_all_group_messages":true}}`)
 	case "deleteWebhook", "sendChatAction":
+		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
+	case "getMyCommands":
+		_, _ = fmt.Fprintf(w, `{"ok":true,"result":%s}`, f.own)
+	case "setMyCommands":
+		list, _ := json.Marshal(in["commands"])
+		f.mu.Lock()
+		f.menus[in["scope"].(map[string]any)["type"].(string)] = string(list)
+		f.mu.Unlock()
 		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
 	case "getUpdates":
 		offset, _ := in["offset"].(float64)
@@ -260,6 +271,45 @@ func TestPlatformChat(t *testing.T) {
 	}
 	if rooms, _ := r.app.Chat.Rooms(t.Context(), r.siteID); len(rooms) != 0 {
 		t.Error("删除账号时应清掉它的聊天记录")
+	}
+}
+
+func TestTelegramCommands(t *testing.T) {
+	r, tg := withPlatforms(t), newFakeTelegram(t)
+	v := r.connect(tg, nil)
+	// 群里从菜单点命令，发出来的带着机器人的账号。
+	command := func(text string) {
+		name, _, _ := strings.Cut(text, " ")
+		tg.say(-100, 5, text, "entities", []map[string]any{{"type": "bot_command", "offset": 0, "length": len(name)}})
+	}
+	command("/help@Mofu_bot")
+	if m := tg.next(); !strings.Contains(fmt.Sprint(m["text"]), "/changelog") {
+		t.Errorf("应认出命令：%v", m)
+	}
+	command("/help@other_bot")
+	tg.quiet()
+
+	tg.mu.Lock()
+	group, private := tg.menus["all_group_chats"], tg.menus["all_private_chats"]
+	tg.mu.Unlock()
+	for _, menu := range []string{group, private} {
+		if !strings.Contains(menu, `"command":"help"`) || !strings.Contains(menu, `"command":"quiet"`) || strings.Contains(menu, "bind") {
+			t.Errorf("菜单不对：%s", menu)
+		}
+	}
+	if err := r.app.Platforms.Delete(t.Context(), r.siteID, v.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	written := newFakeTelegram(t)
+	written.own = `[{"command":"start","description":"开始"}]`
+	r.connect(written, nil)
+	written.say(5, 5, "/help")
+	written.next()
+	written.mu.Lock()
+	defer written.mu.Unlock()
+	if len(written.menus) != 0 {
+		t.Errorf("不应改动管理员自己写的菜单：%v", written.menus)
 	}
 }
 

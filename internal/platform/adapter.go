@@ -48,6 +48,8 @@ type host struct {
 	// state 是上次用 save 保存的内容，第一次为空。
 	state json.RawMessage
 	save  func(state any)
+	// commands 列出私聊或群里现在能用的命令，随插件变化。
+	commands func(ctx context.Context, direct bool) ([]protocol.ChatCommand, error)
 }
 
 // outgoing 是要发出的消息。
