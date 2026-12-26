@@ -325,8 +325,11 @@ func (t *telegram) incoming(ctx context.Context, m *tgMessage, fresh bool) (in p
 		case "text_mention":
 			in.Message.Mentioned = in.Message.Mentioned || (e.User != nil && e.User.ID == me.ID)
 		case "bot_command":
-			_, to, named := strings.Cut(text, "@")
-			in.Message.Mentioned = in.Message.Mentioned || (named && strings.EqualFold(to, me.Username))
+			// 群里从菜单点命令，发出来的是 /draw@机器人，去掉后半截才认得出。
+			if name, to, named := strings.Cut(text, "@"); named && strings.EqualFold(to, me.Username) {
+				in.Message.Mentioned = true
+				in.Message.Text = strings.Replace(in.Message.Text, text, name, 1)
+			}
 		}
 	}
 	if fresh {
