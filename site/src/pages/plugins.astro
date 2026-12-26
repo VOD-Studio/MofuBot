@@ -45,7 +45,7 @@ const SAMPLE = `(&plugin.Plugin{
 	</section>
 	<section class="tintband">
 		<div class="wrap split">
-			<Pic name="toolbox" alt="莫芙抱着打开的工具箱" class="stand" width={640} height={1130} />
+			<Pic name="toolbox" alt="莫芙抱着打开的工具箱" class="stand" width={640} />
 			<div>
 				<h2>自带两个，装上就能用</h2>
 				{
@@ -62,12 +62,12 @@ const SAMPLE = `(&plugin.Plugin{
 		</div>
 	</section>
 	<section class="wrap section peeking">
-		<Pic name="peek" class="peek" width={640} height={794} />
+		<Pic name="peek" class="peek" width={640} />
 		<h2>写一个插件</h2>
 		<p class="lead">一个 plugin.json 加一个可执行文件，打成 zip 就能上传。用 Go 写只要这几行：</p>
 		<Snippet code={SAMPLE} lang="go" />
 		<aside class="note">
-			<Pic name="stop" width={72} height={92} />
+			<Pic name="stop" width={72} />
 			<div>
 				<p><b>只安装你信任的插件。</b>插件和 MofuBot 用同一个系统用户运行，不是安全沙箱，因此只有后台管理员可以安装。</p>
 			</div>

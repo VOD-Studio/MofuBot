@@ -6,12 +6,14 @@ import { url } from "../lib/site.ts";
 
 /**
  * 一张图。大图放在 src/img，构建时压成几种宽度，浏览器按显示的大小取用；
- * 小图放在 public/img，脚本和样式也按地址使用。宽高必须写明，加载时周围的内容才不会移动。
+ * 小图放在 public/img，脚本和样式也按地址使用，要写明高度。
+ * 页面上总有宽高，加载时周围的内容不会移动。
  */
 interface Props extends Omit<HTMLAttributes<"img">, "src"> {
 	name: string;
 	width: number;
-	height: number;
+	/** 只有小图要写，大图按原图的比例算，不会被裁掉一边 */
+	height?: number;
 	/** 显示的宽度，用来挑选下载哪一张。省略时，屏幕放得下就按 width 算 */
 	sizes?: string;
 }
@@ -32,7 +34,7 @@ const shown = sizes ?? `(max-width: ${width}px) 100vw, ${width}px`;
 			{alt}
 			{loading}
 			{width}
-			{height}
+			height={Math.round((width * file.height) / file.width)}
 			{...rest}
 		/>
 	) : (
