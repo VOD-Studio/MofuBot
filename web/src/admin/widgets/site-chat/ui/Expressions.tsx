@@ -9,7 +9,7 @@ import { Card } from "#admin/shared/ui/page.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
 import type { Learned } from "../model/types.ts";
 
-const STATUS: [Learned["status"], string][] = [
+const statuses = (): [Learned["status"], string][] => [
 	["pending", "待看"],
 	["approved", "在用"],
 	["rejected", "不用"],
@@ -30,7 +30,7 @@ export function Expressions({ base }: { base: string }) {
 					label="状态"
 					value={status}
 					onChange={setStatus}
-					items={STATUS.map(([id, label]) => [id, `${label} ${learned.filter((v) => v.status === id).length}`])}
+					items={statuses().map(([id, label]) => [id, `${label} ${learned.filter((v) => v.status === id).length}`])}
 				/>
 			}
 		>

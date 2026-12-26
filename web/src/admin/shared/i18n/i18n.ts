@@ -1,4 +1,4 @@
-import { createElement, Fragment, type ReactNode } from "react";
+import { createElement, Fragment, type ReactNode, useSyncExternalStore } from "react";
 import { setLocale } from "#common/format.ts";
 
 /** 译文。ui 的键是源码里的中文，server 的键是服务端返回的中文，{0} 是代入的内容 */
@@ -24,12 +24,25 @@ export function language(chosen = localStorage.getItem(KEY), preferred: readonly
 	return "en";
 }
 
-/** 界面文字在加载时就确定了语言，换语言要重新打开页面 */
-export function switchLanguage(value: string) {
+const watching = new Set<() => void>();
+/** 当前的语言。用它的组件在换语言后重新显示，里面的组件也跟着重新取译文 */
+export const useLanguage = () =>
+	useSyncExternalStore(
+		(changed) => {
+			watching.add(changed);
+			return () => watching.delete(changed);
+		},
+		() => shown,
+	);
+
+/** 换界面的语言，译文读到之后才换，页面上填了一半的内容都留着 */
+export async function switchLanguage(value: Language) {
+	if (!(await load(value))) return;
 	localStorage.setItem(KEY, value);
-	location.reload();
+	for (const changed of watching) changed();
 }
 
+const TITLE = "MofuBot 后台";
 const none: Table = { ui: {}, server: {} };
 let table = none;
 let patterns: { match: RegExp; text: string; size: number }[] = [];
@@ -46,12 +59,20 @@ export function use(next: Table) {
 		.toSorted((a, b) => b.size - a.size); // 越具体的越先匹配
 }
 
-export async function load() {
-	const code = language();
-	document.documentElement.lang = code;
-	setLocale(code);
+let shown: Language = "zh-CN";
+let wanted: Language = shown;
+/** 换成 code 的译文。读取时又选了别的语言，就不再换，返回 false */
+export async function load(code: Language) {
+	wanted = code;
 	const found = LANGUAGES.find(({ value }) => value === code);
-	if (found && "table" in found) use((await found.table()).default);
+	const next = found && "table" in found ? (await found.table()).default : none;
+	if (wanted !== code) return false;
+	use(next);
+	shown = code;
+	setLocale(code);
+	document.documentElement.lang = code;
+	document.title = t(TITLE);
+	return true;
 }
 
 /** 代入内容。{0|model|models} 按第 0 项是不是 1 选用单数或复数 */

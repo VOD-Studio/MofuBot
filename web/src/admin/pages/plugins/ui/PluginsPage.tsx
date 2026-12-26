@@ -11,7 +11,7 @@ import { Detail, Page } from "#admin/shared/ui/page.tsx";
 import { Column, Columns } from "#admin/shared/ui/scroll.tsx";
 import { pickTone, toneAt } from "#admin/shared/ui/tone.ts";
 import { incomplete } from "../lib/incomplete.ts";
-import { TRUST } from "../lib/market.ts";
+import { trust } from "../lib/market.ts";
 import type { Plugin } from "../model/types.ts";
 import { Config, Logs } from "./Config.tsx";
 import { MarketDialog } from "./Market.tsx";
@@ -30,7 +30,7 @@ export function PluginsPage() {
 	const [market, setMarket] = useState(false);
 	const plugin = plugins.find((p) => p.manifest.id === chosen) ?? plugins[0];
 	const install = async ([archive]: File[]) => {
-		if (!archive || !(await ask(TRUST))) return;
+		if (!archive || !(await ask(trust()))) return;
 		const p = await change<Plugin>("POST", "plugins", archive);
 		toast(`已安装 ${p.manifest.name} ${p.manifest.version}`);
 		setChosen(p.manifest.id);

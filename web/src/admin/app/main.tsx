@@ -1,5 +1,6 @@
-import { load } from "#admin/shared/i18n/i18n.ts";
+import { language, load } from "#admin/shared/i18n/i18n.ts";
 
-// 界面文字在模块加载时就已确定，译文要先读到。
-await load();
-await import("./app.tsx");
+// 主程序和译文同时下载，都到了再显示。
+const app = import("./app.tsx");
+await load(language());
+(await app).start();

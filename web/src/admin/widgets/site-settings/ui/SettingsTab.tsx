@@ -4,6 +4,7 @@ import type { PersonaLibrary } from "#admin/entities/persona/model/types.ts";
 import type { Settings, Site } from "#admin/entities/site/model/types.ts";
 import { api } from "#admin/shared/api/client.ts";
 import { change, refresh, useData } from "#admin/shared/api/query.ts";
+import { useLanguage } from "#admin/shared/i18n/i18n.ts";
 import { cn } from "#admin/shared/lib/utils.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
 import { Combo } from "#admin/shared/ui/choice.tsx";
@@ -30,6 +31,7 @@ const PROCESS_HELP = {
 
 export function SettingsTab({ base, site }: { base: string; site: Site }) {
 	const navigate = useNavigate();
+	const language = useLanguage();
 	const saved = useData<Settings>(`${base}/settings`);
 	const library = useData<PersonaLibrary>("personas");
 	const [draft, setDraft] = useState<Partial<Settings>>({});
@@ -39,7 +41,7 @@ export function SettingsTab({ base, site }: { base: string; site: Site }) {
 	useEffect(() => {
 		const timer = setTimeout(() => setPlaces(zones()), 300);
 		return () => clearTimeout(timer);
-	}, []);
+	}, [language]);
 	const value = { ...saved, ...draft };
 	const patch = (v: Partial<Settings>) => setDraft((current) => ({ ...current, ...v }));
 	const { widget, limits } = value;

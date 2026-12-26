@@ -14,7 +14,7 @@ const TASKS: Record<string, string> = {
 	search: "联网",
 	test: "测试",
 };
-export const TRIAL = "添加模型时的试用";
+export const trial = () => "添加模型时的试用";
 export const WEEK = 7;
 
 type Field = "calls" | "input" | "output" | "cached" | "cost" | "errors" | "stopped";

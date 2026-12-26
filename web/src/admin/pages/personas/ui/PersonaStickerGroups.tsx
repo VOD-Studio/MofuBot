@@ -4,7 +4,7 @@ import { cn } from "#admin/shared/lib/utils.ts";
 import { Hint } from "#admin/shared/ui/display.tsx";
 import { Field } from "#admin/shared/ui/field.tsx";
 
-const OWN_GROUPS: [string, string][] = [
+const ownGroups = (): [string, string][] => [
 	["builtin", "自带的"],
 	["mofu", "莫芙的贴纸"],
 	["upload", "自己上传的"],
@@ -15,12 +15,12 @@ const OWN_GROUPS: [string, string][] = [
 export function PersonaStickerGroups({ value, onChange }: { value: string[]; onChange: (next: string[]) => void }) {
 	const library = useData<StickerLibrary>("stickers");
 	const options: { id: string; title: string }[] = [
-		...OWN_GROUPS.filter(([id]) => library.stickers.some((s) => s.groups.includes(id)) || value.includes(id)).map(
-			([id, title]) => ({
+		...ownGroups()
+			.filter(([id]) => library.stickers.some((s) => s.groups.includes(id)) || value.includes(id))
+			.map(([id, title]) => ({
 				id,
 				title,
-			}),
-		),
+			})),
 		...(library.packs ?? []).map((p) => ({ id: p.id, title: p.title })),
 		...library.kits.flatMap((k) => k.packs.map((p) => ({ id: p.id, title: p.title }))),
 	];

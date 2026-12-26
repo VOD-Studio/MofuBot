@@ -10,7 +10,7 @@ import { Detail, Page } from "#admin/shared/ui/page.tsx";
 import { Column, Columns } from "#admin/shared/ui/scroll.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
 import { pickTone, toneAt } from "#admin/shared/ui/tone.ts";
-import { nameOf, TABS } from "../lib/tabs.ts";
+import { nameOf, tabs } from "../lib/tabs.ts";
 import { Editor } from "./Editor.tsx";
 import { Collect, Groups } from "./Groups.tsx";
 
@@ -104,7 +104,7 @@ export function StickersPage() {
 						label="状态"
 						className="self-start"
 						value={tab}
-						items={TABS.map(([id, label]) => [id, `${label} ${count(id)}`])}
+						items={tabs().map(([id, label]) => [id, `${label} ${count(id)}`])}
 						onChange={(next) => {
 							setPicked(next);
 							setLimit(PAGE);

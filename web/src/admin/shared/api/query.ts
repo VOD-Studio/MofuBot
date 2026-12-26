@@ -1,5 +1,6 @@
 import { QueryCache, QueryClient, queryOptions, useSuspenseQuery } from "@tanstack/react-query";
-import { servedIn } from "../i18n/i18n.ts";
+import { useCallback } from "react";
+import { servedIn, useLanguage } from "../i18n/i18n.ts";
 import { report } from "../ui/feedback.tsx";
 import { api } from "./client.ts";
 
@@ -21,15 +22,18 @@ export const queryClient = new QueryClient({
 const CATALOGS = new Set(["kinds", "search_kinds", "tasks", "vendors"]);
 
 /** 读取一份后台数据，地址就是缓存的键 */
-export const read = <T>(path: string) =>
-	queryOptions({ queryKey: [path], queryFn: async () => servedIn(await api<T>("GET", path), CATALOGS) });
+export const read = <T>(path: string) => queryOptions({ queryKey: [path], queryFn: () => api<T>("GET", path) });
 
 /** 页面需要的数据。没有读到之前由上层显示“正在读取”，poll 返回多久后再读一次 */
-export const useData = <T>(path: string, poll?: (data: T) => number | false) =>
-	useSuspenseQuery({
+export function useData<T>(path: string, poll?: (data: T) => number | false) {
+	const language = useLanguage();
+	return useSuspenseQuery({
 		...read<T>(path),
+		// 缓存里留着原文，换语言时不用重新读取。
+		select: useCallback((data: T) => servedIn(data, CATALOGS), [language]),
 		refetchInterval: ({ state }) => (poll && state.data !== undefined ? poll(state.data) : false),
 	}).data;
+}
 
 /**
  * 提前读取页面需要的数据。没有读过的才要等，读过的先显示上次的内容，在后台更新，

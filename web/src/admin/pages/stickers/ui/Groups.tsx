@@ -17,7 +17,7 @@ const configure = (edit: (now: StickerLibrary) => Partial<StickerLibrary["settin
 	amend<StickerLibrary>("stickers", (now) => ({ ...now.settings, ...edit(now) }), "sticker-settings");
 
 /** 不在套组里的分组，没有表情的不列出 */
-const OWN: [string, string][] = [
+const ownGroups = (): [string, string][] => [
 	["builtin", "自带的"],
 	["mofu", "莫芙的贴纸"],
 	["upload", "自己上传的"],
@@ -32,7 +32,7 @@ export function Groups({ data, only, onOnly }: { data: StickerLibrary; only: str
 	const [adding, setAdding] = useState<string | null>(null);
 	const { kits, packs = [], settings, stickers } = data;
 	const inGroup = (id: string) => stickers.filter((s) => s.groups.includes(id));
-	const own = OWN.filter(([id]) => stickers.some((s) => s.groups.includes(id)));
+	const own = ownGroups().filter(([id]) => stickers.some((s) => s.groups.includes(id)));
 	const all = [...own.map(([id]) => id), ...packs.map((p) => p.id), ...kits.flatMap((k) => k.packs.map((p) => p.id))];
 	const on = all.filter((id) => !settings.off.includes(id)).length;
 	const add = async (text: string) => {

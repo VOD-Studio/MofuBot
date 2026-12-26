@@ -11,6 +11,7 @@ export interface Zone {
 const ALSO: Record<string, string> = { "Asia/Shanghai": "上海 北京" };
 
 let named: Zone[] | undefined;
+let spoken = "";
 
 const part = (zone: string, style: "longGeneric" | "longOffset") =>
 	new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: style }).formatToParts().find((p) => p.type === "timeZoneName")
@@ -18,7 +19,7 @@ const part = (zone: string, style: "longGeneric" | "longOffset") =>
 
 /** 全部时区，按时差从西到东分组，浏览器所在的时区排在最前。读取几百个名称要一两百毫秒，结果会留着 */
 export function zones(): Zone[] {
-	if (named) return named;
+	if (named && spoken === locale) return named;
 	const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const words = (offset: string) => `${offset[0]}${Number(offset.slice(1, 3))}`;
 	const all = [...new Set([here, ...Intl.supportedValuesOf("timeZone"), "UTC"])].map((value) => {
@@ -33,6 +34,7 @@ export function zones(): Zone[] {
 			at: (offset.startsWith("-") ? -1 : 1) * (Number(hours) * 60 + Number(minutes)),
 		};
 	});
+	spoken = locale;
 	named = all
 		.toSorted((a, b) => Number(b.value === here) - Number(a.value === here) || a.at - b.at || a.value.localeCompare(b.value))
 		.map(({ at: _, ...zone }) =>

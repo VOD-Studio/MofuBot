@@ -1,5 +1,5 @@
 /** 安装别人写的插件之前的提醒 */
-export const TRUST = "插件会作为程序在服务器上运行，能读取 MofuBot 的数据。只安装你信任的插件。继续？";
+export const trust = () => "插件会作为程序在服务器上运行，能读取 MofuBot 的数据。只安装你信任的插件。继续？";
 
 /** 插件从哪里来，不知道时为空 */
 export function origin(source: string) {

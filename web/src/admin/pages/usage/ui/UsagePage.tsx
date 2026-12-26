@@ -4,7 +4,7 @@ import { Empty, Hint } from "#admin/shared/ui/display.tsx";
 import { Card, Page } from "#admin/shared/ui/page.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
 import { about, number, yuan } from "#common/format.ts";
-import { type By, COLORS, dayOf, grouped, lastDays, REST, sum, TRIAL, WEEK } from "../lib/usage.ts";
+import { type By, COLORS, dayOf, grouped, lastDays, REST, sum, trial, WEEK } from "../lib/usage.ts";
 import { USAGE, USAGE_DAYS, type UsageFailure, type UsageRow } from "../model/types.ts";
 import { Spending } from "./Entries.tsx";
 import { Failures } from "./Failures.tsx";
@@ -19,7 +19,7 @@ const Stat = ({ value, label, className }: { value: string; label: string; class
 
 export function UsagePage() {
 	const data = useData<{ usage: UsageRow[] | null; failures: UsageFailure[] | null }>(USAGE);
-	const named = <T extends { model: string }>(list: T[] | null) => (list ?? []).map((r) => ({ ...r, model: r.model || TRIAL }));
+	const named = <T extends { model: string }>(list: T[] | null) => (list ?? []).map((r) => ({ ...r, model: r.model || trial() }));
 	const [by, setBy] = useState<By>("model");
 	const [month, setMonth] = useState(false);
 	const [picked, setDay] = useState("");

@@ -6,11 +6,12 @@ import { Decimal } from "#admin/shared/ui/number.tsx";
 import { yuan } from "#common/format.ts";
 import { NO_PRICE, type Price, pickPrice } from "../lib/price.ts";
 
-const PRICES = [
-	["price_input", "输入"],
-	["price_cached", "缓存"],
-	["price_output", "输出"],
-] as const;
+const prices = () =>
+	[
+		["price_input", "输入"],
+		["price_cached", "缓存"],
+		["price_output", "输出"],
+	] as const;
 
 /**
  * 不按 token 收费的模型，价格存在 price_input 里，除以 per 得到显示的价格。
@@ -47,7 +48,7 @@ export function Prices({
 	const own = !value.price_listed && Boolean(value.price_input || value.price_output);
 	const [editing, setEditing] = useState(own);
 	const price = known && !editing ? listed : value;
-	const rows = unit ? ([["price_input", unit.label]] as const) : PRICES;
+	const rows = unit ? ([["price_input", unit.label]] as const) : prices();
 	const scale = unit?.per ?? 1;
 	return (
 		<div className="flex flex-col gap-1.5">

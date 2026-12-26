@@ -42,8 +42,8 @@ test("源码里的中文换成查表", () => {
 	const { code, messages } = translate(
 		`import { a } from "./中文.ts";
 type Kind = "种类";
-const x = { "键": \`\${n + 1} 张\`, y: cond ? "是" : \`外\${"内"}\` }; // 注释
-const el = (
+const x = () => ({ "键": \`\${n + 1} 张\`, y: cond ? "是" : \`外\${"内"}\` }); // 注释
+const el = () => (
 	<Card title="标题">
 		<Icon name="a" />
 		和{name}说 <b>你好</b>，
@@ -58,8 +58,8 @@ const el = (
 		code,
 		`import { a } from "./中文.ts";
 type Kind = "种类";
-const x = { "键": __t("{0} 张", n + 1), y: cond ? __t("是") : __t("外{0}", __t("内")) }; // 注释
-const el = (
+const x = () => ({ "键": __t("{0} 张", n + 1), y: cond ? __t("是") : __t("外{0}", __t("内")) }); // 注释
+const el = () => (
 	<Card title={__t("标题")}>
 		<Icon name="a" />{__rich("和{0}说 {1}， 再见", name, <b>{__t("你好")}</b>)}
 		{more && <i>{__t("更多")}</i>}
@@ -67,6 +67,15 @@ const el = (
 );`,
 	);
 	assert.equal(messages.length, 8);
+});
+
+test("模块加载时就有的文字每次读取时再查表", () => {
+	const { code } = translate(`const TABS = { a: { label: "设置", hints: ["一", "二"], run: () => "好" } } as const;`, "a.ts");
+	assert.equal(
+		code,
+		`const TABS = { a: { get label() { return __t("设置"); }, get hints() { return [__t("一"), __t("二")]; }, run: () => __t("好") } } as const;`,
+	);
+	assert.throws(() => translate(`const NAMES = ["一"];`, "a.ts"), /a\.ts:1 的“一”在模块加载时就定下来了/);
 });
 
 test("代入内容和单复数", () => {

@@ -36,33 +36,64 @@ function hidden(node: ts.Node) {
 	);
 }
 
+const isTable = (node: ts.Expression): boolean =>
+	ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node)
+		? isTable(node.expression)
+		: ts.isObjectLiteralExpression(node);
+/** 不在函数里，模块加载时就会求值 */
+function atLoad(node: ts.Node): boolean {
+	for (let at = node.parent; at; at = at.parent) if (ts.isFunctionLike(at)) return false;
+	return true;
+}
+
+/**
+ * 模块加载时只求值一次的文字换语言后不会变。写在对象里的自动改成 getter，每次读取时再查表；
+ * 其他写法会报错，要改成函数
+ */
 export function translate(code: string, file: string): Translated {
 	const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
 	const messages: string[] = [];
-	const call = (name: string, text: string, args: string[] = []) => {
+	/** 正在转换的内容会放进 getter；其中有没有加载时就求值的文字 */
+	let lazy = false;
+	let early = false;
+	const call = (node: ts.Node, name: string, text: string, args: string[] = []) => {
+		if (atLoad(node)) {
+			const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+			if (!lazy) throw new Error(`${file}:${line + 1} 的“${text}”在模块加载时就定下来了，换语言后不会变，请放进函数里`);
+			early = true;
+		}
 		messages.push(text);
 		return `${name}(${[JSON.stringify(text), ...args].join(", ")})`;
 	};
 
 	/** 节点转换后的源码，不包括它前面的空白和注释 */
 	function convert(node: ts.Node): string {
+		if (ts.isPropertyAssignment(node) && !lazy && atLoad(node) && !isTable(node.initializer)) {
+			lazy = true;
+			early = false;
+			const value = convert(node.initializer);
+			lazy = false;
+			if (early) return `get ${node.name.getText(source)}() { return ${value}; }`;
+		}
 		if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
 			if (!CJK.test(node.text) || hidden(node)) return node.getText(source);
-			const text = call("__t", node.text);
+			const text = call(node, "__t", node.text);
 			return ts.isJsxAttribute(node.parent) ? `{${text}}` : text;
 		}
 		if (ts.isTemplateExpression(node)) {
 			const text = node.head.text + node.templateSpans.map((span, i) => `{${i}}${span.literal.text}`).join("");
 			if (CJK.test(text)) {
 				return call(
+					node,
 					"__t",
 					text,
 					node.templateSpans.map((span) => convert(span.expression)),
 				);
 			}
 		}
-		if (ts.isJsxElement(node)) return convert(node.openingElement) + content(node.children) + convert(node.closingElement);
-		if (ts.isJsxFragment(node)) return convert(node.openingFragment) + content(node.children) + convert(node.closingFragment);
+		if (ts.isJsxElement(node)) return convert(node.openingElement) + content(node, node.children) + convert(node.closingElement);
+		if (ts.isJsxFragment(node))
+			return convert(node.openingFragment) + content(node, node.children) + convert(node.closingFragment);
 		let out = "";
 		let at = node.getStart(source, false);
 		ts.forEachChild(node, (child) => {
@@ -73,7 +104,7 @@ export function translate(code: string, file: string): Translated {
 	}
 
 	/** 一段话中间夹着变量和元素时合成一条，译文可以调整它们的顺序。首尾的图标等元素不算在内 */
-	function content(children: readonly ts.JsxChild[]): string {
+	function content(parent: ts.Node, children: readonly ts.JsxChild[]): string {
 		const plain = (child: ts.JsxChild) => (ts.isJsxText(child) ? child.text : convert(child));
 		if (!children.some((child) => ts.isJsxText(child) && CJK.test(child.text))) return children.map(plain).join("");
 		const outside = (child: ts.JsxChild | undefined) =>
@@ -94,7 +125,7 @@ export function translate(code: string, file: string): Translated {
 				return `{${args.length - 1}}`;
 			})
 			.join("");
-		const merged = `{${call(args.length > 0 ? "__rich" : "__t", text, args)}}`;
+		const merged = `{${call(parent, args.length > 0 ? "__rich" : "__t", text, args)}}`;
 		return children.slice(0, from).map(plain).join("") + merged + children.slice(to).map(plain).join("");
 	}
 

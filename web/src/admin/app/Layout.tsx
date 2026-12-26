@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { ServiceStatus } from "#admin/entities/service/model/types.ts";
 import { api } from "#admin/shared/api/client.ts";
 import { read } from "#admin/shared/api/query.ts";
+import { useLanguage } from "#admin/shared/i18n/i18n.ts";
 import { cn } from "#admin/shared/lib/utils.ts";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "#admin/shared/ui/base/sheet.tsx";
 import { Button } from "#admin/shared/ui/button.tsx";
@@ -91,6 +92,7 @@ function BottomBar() {
 }
 
 export function Layout() {
+	useLanguage();
 	return (
 		<div className="flex md:h-dvh">
 			<nav

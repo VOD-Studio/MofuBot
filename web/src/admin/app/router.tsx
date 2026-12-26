@@ -4,10 +4,10 @@ import {
 	createRoute,
 	createRouter,
 	Navigate,
-	type RouteComponent,
 	redirect,
 	useRouter,
 } from "@tanstack/react-router";
+import type { ComponentType } from "react";
 import { ConnectionsPage } from "#admin/pages/connections/ui/ConnectionsPage.tsx";
 import { MaintenancePage } from "#admin/pages/maintenance/ui/MaintenancePage.tsx";
 import { ModelsPage } from "#admin/pages/models/ui/ModelsPage.tsx";
@@ -21,6 +21,7 @@ import { USAGE } from "#admin/pages/usage/model/types.ts";
 import { UsagePage } from "#admin/pages/usage/ui/UsagePage.tsx";
 import { VoicesPage } from "#admin/pages/voices/ui/VoicesPage.tsx";
 import { prepare, refresh } from "#admin/shared/api/query.ts";
+import { useLanguage } from "#admin/shared/i18n/i18n.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
 import { Empty, Loading, Skeleton } from "#admin/shared/ui/display.tsx";
 import { Page } from "#admin/shared/ui/page.tsx";
@@ -38,6 +39,7 @@ const Pending = () => (
 
 /** 页面读取失败时显示，重试成功后回到原来的页面 */
 function Failed({ reset }: { reset: () => void }) {
+	useLanguage();
 	const router = useRouter();
 	return (
 		<Page title="没有读到">
@@ -60,12 +62,18 @@ function Failed({ reset }: { reset: () => void }) {
 
 const root = createRootRoute({ component: Layout, notFoundComponent: () => <Navigate to="/sites" replace /> });
 
+/** 路由只在地址变化时重新显示页面，换语言要另外通知 */
+const localized = (Shown: ComponentType) => () => {
+	useLanguage();
+	return <Shown />;
+};
+
 /** 登记一个页面。data 是它需要的数据，点击之前就开始读取 */
-const page = <const P extends string>(path: P, component: RouteComponent, ...data: string[]) =>
+const page = <const P extends string>(path: P, component: ComponentType, ...data: string[]) =>
 	createRoute({
 		getParentRoute: () => root,
 		path,
-		component,
+		component: localized(component),
 		loader: async () => void (await prepare(data)),
 	});
 
@@ -81,7 +89,7 @@ const routeTree = root.addChildren([
 	createRoute({
 		getParentRoute: () => root,
 		path: "/sites/$site/{-$tab}",
-		component: SitePage,
+		component: localized(SitePage),
 		loader: async ({ params }) => {
 			// 栏目有自己的占位，不用等它，标题和其他栏目一直在
 			void prepare(tabNeeds(params.site, params.tab));

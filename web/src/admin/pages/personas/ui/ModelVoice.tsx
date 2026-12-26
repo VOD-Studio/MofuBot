@@ -36,7 +36,9 @@ export function ModelVoice({ model, kind, value, onChange }: Editing & { model: 
 	const path = `models/${model.id}/voices`;
 	const { data: voices = [], error } = useQuery({
 		queryKey: [path],
-		queryFn: () => api<{ voices: Voice[] }>("GET", path).then((v) => servedIn(v.voices, WRITTEN)),
+		queryFn: () => api<{ voices: Voice[] }>("GET", path),
+		// 缓存里留着原文，换语言时不用重新读取
+		select: (v) => servedIn(v.voices, WRITTEN),
 		meta: { quiet: true },
 	});
 	const hints = (value.voice_hints ?? []).filter((h) => h.kind === kind);

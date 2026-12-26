@@ -8,7 +8,7 @@ import { toast } from "#admin/shared/ui/feedback.tsx";
 import { Area, Field } from "#admin/shared/ui/field.tsx";
 import { Die } from "#admin/shared/ui/icon.tsx";
 import { Strip } from "#admin/shared/ui/list.tsx";
-import { origin, TRUST } from "../lib/market.ts";
+import { origin, trust } from "../lib/market.ts";
 import type { Market, Offer, Plugin } from "../model/types.ts";
 
 /** 挑选并安装插件 */
@@ -63,7 +63,7 @@ function Shelf({ onInstalled }: { onInstalled: (id: string) => void }) {
 							actions={
 								o.installed && o.installed_from && o.installed_from !== o.source ? (
 									<Button
-										confirm={`已经装了同名的插件，来自${origin(o.installed_from)}。换成这一份会先停用，原来的配置和密钥会清空，保存的数据会留给它用。${o.source === "bundled" ? "" : TRUST}`}
+										confirm={`已经装了同名的插件，来自${origin(o.installed_from)}。换成这一份会先停用，原来的配置和密钥会清空，保存的数据会留给它用。${o.source === "bundled" ? "" : trust()}`}
 										onClick={() => install(o)}
 									>
 										换成这份
@@ -71,7 +71,7 @@ function Shelf({ onInstalled }: { onInstalled: (id: string) => void }) {
 								) : o.installed === o.version ? (
 									<Tag tone="mint">已安装</Tag>
 								) : (
-									<Button confirm={o.source === "bundled" ? undefined : TRUST} onClick={() => install(o)}>
+									<Button confirm={o.source === "bundled" ? undefined : trust()} onClick={() => install(o)}>
 										{o.installed ? "更新" : "安装"}
 									</Button>
 								)
