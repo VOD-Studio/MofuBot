@@ -48,17 +48,19 @@ export function Scroll({
 	const frame = useRef<HTMLDivElement>(null);
 	const view = useRef<HTMLDivElement>(null);
 	const content = useRef<HTMLDivElement>(null);
+	const thumb = useRef<HTMLSpanElement>(null);
 	const stop = useRef(0);
 	// 可以聚焦时名称和角色要在同一个元素上
 	const focusable = tabIndex !== undefined;
 	const drag = useRef<{ from: number; scroll: number; ratio: number } | null>(null);
 	useImperativeHandle(viewport, () => view.current as HTMLDivElement, []);
-	// 直接改样式，滚动时不重新渲染内容
+	// 直接改样式，滚动时不重新渲染内容。位置只写在滑块上：写在外框会被继承，内容里每个元素都要重算样式
 	const measure = useCallback(() => {
 		const el = view.current;
-		if (!el || !frame.current) return;
+		if (!el || !frame.current || !thumb.current) return;
 		const range = getComputedStyle(el).overflowY === "visible" ? 0 : el.scrollHeight - el.clientHeight;
-		const { style, dataset } = frame.current;
+		const { dataset } = frame.current;
+		const { style } = thumb.current;
 		dataset.over = String(range > 1);
 		dataset.above = String(range > 1 && el.scrollTop > 1);
 		dataset.below = String(range - el.scrollTop > 1);
@@ -107,6 +109,8 @@ export function Scroll({
 			</div>
 			<div aria-hidden="true" className="scroll-track">
 				<span
+					ref={thumb}
+					className="scroll-thumb"
 					onPointerDown={start}
 					onPointerMove={({ clientY }) => {
 						if (drag.current && view.current)
