@@ -1,0 +1,28 @@
+---
+import { url } from "../lib/site.ts";
+
+/** 功能页的一项。插图放在默认插槽里。 */
+interface Props {
+	id: string;
+	title: string;
+	text: string;
+	points?: string[];
+	href: string;
+	more: string;
+	flip?: boolean;
+}
+const { id, title, text, points, href, more, flip } = Astro.props;
+---
+
+<section class:list={["feat", { "flip tint": flip }]} {id}>
+	<div class="wrap">
+		<div>
+			<h2>{title}</h2>
+			<p>{text}</p>
+			{points && <ul>{points.map((p) => <li>{p}</li>)}</ul>}
+			<slot name="detail" />
+			<a class="more" href={url(href)}>{more}</a>
+		</div>
+		<slot />
+	</div>
+</section>

@@ -1,0 +1,33 @@
+---
+import PageHead from "../../components/PageHead.astro";
+import Pic from "../../components/Pic.astro";
+import Search from "../../components/Search.astro";
+import Base from "../../layouts/Base.astro";
+import { GROUPS } from "../../lib/docs.ts";
+import { url } from "../../lib/site.ts";
+---
+
+<Base title="文档" description="部署、接入、模型、人设、聊天室和插件的使用说明" active="docs/index.html">
+	<PageHead image="head-docs" side="left" glass title="文档" lead="按想做的事来找，或者直接搜。"><Search /></PageHead>
+	<div class="wrap section">
+		{
+			GROUPS.map((group) => (
+				<>
+					<h2 class="sub">{group.name}</h2>
+					<div class="cards">
+						{group.docs.map((d) => (
+							<a class="card" href={url(`docs/${d.slug}.html`)}>
+								<Pic name={`i-${d.icon}`} width={76} height={76} />
+								<div>
+									<h3>{d.title}</h3>
+									<p>{d.description}</p>
+								</div>
+							</a>
+						))}
+					</div>
+				</>
+			))
+		}
+		<Pic name="laptop" alt="莫芙坐在地上用笔记本电脑" class="stand low" width={640} height={560} />
+	</div>
+</Base>

@@ -1,0 +1,69 @@
+---
+import "@fontsource-variable/fredoka";
+import "@fontsource-variable/nunito";
+import "@fontsource/zcool-kuaile";
+import "../styles/site.css";
+import icon from "../../../logo/icon.svg?url";
+import logo from "../../../logo/logo-horizontal.svg?url";
+import logoDark from "../../../logo/logo-horizontal-dark.svg?url";
+import Footer from "../components/Footer.astro";
+import { REPO } from "../lib/project.ts";
+import { url } from "../lib/site.ts";
+
+interface Props {
+	title: string;
+	description: string;
+	/** 导航里高亮的一项 */
+	active?: string;
+	class?: string;
+}
+const { title, description, active, class: className } = Astro.props;
+const home = active === "index.html";
+const NAV = [
+	["connect.html", "接入"],
+	["features.html", "功能"],
+	["personas.html", "人设"],
+	["plugins.html", "插件"],
+	["docs/index.html", "文档"],
+	["changelog.html", "更新日志"],
+	["about.html", "关于"],
+] as const;
+---
+
+<!doctype html>
+<html lang="zh-CN" data-base={url()}>
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{home ? title : `${title} · MofuBot`}</title>
+		<meta name="description" content={description} />
+		<meta property="og:title" content={title} />
+		<meta property="og:description" content={description} />
+		<meta property="og:image" content={new URL(url("img/og.jpg"), Astro.site).href} />
+		<meta name="twitter:card" content="summary_large_image" />
+		<link rel="icon" href={icon} />
+	</head>
+	<body class={className}>
+		<a class="skip" href="#main">跳到正文</a>
+		<div class="bar">
+			<div class="wrap">
+				<a class="logo" href={url("index.html")} aria-label="MofuBot 首页">
+					<picture>
+						<source srcset={logoDark} media="(prefers-color-scheme: dark)" />
+						<img src={logo} alt="MofuBot" width="150" height="56" />
+					</picture>
+				</a>
+				<button class="menu" type="button" aria-expanded="false" aria-controls="nav">菜单</button>
+				<nav id="nav" aria-label="主导航">
+					{NAV.map(([href, name]) => <a href={url(href)} aria-current={href === active ? "page" : undefined}>{name}</a>)}
+					<a class="gh" href={REPO}>GitHub</a>
+				</nav>
+			</div>
+		</div>
+		<main id="main"><slot /></main>
+		<Footer><slot name="footer" /></Footer>
+		<script>
+			import "../scripts/site.ts";
+		</script>
+	</body>
+</html>

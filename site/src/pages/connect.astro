@@ -1,0 +1,134 @@
+---
+import PageHead from "../components/PageHead.astro";
+import Pic from "../components/Pic.astro";
+import Snippet from "../components/Snippet.astro";
+import Tabs from "../components/Tabs.astro";
+import Base from "../layouts/Base.astro";
+import { url } from "../lib/site.ts";
+
+const FRAMES = [
+	{
+		name: "HTML",
+		code: `<script src="https://bot.example.com/widget.js" data-site="<站点 ID>" defer></script>`,
+		note: "放在页面末尾，角落里会出现悬浮窗口。",
+	},
+	{
+		name: "React 19",
+		lang: "tsx" as const,
+		code: `<mofubot-widget site="<站点 ID>" mode="inline" identity={identity} confirm={confirm} />`,
+		note: "React 18 及更早的版本，用 ref 拿到标签后再给 identity 和 confirm 赋值。",
+	},
+	{
+		name: "Vue 3",
+		lang: "vue-html" as const,
+		code: `<mofubot-widget site="<站点 ID>" mode="inline"\n  :identity.prop="identity" :confirm.prop="confirm" />`,
+		note: "在编译选项里设置 isCustomElement，让 Vue 认得这个标签。",
+	},
+	{
+		name: "Svelte 5",
+		lang: "svelte" as const,
+		code: `<mofubot-widget site="<站点 ID>" mode="inline" {identity} {confirm}></mofubot-widget>`,
+		note: "不需要额外设置。",
+	},
+	{
+		name: "Angular",
+		lang: "angular-html" as const,
+		code: `<mofubot-widget site="<站点 ID>" mode="inline"\n  [identity]="identity" [confirm]="confirm"></mofubot-widget>`,
+		note: "在组件里加上 CUSTOM_ELEMENTS_SCHEMA。",
+	},
+	{
+		name: "Solid",
+		lang: "tsx" as const,
+		code: `<mofubot-widget site="<站点 ID>" mode="inline"\n  prop:identity={identity} prop:confirm={confirm} />`,
+		note: "函数要用 prop: 传入。",
+	},
+];
+const SDK = `const bot = new MofuBot({
+  endpoint, siteKey, identityKey, site, source,
+});
+bot.handle(
+  {
+    name: "my_orders", title: "我的订单",
+    description: "列出当前用户的订单", risk: "read",
+  },
+  (_args, { user }) => orders.listFor(user!.sub),
+);
+await bot.run(signal);`;
+const PLAY = `<mofubot-widget site="<站点 ID>" mode="inline"></mofubot-widget>
+<style>
+  mofubot-widget { --mofubot-accent: #7cc6ff }
+</style>`;
+const COLORS = ["#7cc6ff", "#ff9dbb", "#fd9775", "#7ddfb4", "#b79cff", "#ffd166"];
+const THEMES = [
+	["auto", "跟随系统"],
+	["light", "浅色"],
+	["dark", "深色"],
+];
+---
+
+<Base title="接入" description="三步把 MofuBot 接进你的网站：连接、登记功能、放上聊天窗口" active="connect.html">
+	<PageHead image="head-connect" side="left" title="一家一家，<br>接上线就亮灯" lead="网站主动连接，不用对外开放新接口，也不用改现有的登录。" />
+	<section class="wrap section">
+		<div class="step">
+			<div>
+				<h2>先给网站一把钥匙</h2>
+				<p>部署好以后，在后台“网站”页填上名称，拿到站点密钥。密钥只显示一次，放进网站服务端的配置里。</p>
+			</div>
+			<Snippet code="./bin/mofubot site add my-site" lang="sh" />
+		</div>
+		<div class="step">
+			<div>
+				<h2>在服务端连接</h2>
+				<p>推送公开内容，登记愿意开放的功能。有 Go 和 TypeScript 的 SDK，其他语言按协议发 HTTP 请求。</p>
+				<a class="more" href={url("docs/integration.html")}>SDK 的完整用法</a>
+			</div>
+			<Snippet code={SDK} lang="ts" />
+		</div>
+		<div class="step">
+			<div>
+				<h2>在页面放上窗口</h2>
+				<p>标准的 Web Component，样式和你的页面互不影响。先加载 widget.js，再启动应用。</p>
+			</div>
+			<Tabs label="框架" items={FRAMES} />
+		</div>
+	</section>
+	<section class="tintband" id="try">
+		<div class="wrap play">
+			<div>
+				<h2>这就是真的窗口</h2>
+				<p>下面用的就是产品里的聊天窗口，只是回答是写好的，没有连接模型。换个颜色，和她说句话试试。</p>
+				<fieldset>
+					<legend>主题色</legend>
+					<div class="swatches" id="colors">
+						{
+							COLORS.map((c, i) => (
+								<button type="button" data-color={c} aria-pressed={i === 0 ? "true" : "false"} aria-label={`颜色 ${c}`} style={`background:${c}`} />
+							))
+						}
+						<label class="pick">自选<input id="color" type="color" value={COLORS[0]} /></label>
+					</div>
+				</fieldset>
+				<fieldset>
+					<legend>底色</legend>
+					<div class="tabs" id="themes">
+						{THEMES.map(([v, n], i) => <button type="button" data-theme-is={v} aria-pressed={i === 0 ? "true" : "false"}>{n}</button>)}
+					</div>
+				</fieldset>
+				<Snippet code={PLAY} id="play-code" />
+			</div>
+			<div class="play-box"><mofubot-widget id="play" site="demo" mode="inline"></mofubot-widget></div>
+		</div>
+	</section>
+	<section class="wrap section split">
+		<div>
+			<h2>接好了没有，跑一下就知道</h2>
+			<p>check 会逐项检查网站是否符合协议，哪一条没做到都会说清楚。</p>
+			<Snippet code="./bin/mofubot check my-site" lang="sh" />
+			<a class="more" href={url("docs/protocol.html")}>查看接入协议</a>
+		</div>
+		<Pic name="point" alt="莫芙指着左边的命令" class="stand" width={640} height={864} />
+	</section>
+	<script>
+		import "../scripts/playground.ts";
+	</script>
+</Base>

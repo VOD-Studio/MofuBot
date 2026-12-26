@@ -390,6 +390,7 @@ function PersonaFields({ value, onChange }: { value: Persona; onChange: (patch: 
 
 const OWN_GROUPS: [string, string][] = [
 	["builtin", "自带的"],
+	["mofu", "莫芙的贴纸"],
 	["upload", "自己上传的"],
 	["chat", "群里收集的"],
 ];

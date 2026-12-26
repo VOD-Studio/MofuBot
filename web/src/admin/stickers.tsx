@@ -351,6 +351,7 @@ const configure = (edit: (now: StickerLibrary) => Partial<StickerLibrary["settin
 /** 不在套组里的分组，没有表情的不列出 */
 const OWN: [string, string][] = [
 	["builtin", "自带的"],
+	["mofu", "莫芙的贴纸"],
 	["upload", "自己上传的"],
 	["chat", "群里收集的"],
 ];

@@ -1,0 +1,16 @@
+---
+import { Code } from "astro:components";
+import type { ComponentProps } from "astro/types";
+
+interface Props {
+	code: string;
+	lang?: ComponentProps<typeof Code>["lang"];
+	id?: string;
+}
+const { code, lang = "html", id } = Astro.props;
+---
+
+<div class="code" {id}>
+	<Code {code} {lang} theme="css-variables" />
+	<button class="copy" type="button">复制</button>
+</div>

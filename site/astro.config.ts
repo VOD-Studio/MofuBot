@@ -1,0 +1,18 @@
+import { satteri } from "@astrojs/markdown-satteri";
+import { defineConfig } from "astro/config";
+import { docsMarkdown } from "./src/lib/markdown.ts";
+
+// 部署到 GitHub Pages 时由 .github/workflows/site.yml 传入域名和子路径，本地都在根目录。
+const base = process.env.SITE_BASE || "/";
+
+export default defineConfig({
+	site: process.env.SITE_ORIGIN || "http://localhost:4321",
+	base,
+	// 文件名就是地址，放在任何静态空间都不需要改写规则。
+	build: { format: "preserve" },
+	devToolbar: { enabled: false },
+	markdown: {
+		shikiConfig: { theme: "css-variables" },
+		processor: satteri({ hastPlugins: [docsMarkdown(base)] }),
+	},
+});

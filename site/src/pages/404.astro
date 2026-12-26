@@ -1,0 +1,16 @@
+---
+import Pic from "../components/Pic.astro";
+import Base from "../layouts/Base.astro";
+import { url } from "../lib/site.ts";
+---
+
+<Base title="页面不存在" description="这个页面不存在" class="missing">
+	<section class="lost">
+		<Pic name="404" alt="莫芙站在云里，拿着一截断开的电线" width={1600} height={900} loading="eager" />
+		<div class="wrap">
+			<h1>线断了</h1>
+			<p>这个页面不存在，或者已经搬走了。</p>
+			<a class="btn" href={url("index.html")}>回首页</a>
+		</div>
+	</section>
+</Base>

@@ -1,0 +1,11 @@
+import { readFileSync } from "node:fs";
+
+/** 站内地址，自动带上部署的子路径。 */
+export const url = (path = "") => import.meta.env.BASE_URL.replace(/\/?$/, "/") + path;
+
+/** 读取仓库里的文件，路径从仓库根目录算起。构建时的工作目录固定是 site。 */
+export const read = (path: string) => readFileSync(`${process.cwd()}/../${path}`, "utf8");
+
+const found = /^## (\d+\.\d+\.\d+)/m.exec(read("CHANGELOG.md"))?.[1];
+if (!found) throw new Error("CHANGELOG.md 里没有版本号");
+export const version = found;

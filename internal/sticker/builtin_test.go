@@ -1,8 +1,10 @@
 package sticker
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/VOD-Studio/mofubot/internal/persona"
 	"github.com/VOD-Studio/mofubot/internal/store"
 )
 
@@ -23,13 +25,21 @@ func TestInstallBuiltin(t *testing.T) {
 		}
 		return list
 	}
-	files, err := builtin.ReadDir("builtin")
-	if err != nil {
-		t.Fatal(err)
-	}
 	list := install()
-	if len(list) != len(files)-1 {
-		t.Fatalf("清单与图片数量不一致：%d 张图片，装入 %d 张", len(files)-1, len(list))
+	for _, source := range bundled {
+		files, err := builtin.ReadDir(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := 0
+		for _, v := range list {
+			if v.Source == source && slices.Equal(v.Groups, []string{source}) {
+				got++
+			}
+		}
+		if got != len(files)-1 {
+			t.Fatalf("%s 的清单与图片数量不一致：%d 张图片，装入 %d 张", source, len(files)-1, got)
+		}
 	}
 	for _, v := range list {
 		if v.Status != StatusApproved || len(v.Emotions) == 0 || v.Description == "" || v.Mime != "image/webp" {
@@ -38,6 +48,13 @@ func TestInstallBuiltin(t *testing.T) {
 	}
 	if v, err := s.Pick(t.Context(), "饿"); err != nil || v == nil {
 		t.Errorf("没有按情绪选中内置表情：%+v %v", v, err)
+	}
+
+	// 默认人设只发自己的贴纸，不会发成大肥鱼。
+	for _, want := range []string{"开心", "生气", "晚安", "庆祝"} {
+		if v, err := s.PickFor(t.Context(), persona.Default(), want); err != nil || v == nil || v.Source != SourceMofu {
+			t.Errorf("默认人设应按情绪选中自己的贴纸：%s %+v %v", want, v, err)
+		}
 	}
 
 	if err := s.Delete(t.Context(), list[0].ID); err != nil {

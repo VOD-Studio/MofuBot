@@ -162,7 +162,7 @@ func (s *Service) SaveSettings(ctx context.Context, v Settings) error {
 	for _, id := range v.Off {
 		address, _, inKit := strings.Cut(id, "#")
 		inLocal := slices.ContainsFunc(localPacks, func(p *localPackState) bool { return p.ID == id })
-		if !slices.Contains(off, id) && (inKit && slices.Contains(kits, address) || inLocal || slices.Contains([]string{SourceBuiltin, SourceUpload, GroupChat}, id)) {
+		if !slices.Contains(off, id) && (inKit && slices.Contains(kits, address) || inLocal || slices.Contains([]string{SourceBuiltin, SourceMofu, SourceUpload, GroupChat}, id)) {
 			off = append(off, id)
 		}
 	}
@@ -246,7 +246,7 @@ func (s *Service) group(ctx context.Context, list []Sticker) error {
 		groups := packs[v.ID]
 		switch v.Source {
 		case SourceKit, SourcePack:
-		case SourceBuiltin, SourceUpload:
+		case SourceBuiltin, SourceMofu, SourceUpload:
 			groups = append([]string{v.Source}, groups...)
 		default:
 			groups = append([]string{GroupChat}, groups...)
@@ -440,7 +440,7 @@ func (s *Service) Collect(ctx context.Context, siteID string, data []byte) error
 
 // evict 淘汰超出上限的收集结果，其他来源不受影响。
 func (s *Service) evict(ctx context.Context, v Settings) error {
-	_, err := s.db.Write.ExecContext(ctx, `DELETE FROM stickers WHERE id IN (SELECT id FROM stickers WHERE source NOT IN (?, ?, ?, ?) AND status <> ? ORDER BY uses DESC, created_at DESC LIMIT -1 OFFSET ?)`, SourceUpload, SourceBuiltin, SourceKit, SourcePack, StatusRejected, v.MaxCollected)
+	_, err := s.db.Write.ExecContext(ctx, `DELETE FROM stickers WHERE id IN (SELECT id FROM stickers WHERE source NOT IN (?, ?, ?, ?, ?) AND status <> ? ORDER BY uses DESC, created_at DESC LIMIT -1 OFFSET ?)`, SourceUpload, SourceBuiltin, SourceMofu, SourceKit, SourcePack, StatusRejected, v.MaxCollected)
 	return err
 }
 
@@ -528,7 +528,7 @@ func (s *Service) PickFor(ctx context.Context, p persona.Persona, want string) (
 			continue
 		}
 		// 自带的只用来补缺，有其他合适的表情时不选它们。
-		if v.Source == SourceBuiltin {
+		if slices.Contains(bundled, v.Source) {
 			score /= 100
 		}
 		// 加入少量随机，让相近的表情轮流出现。

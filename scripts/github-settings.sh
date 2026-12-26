@@ -33,6 +33,8 @@ done
 
 echo "工作流默认只读，打开漏洞私密报告与依赖告警"
 gh api -X PUT "$repo/actions/permissions/workflow" -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false --silent
+# 官网由 .github/workflows/site.yml 发布，已经启用时跳过
+gh api "$repo/pages" --silent 2>/dev/null || gh api -X POST "$repo/pages" -f build_type=workflow --silent
 gh api -X PUT "$repo/private-vulnerability-reporting" --silent
 gh api -X PUT "$repo/vulnerability-alerts" --silent
 echo "完成。镜像包的写权限只能在网页上设置，见 CONTRIBUTING.md。"

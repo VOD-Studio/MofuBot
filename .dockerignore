@@ -6,5 +6,6 @@ bin
 data
 *.db*
 cover
+site
 .git
 .github

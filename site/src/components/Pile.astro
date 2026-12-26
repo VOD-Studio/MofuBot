@@ -1,0 +1,9 @@
+---
+import Pic from "./Pic.astro";
+
+interface Props {
+	names: string[];
+}
+---
+
+<div class="pile">{Astro.props.names.map((name) => <Pic {name} width={150} height={150} />)}</div>

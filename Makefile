@@ -1,4 +1,4 @@
-.PHONY: help deps web build test cover-test lint boundaries ci run example
+.PHONY: help deps web site build test cover-test lint boundaries ci run example
 
 help: ## 显示帮助
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "%-12s %s\n", $$1, $$2}'
@@ -8,6 +8,11 @@ deps: ## 安装前端依赖
 
 web: ## 构建聊天窗口与后台页面
 	pnpm --filter @mofubot/web build
+
+export ASTRO_TELEMETRY_DISABLED = 1
+
+site: web ## 构建官网到 site/dist
+	pnpm --filter @mofubot/site build
 
 build: web ## 构建服务到 bin/mofubot
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.build=$$BUILD" -o bin/mofubot ./cmd/mofubot
