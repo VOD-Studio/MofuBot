@@ -1,0 +1,9 @@
+{
+	"id": "cards",
+	"name": "图片卡片",
+	"version": "1.0.0",
+	"description": "把短句、通知或寄语排成一张图片。需要在后台配置浏览器。",
+	"author": "MofuBot",
+	"protocol": 1,
+	"command": ["./plugin"]
+}
