@@ -1,0 +1,77 @@
+---
+import PageHead from "../components/PageHead.astro";
+import Pic from "../components/Pic.astro";
+import Snippet from "../components/Snippet.astro";
+import Base from "../layouts/Base.astro";
+import { read, url } from "../lib/site.ts";
+
+const CAN = [
+	["o-puzzle", "工具", "交给模型决定什么时候用，例如查天气、掷骰子。"],
+	["i-chat", "命令", "用户输入 /名称 直接执行，不经过模型。"],
+	["o-tape", "钩子", "在回答前后插一手：改写问题、补充背景、事后记录。"],
+	["o-box", "模型来源", "接入还不支持的模型服务，流式输出和工具调用都行。"],
+] as const;
+const BUNDLED = [
+	{ dir: "examples/plugin-toolbox", use: ["/draw 抽今天的签", "/dice 2d20+3 掷骰子", "/memo 周六浇水 记一条备忘"] },
+	{ dir: "plugins/meme", use: ["/meme 名字 查一个梗", "/newmemes 看最近更新"] },
+].map(({ dir, use }) => ({ ...(JSON.parse(read(`${dir}/plugin.json`)) as { name: string; description: string }), use }));
+const SAMPLE = `(&plugin.Plugin{
+	Tools: []plugin.Tool{{
+		ToolInfo: plugin.ToolInfo{Name: "ping", Title: "问候", ReadOnly: true},
+		Run: func(context.Context, json.RawMessage, plugin.Scope) (plugin.Result, error) {
+			return plugin.Result{Text: "pong"}, nil
+		},
+	}},
+}).Serve()`;
+---
+
+<Base title="插件" description="用插件增加工具、命令、钩子和模型来源" active="plugins.html">
+	<PageHead image="head-plugins" side="right" title="少哪一块，补哪一块" lead="插件是独立的小程序，用什么语言写都行。" />
+	<section class="wrap section">
+		<h2>插件能加什么</h2>
+		<div class="cards">
+			{
+				CAN.map(([icon, title, text]) => (
+					<div class="card">
+						<Pic name={icon} width={76} height={76} />
+						<div>
+							<h3>{title}</h3>
+							<p>{text}</p>
+						</div>
+					</div>
+				))
+			}
+		</div>
+	</section>
+	<section class="tintband">
+		<div class="wrap split">
+			<Pic name="toolbox" alt="莫芙抱着打开的工具箱" class="stand" width={640} height={1130} />
+			<div>
+				<h2>自带两个，装上就能用</h2>
+				{
+					BUNDLED.map((p) => (
+						<div class="own">
+							<h3>{p.name}</h3>
+							<p>{p.description}</p>
+							<ul>{p.use.map((u) => <li>{u}</li>)}</ul>
+						</div>
+					))
+				}
+				<p>在后台“插件”页安装。那里还可以填写别人提供的插件目录，直接安装和更新。</p>
+			</div>
+		</div>
+	</section>
+	<section class="wrap section peeking">
+		<Pic name="peek" class="peek" width={640} height={794} />
+		<h2>写一个插件</h2>
+		<p class="lead">一个 plugin.json 加一个可执行文件，打成 zip 就能上传。用 Go 写只要这几行：</p>
+		<Snippet code={SAMPLE} lang="go" />
+		<aside class="note">
+			<Pic name="stop" width={72} height={92} />
+			<div>
+				<p><b>只安装你信任的插件。</b>插件和 MofuBot 用同一个系统用户运行，不是安全沙箱，因此只有后台管理员可以安装。</p>
+			</div>
+		</aside>
+		<a class="more" href={url("docs/plugins.html")}>编写插件的完整说明</a>
+	</section>
+</Base>

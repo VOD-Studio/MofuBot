@@ -1,0 +1,14 @@
+---
+import Pic from "./Pic.astro";
+
+interface Props {
+	/** 莫芙的表情，不写就是访客说的 */
+	face?: string;
+}
+const { face } = Astro.props;
+---
+
+<div class:list={["b", { me: !face }]}>
+	{face && <Pic name={face} width={40} height={40} loading="eager" />}
+	<p>{face && <small>莫芙</small>}<slot /></p>
+</div>

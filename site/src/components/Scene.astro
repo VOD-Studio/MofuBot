@@ -1,0 +1,38 @@
+---
+import { url } from "../lib/site.ts";
+import Pic from "./Pic.astro";
+
+/** 一天里的一幕。side 是文字所在的一侧，tone 决定文字用深色还是浅色。 */
+interface Props {
+	n: number;
+	time: string;
+	name: string;
+	side: "left" | "right";
+	tone: "light" | "dark";
+	bg: string;
+	title: string;
+	text: string;
+	href: string;
+	more: string;
+	/** 演示的是写好的对话时必须标明 */
+	scripted?: boolean;
+}
+const { n, time, name, side, tone, bg, title, text, href, more, scripted } = Astro.props;
+---
+
+<i class="mark" id={`day-${n}`} data-time={time}></i>
+<section class:list={["scene", side, tone]} style={`--bg:${bg}`} aria-labelledby={`h-${n}`}>
+	<Pic name={`day-${n}`} class="scene-img" width={1920} height={1080} />
+	<div class="wrap">
+		<div class="scene-text">
+			<p class="clock">{time} <span>{name}</span></p>
+			<h2 id={`h-${n}`}>{title}</h2>
+			<p>{text}</p>
+			<div class="demo"><slot /></div>
+			<p class="after">
+				<a class="more" href={url(href)}>{more}</a>
+				{scripted && <small>演示，没有连接模型</small>}
+			</p>
+		</div>
+	</div>
+</section>

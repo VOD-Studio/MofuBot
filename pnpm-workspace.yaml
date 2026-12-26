@@ -1,5 +1,6 @@
 packages:
   - "sdk/typescript"
+  - "site"
   - "web"
 onlyBuiltDependencies:
   - esbuild

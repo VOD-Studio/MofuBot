@@ -1,0 +1,25 @@
+---
+import Pic from "./Pic.astro";
+
+/** 子页面的头图。side 是文字所在的一侧，另一侧是角色。 */
+interface Props {
+	image: string;
+	side: "left" | "right";
+	title: string;
+	lead: string;
+	/** 图上没有空白时，给文字垫一层底 */
+	glass?: boolean;
+}
+const { image, side, title, lead, glass } = Astro.props;
+---
+
+<header class:list={["head", side, { glass }]}>
+	<Pic name={image} class="head-img" width={1920} height={823} loading="eager" fetchpriority="high" />
+	<div class="wrap">
+		<div class="head-text">
+			<h1 set:html={title} />
+			<p>{lead}</p>
+			<slot />
+		</div>
+	</div>
+</header>

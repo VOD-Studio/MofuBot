@@ -1,0 +1,24 @@
+---
+import type { ComponentProps } from "astro/types";
+import Snippet from "./Snippet.astro";
+
+interface Props {
+	label: string;
+	items: { name: string; code: string; lang?: ComponentProps<typeof Snippet>["lang"]; note?: string }[];
+}
+const { label, items } = Astro.props;
+---
+
+<div>
+	<div class="tabs" role="group" aria-label={label}>
+		{items.map((item, i) => <button type="button" data-tab={i} aria-pressed={i === 0 ? "true" : "false"}>{item.name}</button>)}
+	</div>
+	{
+		items.map((item, i) => (
+			<div data-pane={i} hidden={i > 0}>
+				<Snippet code={item.code} lang={item.lang} />
+				{item.note && <p class="tiny">{item.note}</p>}
+			</div>
+		))
+	}
+</div>

@@ -1,0 +1,14 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import { url } from "../lib/site.ts";
+
+/** public/img 里的一张图。宽高必须写明，加载时周围的内容才不会移动。 */
+interface Props extends Omit<HTMLAttributes<"img">, "src"> {
+	name: string;
+	width: number;
+	height: number;
+}
+const { name, alt = "", loading = "lazy", ...rest } = Astro.props;
+---
+
+<img src={url(`img/${name}.webp`)} {alt} {loading} {...rest} />

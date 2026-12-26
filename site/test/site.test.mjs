@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+// 检查构建结果，因此要先构建。带子路径构建时也能检查。
+const dist = fileURLToPath(new URL("../dist", import.meta.url));
+const base = (process.env.SITE_BASE || "/").replace(/\/?$/, "/");
+const pages = readdirSync(dist, { recursive: true })
+	.filter((path) => path.endsWith(".html"))
+	.map((path) => ({ path, html: readFileSync(join(dist, path), "utf8") }));
+const ids = new Map(pages.map(({ path, html }) => [path, [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1])]));
+
+/** 站内地址有问题时返回原因。地址都从部署的子路径算起，在哪一级目录都一样。 */
+function problem(page, url) {
+	const [file, hash] = url.split("#");
+	if (file && !file.startsWith(base)) return "没有带上子路径";
+	const target = file ? decodeURIComponent(file.slice(base.length)) : page;
+	if (!existsSync(join(dist, target))) return "文件不存在";
+	if (hash && !ids.get(target)?.includes(decodeURIComponent(hash))) return "没有这个锚点";
+}
+
+test("站内链接、锚点和图片都存在", () => {
+	assert.ok(pages.length > 10);
+	const broken = [];
+	const check = (from, url) => {
+		if (/^(https?:|data:|mailto:)/.test(url)) return;
+		const why = problem(from, url);
+		if (why) broken.push(`${from} → ${url}（${why}）`);
+	};
+	// 代码示例里的地址不是链接
+	for (const { path, html } of pages)
+		for (const [, url] of html.replace(/<code.*?<\/code>/gs, "").matchAll(/\s(?:href|src|srcset)="([^"]*)"/g)) check(path, url);
+	for (const name of readdirSync(join(dist, "_astro")).filter((file) => file.endsWith(".css")))
+		for (const [, url] of readFileSync(join(dist, "_astro", name), "utf8").matchAll(/url\(["']?([^"')]+)/g)) check(name, url);
+	for (const { url } of JSON.parse(readFileSync(join(dist, "search.json"), "utf8"))) check("search.json", base + url);
+	assert.deepEqual(broken, []);
+});
+
+test("脚本里用到的图片都存在", () => {
+	const scripts = fileURLToPath(new URL("../src/scripts", import.meta.url));
+	const source = readdirSync(scripts).map((name) => readFileSync(join(scripts, name), "utf8"));
+	const names = source.flatMap((text) => [...text.matchAll(/"([a-z]-[a-z]+)"/g)].map((m) => m[1]));
+	assert.ok(names.length > 10);
+	assert.deepEqual(
+		names.filter((name) => !existsSync(join(dist, `img/${name}.webp`))),
+		[],
+	);
+});
+
+test("每一页都有一个大标题，编号不重复，图片有替代文字和宽高", () => {
+	for (const { path, html } of pages) {
+		assert.equal(html.match(/<h1[ >]/g)?.length, 1, `${path} 的大标题不是一个`);
+		const all = ids.get(path);
+		assert.equal(new Set(all).size, all.length, `${path} 有重复的编号`);
+		for (const [tag] of html.matchAll(/<img [^>]*>/g))
+			for (const name of ["alt", "width", "height"]) assert.match(tag, new RegExp(`\\s${name}\\b`), `${path}: ${tag}`);
+	}
+});
