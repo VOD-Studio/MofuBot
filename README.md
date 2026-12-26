@@ -16,7 +16,7 @@ It knows your content, gets things done for your users, and chats in group rooms
 
 English · [简体中文](README.zh-CN.md)
 
-[Quick start](#quick-start) · [Connect your site](#connect-your-site) · [Documentation](#documentation) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Website (Chinese)](https://vod-studio.github.io/MofuBot/) · [Quick start](#quick-start) · [Connect your site](#connect-your-site) · [Documentation](#documentation) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -101,7 +101,7 @@ See [Connect a site](docs/integration.md) for user identity, confirmations and s
 
 ## Documentation
 
-The documentation is currently in Chinese.
+The documentation is currently in Chinese. You can also read and [search it on the website](https://vod-studio.github.io/MofuBot/docs/index.html).
 
 | To do this | Read |
 | --- | --- |
