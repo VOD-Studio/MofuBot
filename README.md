@@ -16,7 +16,7 @@ It knows your content, gets things done for your users, and chats in group rooms
 
 English · [简体中文](README.zh-CN.md)
 
-[Website (Chinese)](https://vod-studio.github.io/MofuBot/) · [Quick start](#quick-start) · [Connect your site](#connect-your-site) · [Documentation](#documentation) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Website (Chinese)](https://vod-studio.github.io/MofuBot/) · [Quick start](#quick-start) · [Connect your site](#connect-your-site) · [Documentation](#documentation) · [Changelog](https://vod-studio.github.io/MofuBot/changelog.html) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -135,7 +135,7 @@ MOFUBOT_SITE_KEY=<site key> make example
 
 - Ask questions and suggest features in [issues](https://github.com/VOD-Studio/MofuBot/issues). Report security problems [privately](SECURITY.md).
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing code, and [AGENTS.md](AGENTS.md) for the code layout and its rules. Both are in Chinese.
-- MofuBot is still 0.x, so check the [changelog](CHANGELOG.md) before upgrading.
+- MofuBot is still 0.x, so check the [changelog](https://vod-studio.github.io/MofuBot/changelog.html) before upgrading.
 
 ## License
 

@@ -15,10 +15,10 @@ func TestOwnChangelog(t *testing.T) {
 	}
 	for i, r := range list {
 		if err := r.Validate(); err != nil {
-			t.Errorf("CHANGELOG.md 的 %q 格式不正确：%v", r.Version, err)
+			t.Errorf("更新日志的 %q 格式不正确：%v", r.Version, err)
 		}
 		if i > 0 && !after(list[i-1].Version, r.Version) {
-			t.Errorf("CHANGELOG.md 的 %s 应比后面的 %s 新", list[i-1].Version, r.Version)
+			t.Errorf("更新日志的 %s 应比后面的 %s 新", list[i-1].Version, r.Version)
 		}
 	}
 }

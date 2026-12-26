@@ -4,8 +4,8 @@ import PageHead from "../components/PageHead.astro";
 import Base from "../layouts/Base.astro";
 import { version } from "../lib/site.ts";
 
-const entry = await getEntry("pages", "CHANGELOG.md");
-if (!entry) throw new Error("没有读到 CHANGELOG.md");
+const entry = await getEntry("pages", "site/.astro/changelog.md");
+if (!entry) throw new Error("没有读到更新日志");
 const { Content, headings } = await render(entry);
 const versions = headings.filter((h) => h.depth === 2);
 ---

@@ -11,7 +11,7 @@ import (
 	"github.com/VOD-Studio/mofubot/protocol"
 )
 
-// Parse 读出 CHANGELOG.md 里的各个版本，最新的在前。
+// Parse 读出合并后的更新说明，最新的版本在前。
 //
 // 版本写成“## 0.1.2（2026-12-24）”，分类写成“### 新增”，每条变化以“- ”开头。
 func Parse(text string) []protocol.Release {
