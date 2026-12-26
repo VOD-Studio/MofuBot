@@ -192,7 +192,7 @@ html {
 	.scroll:not([data-over="true"]) > .scroll-track {
 		display: none;
 	}
-	.scroll-track > span {
+	.scroll-thumb {
 		--length: min(100%, max(24px, var(--ratio) * 100%));
 		position: absolute;
 		inset-inline: 0;
@@ -208,19 +208,19 @@ html {
 			opacity 300ms ease-out 800ms,
 			background-color 150ms ease-out;
 	}
-	.scroll:hover > .scroll-track > span,
-	.scroll[data-moving] > .scroll-track > span,
-	.scroll-track > span:active {
+	.scroll:hover > .scroll-track > .scroll-thumb,
+	.scroll[data-moving] > .scroll-track > .scroll-thumb,
+	.scroll-thumb:active {
 		opacity: 1;
 		transition:
 			opacity 150ms ease-out,
 			background-color 150ms ease-out;
 	}
-	.scroll-track > span:hover,
-	.scroll-track > span:active {
+	.scroll-thumb:hover,
+	.scroll-thumb:active {
 		background: color-mix(in oklab, var(--ink) 40%, transparent);
 	}
-	.scroll-track > span:active {
+	.scroll-thumb:active {
 		cursor: grabbing;
 	}
 
@@ -377,7 +377,9 @@ html {
 				opacity 0.2s,
 				transform 0.34s var(--spring);
 		}
+		/* 看不见时要停下来：一页有几百个按钮，都在转会让每一帧重算样式 */
 		& > .spinner {
+			animation-play-state: paused;
 			opacity: 0;
 		}
 		& > .done {
@@ -390,6 +392,7 @@ html {
 			transform: scale(0.7);
 		}
 		&[data-state="busy"] > .spinner {
+			animation-play-state: running;
 			opacity: 1;
 			transition-delay: 0.12s;
 		}

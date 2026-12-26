@@ -28,7 +28,7 @@ function Switch({ className, busy, ...props }: React.ComponentProps<typeof Switc
 				</svg>
 				<span
 					aria-hidden="true"
-					className="spinner size-4! scale-50 opacity-0 group-aria-busy/switch:scale-100 group-aria-busy/switch:opacity-100 group-aria-busy/switch:delay-150"
+					className="spinner size-4! scale-50 opacity-0 not-group-aria-busy/switch:[animation-play-state:paused] group-aria-busy/switch:scale-100 group-aria-busy/switch:opacity-100 group-aria-busy/switch:delay-150"
 				/>
 			</SwitchPrimitive.Thumb>
 		</SwitchPrimitive.Root>
