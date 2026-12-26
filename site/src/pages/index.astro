@@ -1,48 +1,16 @@
 ---
-import Bubble from "../components/Bubble.astro";
 import Pic from "../components/Pic.astro";
-import Scene from "../components/Scene.astro";
 import Snippet from "../components/Snippet.astro";
-import Tabs from "../components/Tabs.astro";
 import Base from "../layouts/Base.astro";
-import { url, version } from "../lib/site.ts";
+import { url } from "../lib/site.ts";
 
-const FRAMES = [
-	{ name: "HTML", code: `<script src="https://bot.example.com/widget.js"\n  data-site="<站点 ID>" defer></script>` },
-	{
-		name: "React",
-		lang: "tsx" as const,
-		code: `<mofubot-widget site="<站点 ID>" mode="inline"\n  identity={identity} confirm={confirm} />`,
-	},
-	{
-		name: "Vue",
-		lang: "vue-html" as const,
-		code: `<mofubot-widget site="<站点 ID>" mode="inline"\n  :identity.prop="identity" :confirm.prop="confirm" />`,
-	},
-	{
-		name: "Svelte",
-		lang: "svelte" as const,
-		code: `<mofubot-widget site="<站点 ID>" mode="inline"\n  {identity} {confirm}></mofubot-widget>`,
-	},
-	{
-		name: "Angular",
-		lang: "angular-html" as const,
-		code: `<mofubot-widget site="<站点 ID>" mode="inline"\n  [identity]="identity" [confirm]="confirm">\n</mofubot-widget>`,
-	},
-];
 const DOCKER = "docker run -d --name mofubot -p 8787:8787 \\\n  -v mofubot:/data \\\n  ghcr.io/vod-studio/mofubot:latest";
-const DAY = [
-	["08:00", "开门"],
-	["10:00", "回答问题"],
-	["14:00", "替人办事"],
-	["17:00", "群里聊天"],
-	["19:00", "唱歌画画"],
-	["22:00", "写日记"],
-	["00:30", "值夜"],
-] as const;
-// 数值越大，滚动和移动鼠标时动得越多
-const BACK = [-26, 18, -14];
-const FRONT = [34, -40, 28];
+const PLACES = ["网站", "QQ", "Telegram", "微信", "对外接口"];
+const START = [
+	{ href: "docs/operations.html", title: "部署", text: "用容器运行，配好模型就能说话" },
+	{ href: "connect.html", title: "接入网站", text: "一行代码放上聊天窗口，再推送内容" },
+	{ href: "docs/plugin-sdk.html", title: "写插件", text: "加工具、命令和模型来源" },
+];
 ---
 
 <Base
@@ -52,28 +20,25 @@ const FRONT = [34, -40, 28];
 	class="home"
 >
 	<section class="hero">
-		<Pic name="sky" class="sky" width={1920} height={1080} sizes="max(100vw, 160svh)" loading="eager" fetchpriority="high" />
-		{BACK.map((d, i) => <Pic name={`cloud-${i + 1}`} class={`cloud back c${i + 1}`} data-drift={d} width={600} height={300} sizes="230px" loading="eager" />)}
+		<Pic name="sky" class="sky" width={1920} sizes="max(100vw, 160svh)" loading="eager" fetchpriority="high" />
+		<Pic name="cloud-1" class="cloud c1" data-drift="-26" width={600} sizes="230px" loading="eager" />
 		<div class="wrap">
-			<div class="hero-text">
+			<div>
 				<h1>让她住进<br />你的网站</h1>
-				<p>懂网站的内容，能替用户办事，也会在群里聊天、发表情。</p>
+				<p class="hero-lead">懂网站的内容，能替用户办事，也会在群里聊天、发表情。</p>
+				<Snippet code={DOCKER} lang="sh" title="一条命令就能跑起来" />
 				<div class="row">
 					<a class="btn" href={url("docs/operations.html")}>开始部署</a>
-					<a class="btn pale" href="#day-1">看她的一天</a>
+					<a class="btn pale" href={url("connect.html")}>接入网站</a>
 				</div>
-				<p class="ver"><a href={url("changelog.html")}>当前版本 {version}</a><span>开源 · MIT</span></p>
 			</div>
 			<div class="stage" data-drift="10">
-				<Pic name="window" class="win" width={1500} height={1086} sizes="(max-width: 900px) 100vw, 48vw" loading="eager" />
-				<div class="win-in">
-					<div class="hero-chat">
-						<Bubble face="m-smile">你好呀，想找点什么？</Bubble>
-						<Bubble>家里有猫，养什么好？</Bubble>
-						<Bubble face="m-curious">一叶兰，对猫没有毒性。</Bubble>
-						<Bubble>帮我下单一盆</Bubble>
-						<Bubble face="m-proud">单子填好了，等你签字。</Bubble>
-					</div>
+				<div class="win-in"></div>
+				<Pic name="window" class="win" width={1500} sizes="(max-width: 900px) 100vw, 48vw" loading="eager" />
+				<div class="hero-chat">
+					<p class="say">你好呀，想找点什么？</p>
+					<p class="say me">家里有猫，养什么好？</p>
+					<p class="say">一叶兰，对猫没有毒性。</p>
 				</div>
 				<Pic
 					name="hero-girl"
@@ -81,103 +46,94 @@ const FRONT = [34, -40, 28];
 					data-drift="-8"
 					alt="看板娘莫芙坐在窗框上，向你伸出手。她有奶油白的长发、猫耳和一根顶着珊瑚橙小球的天线"
 					width={900}
-					height={1274}
 					sizes="(max-width: 900px) 56vw, 27vw"
 					loading="eager"
 					fetchpriority="high"
 				/>
 			</div>
 		</div>
-		{FRONT.map((d, i) => <Pic name={`cloud-${i + 4}`} class={`cloud front c${i + 4}`} data-drift={d} width={600} height={300} sizes="(max-width: 900px) 260px, 520px" loading="eager" />)}
+		<Pic name="cloud-4" class="cloud front c4" data-drift="34" width={600} sizes="(max-width: 900px) 260px, 520px" loading="eager" />
+		<Pic name="cloud-5" class="cloud front c6" data-drift="28" width={600} sizes="(max-width: 900px) 260px, 520px" loading="eager" />
 	</section>
 
-	<div class="day" id="day">
-		<Scene
-			n={1} time="08:00" name="开门" side="left" tone="light" bg="#fbeadd"
-			title="插上电，她就上班了"
-			text="网站主动连接她，不用对外开放新接口。页面里放一行代码，聊天窗口就出现了，用什么框架写的都行。"
-			href="connect.html" more="看怎么接入"
-		>
-			<Tabs label="框架" items={FRAMES} />
-		</Scene>
-		<Scene
-			n={2} time="10:00" name="回答问题" side="right" tone="light" bg="#ece6f1" scripted
-			title="翻得到出处，才开口"
-			text="她只根据网站推送的公开内容回答，并附上来源。没有的内容，她会直说不知道。"
-			href="features.html#ask" more="回答是怎么来的"
-		>
-			<div class="chat" id="ask-log" aria-live="polite"></div>
-			<div class="tabs" id="ask-tabs" role="group" aria-label="选一个问题"></div>
-		</Scene>
-		<Scene
-			n={3} time="14:00" name="替人办事" side="left" tone="light" bg="#fde6d6" scripted
-			title="单子她填，字你来签"
-			text="查订单、下单、发内容，用的都是网站登记的功能。重要操作先请本人确认，确认由页面直接交给网站，她不能替你点。"
-			href="features.html#act" more="她能办哪些事"
-		>
-			<div class="slip" id="order">
-				<b>确认下单</b>
-				<dl><dt>商品</dt><dd>虎尾兰</dd><dt>数量</dt><dd>1</dd><dt>合计</dt><dd>¥59</dd></dl>
-				<div class="row">
-					<button class="btn small" type="button" data-order="yes">确认</button>
-					<button class="btn small pale" type="button" data-order="no">取消</button>
+	<div class="wrap cans">
+		<article class="can">
+			<div class="can-pic left">
+				<Pic name="day-2" width={1920} sizes="(max-width: 900px) 100vw, 660px" />
+				<div class="can-demo">
+					<p class="say me">多久浇一次水？</p>
+					<p class="say">两三周一次，土干透了再浇。<small>出处：虎尾兰养护</small></p>
 				</div>
 			</div>
-			<div id="order-done" aria-live="polite"></div>
-		</Scene>
-		<Scene
-			n={4} time="17:00" name="群里聊天" side="right" tone="light" bg="#f3b9c4" scripted
-			title="知道什么时候开口，也知道什么时候闭嘴"
-			text="不用每次都 @ 她。她在旁边看着，自己判断该接话、再等等，还是不说。拖一下，看看她话多话少的样子。"
-			href="features.html#rooms" more="群聊的更多本事"
-		>
-			<label class="dial" for="talk">
-				<span>说多少</span>
-				<input id="talk" type="range" min="0" max="2" step="1" value="1" />
-				<output id="talk-name" for="talk">刚刚好</output>
-			</label>
-			<div class="chat tall" id="room-log"></div>
-		</Scene>
-		<Scene
-			n={5} time="19:00" name="唱歌画画" side="left" tone="dark" bg="#a8485c" scripted
-			title="能说，能画，还能唱"
-			text="接上对应的模型，她就会发语音、画图和唱歌。每个人设有自己的声音，每天的次数由你来定。"
-			href="features.html#voice" more="语音、画图与唱歌"
-		>
-			<div class="tabs" id="show-tabs" role="group" aria-label="让她来一个"></div>
-			<div class="chat" id="show-log" aria-live="polite"></div>
-		</Scene>
-		<Scene
-			n={6} time="22:00" name="写日记" side="right" tone="dark" bg="#241f4c" scripted
-			title="她记得，也有自己的心情"
-			text="被夸了会得意，被冷落会低落。每晚写一篇日记，只用公开的内容，不写聊天里说过的话。你可以随时让她忘掉某件事。"
-			href="features.html#memory" more="性格、心情与记忆"
-		>
-			<div class="tabs" id="mood-tabs" role="group" aria-label="今天过得怎么样"></div>
-			<div class="diary" id="diary" aria-live="polite"></div>
-		</Scene>
-		<Scene
-			n={7} time="00:30" name="值夜" side="left" tone="dark" bg="#2f2f66"
-			title="她就住在你的服务器上"
-			text="一个容器就能跑起来。对话和记忆存在你自己的 SQLite 里，回答时用到的内容会发给你选的模型服务。"
-			href="docs/operations.html" more="部署与维护"
-		>
-			<Snippet code={DOCKER} lang="sh" />
-			<p class="tiny">镜像目前支持 linux/amd64，还需要一个大模型服务的密钥。</p>
-		</Scene>
+			<div>
+				<h2>先找到出处，再回答</h2>
+				<p>只根据网站推送的公开内容回答，并附上来源。没有的内容，她会直说不知道。</p>
+				<a class="more" href={url("docs/integration.html")}>怎么让她读到内容</a>
+			</div>
+		</article>
+		<article class="can flip">
+			<div class="can-pic right">
+				<Pic name="day-3" width={1920} sizes="(max-width: 900px) 100vw, 660px" />
+				<div class="can-demo">
+					<div class="say order">
+						<b>确认下单</b>
+						<span>虎尾兰，1 盆</span><span>¥59</span>
+					</div>
+				</div>
+			</div>
+			<div>
+				<h2>重要的事，本人点头才算</h2>
+				<p>查订单、下单、发内容，用的都是网站登记的功能。确认由页面直接交给网站，她不能替你点。</p>
+				<a class="more" href={url("docs/integration.html#用-sdk-接入")}>怎么登记功能</a>
+			</div>
+		</article>
+		<article class="can">
+			<div class="can-pic left">
+				<Pic name="day-4" width={1920} sizes="(max-width: 900px) 100vw, 660px" />
+				<div class="can-demo">
+					<p class="say">我那盆又黄了</p>
+					<p class="say her">先看盆底有没有积水。有就倒掉，别急着换盆。</p>
+				</div>
+			</div>
+			<div>
+				<h2>知道什么时候该开口</h2>
+				<p>在群里不用每次都 @ 她。她在旁边看着，自己判断该接话、再等等，还是不说。</p>
+				<a class="more" href={url("features.html#rooms")}>群聊的更多本事</a>
+			</div>
+		</article>
 	</div>
-	<nav class="watch" id="watch" aria-label="她的一天" hidden>
-		<b id="watch-time">08:00</b>
-		<div>{DAY.map(([time, name], i) => <a href={`#day-${i + 1}`} aria-label={`${time} ${name}`}></a>)}</div>
-	</nav>
+
+	<section class="desk">
+		<div class="wrap">
+			<h2>都在一个后台里管</h2>
+			<p class="lead">机器人、渠道、对话和模型各有一页，她最近说了什么、花了多少，打开就能看到。</p>
+			<div class="desk-shot">
+				<Pic
+					name="overview"
+					alt="MofuBot 后台的概览页：当值的机器人、接入的三个地方、待处理的事和这几天的花费"
+					width={1920}
+					sizes="(max-width: 1240px) 94vw, 1150px"
+				/>
+			</div>
+		</div>
+	</section>
+
+	<section class="wrap section">
+		<h2>网站以外，她也去</h2>
+		<p class="lead">同一个她，换个地方说话。还没支持的平台，可以用对外接口或插件接上。</p>
+		<ul class="places">
+			{PLACES.map((name) => <li>{name}</li>)}
+		</ul>
+		<h2 class="next">从哪里开始</h2>
+		<div class="go">
+			{START.map(({ href, title, text }) => <a href={url(href)}><b>{title}</b><span>{text}</span></a>)}
+		</div>
+	</section>
 
 	<Fragment slot="footer">
 		<h2>明天，让她来你这里上班</h2>
 		<p>开源，免费，部署在你自己的服务器上。</p>
-		<div class="row">
-			<a class="btn" href={url("docs/operations.html")}>开始部署</a>
-			<a class="btn pale" href={url("connect.html")}>看怎么接入</a>
-		</div>
+		<a class="btn" href={url("docs/operations.html")}>开始部署</a>
 	</Fragment>
 	<script>
 		import "../scripts/home.ts";
