@@ -1591,7 +1591,7 @@
 		"原曲不能是空的，也不能超过 {0} MB": "The original must not be empty or over {0} MB",
 		"最多同时排 {0} 首，等做完一些再加": "At most {0} songs can wait at once. Add more when some are done",
 		"做到一半中断了 {0} 次": "Interrupted partway {0} times",
-		"还没有接上翻唱服务，先在“模型”页添加": "No cover service yet. Add one on the Models page first",
+		"还没有接上翻唱服务，先在“能力 → 模型”里添加": "No cover service yet. Add one under Skills → Models first",
 		"没有找到这首歌的原曲，现在唱不了": "Couldn't find the original of this song, so it can't be sung right now",
 		"歌名含有不能发送的词": "The song title contains blocked words",
 		"今天唱歌的次数已经用完，明天再点": "Today's singing limit has been reached. Ask again tomorrow",

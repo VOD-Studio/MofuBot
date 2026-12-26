@@ -127,7 +127,7 @@ func (s *Service) query(ctx context.Context, where string, args ...any) ([]Job, 
 func (s *Service) Ready(ctx context.Context) error {
 	switch {
 	case !s.Models.Ready(ctx, models.TaskCover):
-		return errors.New("还没有接上翻唱服务，先在“模型”页添加")
+		return errors.New("还没有接上翻唱服务，先在“能力 → 模型”里添加")
 	case !s.Models.Ready(ctx, models.TaskSpeech):
 		return errors.New("还没有能说话的模型，不知道它的声音是什么样")
 	}
