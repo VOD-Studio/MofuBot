@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -310,13 +311,13 @@ func (s *Server) siteRoutes() {
 
 // assetRoutes 提供窗口脚本与后台页面。
 func (s *Server) assetRoutes() {
-	files := http.FileServerFS(s.Assets)
+	files := &assets{files: s.Assets}
 	s.mux.HandleFunc("GET /widget.js", func(w http.ResponseWriter, r *http.Request) {
 		// 地址固定不变，因此每次都要向服务端确认是否更新。
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
-		files.ServeHTTP(w, r)
+		files.serve(w, r, "widget.js")
 	})
 	// 只有回答里出现过的网站才有图标。访客的浏览器因此不用直接连接那些网站。
 	s.mux.HandleFunc("GET /v1/icons/{host}", func(w http.ResponseWriter, r *http.Request) {
@@ -331,17 +332,19 @@ func (s *Server) assetRoutes() {
 	})
 	// 文件名里带有内容的摘要，内容变了地址也会变。
 	s.mux.HandleFunc("GET /admin/files/", func(w http.ResponseWriter, r *http.Request) {
-		if file, err := fs.Stat(s.Assets, strings.TrimPrefix(r.URL.Path, "/")); err == nil && !file.IsDir() {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		}
-		files.ServeHTTP(w, r)
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		files.serve(w, r, strings.TrimPrefix(path.Clean(r.URL.Path), "/"))
 	})
 	s.mux.HandleFunc("GET /admin/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https:; media-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
-		files.ServeHTTP(w, r)
+		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if name == "admin" {
+			name = "admin/index.html"
+		}
+		files.serve(w, r, name)
 	})
 }
 
