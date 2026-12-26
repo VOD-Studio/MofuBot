@@ -7,7 +7,7 @@ soundfile==0.14.0
 soxr==1.2.0
 onnxruntime==1.32.0
 # 以下由 Seed-VC 使用
-transformers==4.57.6
+transformers==5.25.0
 huggingface-hub==0.36.2
 librosa==1.0.1
 matplotlib==3.11.2
