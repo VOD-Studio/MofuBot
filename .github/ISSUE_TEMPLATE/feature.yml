@@ -1,0 +1,12 @@
+name: 功能建议 / Feature request
+description: 希望 MofuBot 能做到的事 / Something MofuBot should be able to do
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: 想解决什么问题 / The problem
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 希望怎么做 / Proposed solution

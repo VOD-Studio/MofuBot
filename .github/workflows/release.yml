@@ -1,0 +1,131 @@
+name: Release
+
+# 由 CI 在 main 通过全部检查后调用。版本号取自 CHANGELOG.md，已经发布过的版本直接跳过。
+# 先推镜像，最后才建标签和 Release，中途失败时重跑即可。
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  mofubot:
+    name: Publish the version in the changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: write # buildx type=gha 缓存读写
+      contents: write # 创建标签与 Release
+      packages: write
+    env:
+      IMAGE: ghcr.io/vod-studio/mofubot
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # 要看到全部标签
+          persist-credentials: false
+      - name: Look for an unreleased version
+        id: version
+        run: |
+          version=$(./scripts/release-notes.sh --version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse --verify --quiet "refs/tags/v$version" > /dev/null; then
+            echo "v$version 已经发布，跳过" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "pending=true" >> "$GITHUB_OUTPUT"
+          # 较旧的版本补发时不能把 latest 往回带
+          newest=$({ git tag --list 'v[0-9]*' | sed 's/^v//'; echo "$version"; } | sort -V | tail -n 1)
+          if [ "$newest" = "$version" ]; then latest=true; else latest=false; fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        if: steps.version.outputs.pending
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        if: steps.version.outputs.pending
+      - name: Choose image tags
+        id: tags
+        if: steps.version.outputs.pending
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          LATEST: ${{ steps.version.outputs.latest }}
+        run: |
+          {
+            echo "list<<END"
+            echo "$IMAGE:$VERSION"
+            if [ "$LATEST" = true ]; then echo "$IMAGE:latest"; fi
+            echo "END"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        id: image
+        if: steps.version.outputs.pending
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.tags.outputs.list }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          build-args: |
+            BUILD=${{ github.sha }}
+            GOPROXY=https://proxy.golang.org,direct
+          cache-from: type=gha,scope=mofubot
+          cache-to: type=gha,mode=max,scope=mofubot
+      - name: Create the release
+        if: steps.version.outputs.pending
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          LATEST: ${{ steps.version.outputs.latest }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          {
+            ./scripts/release-notes.sh
+            printf '\n### 镜像\n\n`%s:%s`，摘要 `%s`\n' "$IMAGE" "$VERSION" "$DIGEST"
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest="$LATEST"
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+
+  # 镜像里主要是 PyTorch，很少变动。源码没变时直接沿用已经发布的，不重新构建。
+  cover:
+    name: Publish the cover service image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/vod-studio/mofubot-cover
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Look for an image of this source tree
+        id: source
+        run: |
+          tree=$(git rev-parse HEAD:cover)
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          if docker manifest inspect "$IMAGE:tree-$tree" > /dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        if: steps.source.outputs.published != 'true'
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        if: steps.source.outputs.published != 'true'
+        with:
+          context: ./cover
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:tree-${{ steps.source.outputs.tree }}
+            ${{ env.IMAGE }}:latest
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}

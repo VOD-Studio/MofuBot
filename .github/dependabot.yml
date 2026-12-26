@@ -1,0 +1,26 @@
+# 每月一次，minor 与 patch 合成一个 PR。
+# 翻唱服务的 Python 依赖互相牵制，升级要实际换声试听，不在这里自动更新。
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: monthly }
+    groups: { minor-patch: { update-types: [minor, patch] } }
+    commit-message: { prefix: "build(deps)" }
+
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: monthly }
+    groups: { minor-patch: { update-types: [minor, patch] } }
+    commit-message: { prefix: "build(deps)" }
+
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: monthly }
+    commit-message: { prefix: "build(deps)" }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }
+    commit-message: { prefix: "ci(deps)" }

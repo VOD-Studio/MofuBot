@@ -3,9 +3,10 @@
 ## 用容器运行
 
 ```bash
-docker build -t mofubot .
-docker run -d --name mofubot -p 8787:8787 -v mofubot:/data mofubot
+docker run -d --name mofubot -p 8787:8787 -v mofubot:/data ghcr.io/vod-studio/mofubot:latest
 ```
+
+`latest` 是最新版本。正式部署建议固定版本号，例如 `ghcr.io/vod-studio/mofubot:0.1.21`，各版本的变化见[更新日志](../CHANGELOG.md)。镜像目前只有 `linux/amd64`，其他架构在仓库根目录用 `docker build -t mofubot .` 自行构建。
 
 凭据在数据卷的 `/data/admin-token` 里，也可以用环境变量指定。对外提供时放在支持 HTTPS 的反向代理后面。
 
