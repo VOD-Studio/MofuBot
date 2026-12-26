@@ -61,15 +61,18 @@ export function Dialog({
 }
 
 /** 有改动时出现的保存按钮，跟随滚动，手机上停在底部导航之上 */
-export const SaveBar = ({ dirty, onSave }: { dirty: boolean; onSave: () => Promise<unknown> }) => (
+export const SaveBar = ({ dirty, onSave, wide }: { dirty: boolean; onSave: () => Promise<unknown>; wide?: boolean }) => (
 	<div
 		className={cn(
 			"pointer-events-none sticky bottom-28 z-10 flex justify-end transition-[opacity,translate,visibility] duration-300 md:bottom-8",
+			wide &&
+				"mt-auto items-center gap-2 rounded-[22px] bg-lemon py-2.5 pr-2.5 pl-4.5 shadow-[0_10px_22px_-12px_var(--shade)] md:bottom-4",
 			// 保存成功后先让按钮打完勾再收起
 			!dirty && "invisible translate-y-3 opacity-0 delay-700",
 		)}
 	>
-		<Button kind="primary" className="pointer-events-auto min-w-36" onClick={onSave}>
+		{wide && <span className="pointer-events-auto min-w-0 flex-1">改了还没保存</span>}
+		<Button kind="primary" className={cn("pointer-events-auto", !wide && "min-w-36")} onClick={onSave}>
 			保存
 		</Button>
 	</div>

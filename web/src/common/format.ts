@@ -1,6 +1,7 @@
 /** 界面的语言，后台会在启动时改成选用的语言 */
 export let locale = "zh-CN";
 let day: Intl.DateTimeFormat;
+let week: Intl.DateTimeFormat;
 let clock: Intl.DateTimeFormat;
 let count: Intl.NumberFormat;
 let rough: Intl.NumberFormat;
@@ -9,6 +10,7 @@ let short: Intl.NumberFormat;
 export function setLocale(code: string) {
 	locale = code;
 	day = new Intl.DateTimeFormat(code, { month: "long", day: "numeric" });
+	week = new Intl.DateTimeFormat(code, { weekday: "short" });
 	clock = new Intl.DateTimeFormat(code, { hour: "2-digit", minute: "2-digit", hour12: false });
 	count = new Intl.NumberFormat(code);
 	rough = new Intl.NumberFormat(code, { notation: "compact", maximumFractionDigits: 1 });
@@ -22,6 +24,7 @@ export const about = (value: number) => rough.format(value);
 /** 整千的数写成万，不丢掉零头 */
 export const brief = (value: number) => short.format(value);
 export const date = (value: string | number | Date) => day.format(new Date(value));
+export const weekday = (value: string) => week.format(new Date(value));
 export const seconds = (ms: number) => (ms < 50 ? "不到 0.1 秒" : `${(ms / 1000).toFixed(1)} 秒`);
 /** 费用，单位是元。很小的数保留更多小数位，不显示成 0 */
 export const yuan = (value: number) => `¥${value >= 0.01 || value === 0 ? value.toFixed(2) : value.toPrecision(1)}`;

@@ -58,3 +58,19 @@ func TestUsageDaysFollowTimezone(t *testing.T) {
 		t.Errorf("应分成两天：%+v %v", rows, err)
 	}
 }
+
+func TestUsageHoursOfOneDay(t *testing.T) {
+	s := newService(t)
+	offset := 8 * time.Hour
+	midnight := time.Now().UTC().Add(offset).Truncate(24 * time.Hour).Add(-offset)
+	for _, at := range []time.Duration{0, 59 * time.Minute, 23 * time.Hour} {
+		s.record(Call{Task: TaskChat}, Model{Name: "m"}, llm.Usage{}, midnight.Add(at), nil)
+	}
+	rows, _, err := s.Usage(t.Context(), 1, offset)
+	if err != nil || len(rows) != 2 || rows[0].Hour != 23 || rows[0].Calls != 1 || rows[1].Hour != 0 || rows[1].Calls != 2 {
+		t.Errorf("只看一天时应按当地的小时分开：%+v %v", rows, err)
+	}
+	if rows, _, err = s.Usage(t.Context(), 7, offset); err != nil || len(rows) != 1 || rows[0].Calls != 3 {
+		t.Errorf("看几天时不分小时：%+v %v", rows, err)
+	}
+}

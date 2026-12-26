@@ -21,6 +21,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/assistant"
 	"github.com/VOD-Studio/mofubot/internal/broker"
 	"github.com/VOD-Studio/mofubot/internal/llm"
+	"github.com/VOD-Studio/mofubot/internal/meme"
 	"github.com/VOD-Studio/mofubot/internal/memory"
 	"github.com/VOD-Studio/mofubot/internal/models"
 	"github.com/VOD-Studio/mofubot/internal/mood"
@@ -361,6 +362,9 @@ func (s *Service) Receive(ctx context.Context, current *site.Site, in protocol.C
 		return nil
 	}
 	l.unseen++
+	if len(meme.Find(m.Text)) > 0 {
+		l.unseen += memeWeight // 有人玩梗时更想过去看看
+	}
 	if seen {
 		s.send(current.ID, protocol.ChatOutgoing{RoomID: room.ID, Typing: true})
 	}
@@ -832,7 +836,7 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 		clean := cleaner(config.Chat, t)
 		watch = func(steps []protocol.Step, text string) { d.update(config, clean, steps, text) }
 	}
-	said, err := s.Assistant.Speak(ctx, assistant.Speech{Site: current, RoomID: roomID, MessageID: messageID, Watch: watch, Persona: &p, Mood: s.moodKey(ctx, current.ID, *room, p), Speaker: s.speaker(ctx, roomID, messages[target-1].Sender.ID, messages[target-1].Sender.Name), Rules: rules(*room, config, actions) + emojiRules(emojis), Situation: situation + s.elsewhere(ctx, current.ID, *room, config) + s.recall(ctx, current.ID, *room, config, messages, target) + s.lookBack(ctx, current.ID, *room, config, messages, target) + s.learned(ctx, current.ID, *room, config.Chat, messages), Text: request(messages, why.calls, target), Called: level == called && !report,
+	said, err := s.Assistant.Speak(ctx, assistant.Speech{Site: current, RoomID: roomID, MessageID: messageID, Watch: watch, Persona: &p, Mood: s.moodKey(ctx, current.ID, *room, p), Speaker: s.speaker(ctx, roomID, messages[target-1].Sender.ID, messages[target-1].Sender.Name), Rules: rules(*room, config, actions) + emojiRules(emojis), Situation: situation + s.elsewhere(ctx, current.ID, *room, config) + s.recall(ctx, current.ID, *room, config, messages, target) + s.lookBack(ctx, current.ID, *room, config, messages, target) + s.learned(ctx, current.ID, *room, config.Chat, messages) + memeIdeas(*room, messages), Text: request(messages, why.calls, target), Called: level == called && !report,
 		Note: func(p persona.Persona) string {
 			if room.Direct {
 				return p.Private

@@ -4,10 +4,9 @@ import { Dialog } from "#admin/shared/ui/dialog.tsx";
 import { Hint } from "#admin/shared/ui/display.tsx";
 import { Text } from "#admin/shared/ui/field.tsx";
 import { about, number, seconds, yuan } from "#common/format.ts";
-import { type By, COLORS, type Group, grouped, priced, REST, sum } from "../lib/usage.ts";
+import { type By, busiest, type Group, grouped, type Paint, priced, REST, SHOWN, sum } from "../lib/usage.ts";
 import type { UsageRow } from "../model/types.ts";
 import { Dot } from "./Dot.tsx";
-import { Ring } from "./Ring.tsx";
 
 const LINE = "flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 text-left transition-colors hover:bg-off";
 /** 一行：色点、名称、次数和费用 */
@@ -79,7 +78,7 @@ function Everything({
 }: {
 	groups: Group[];
 	by: By;
-	colorOf: (name: string) => string;
+	colorOf: Paint;
 	focus: string;
 	onClose: () => void;
 }) {
@@ -101,45 +100,50 @@ function Everything({
 	);
 }
 
-/** 页面上最多列出的行数，多出来的合并成一行，条目再多也不会变长 */
-const SHOWN = COLORS.length + 1;
-
-/** 各项的消耗：环形图加列表，点一行看细节 */
-export function Spending({ rows, by, colorOf }: { rows: UsageRow[]; by: By; colorOf: (name: string) => string }) {
-	const [active, setActive] = useState("");
+/** 各项用了多少次，点一项看细节。项数再多也只占这么大 */
+export function Spending({ rows, by, colorOf }: { rows: UsageRow[]; by: By; colorOf: Paint }) {
 	const [focus, setFocus] = useState<string | null>(null);
 	const all = grouped(rows, by);
 	const rest = all.filter((g) => colorOf(g.name) === REST);
-	const lines = all.length <= SHOWN ? all : all.filter((g) => colorOf(g.name) !== REST);
-	const line = (key: string, name: string, cost: number, calls: number, color: string, target: string) => (
-		<li key={key} className="min-w-0">
-			<button
-				type="button"
-				className={LINE}
-				onClick={() => setFocus(target)}
-				onPointerEnter={(e) => e.pointerType === "mouse" && cost > 0 && setActive(color)}
-				onPointerLeave={(e) => e.pointerType === "mouse" && setActive("")}
-			>
-				<Line name={name} cost={cost} calls={calls} color={color} />
-			</button>
-		</li>
-	);
+	const lines = busiest(all.filter((g) => colorOf(g.name) !== REST)).map((g) => ({ ...g, title: g.name }));
+	if (rest.length > 0)
+		lines.push({
+			name: "",
+			title: `其他 ${rest.length} 个`,
+			rows: [],
+			cost: rest.reduce((total, g) => total + g.cost, 0),
+			calls: rest.reduce((total, g) => total + g.calls, 0),
+		});
+	const top = Math.max(1, ...lines.map((g) => g.calls));
 	return (
-		<div className="flex flex-col gap-x-8 gap-y-4 sm:flex-row sm:items-center">
-			<Ring groups={all} colorOf={colorOf} active={active} onActive={setActive} />
-			<ul className="-mx-3 flex min-w-0 flex-1 flex-col gap-0.5 sm:mx-0">
-				{lines.map((g) => line(g.name, g.name, g.cost, g.calls, colorOf(g.name), g.name))}
-				{all.length > SHOWN &&
-					line(
-						"",
-						`其他 ${rest.length} 个`,
-						rest.reduce((total, g) => total + g.cost, 0),
-						rest.reduce((total, g) => total + g.calls, 0),
-						REST,
-						"",
-					)}
+		<>
+			<ul className="-mx-3 grid grid-cols-2 gap-x-1 gap-y-1 sm:gap-x-4 lg:grid-cols-3">
+				{lines.map((g) => (
+					<li key={g.name} className="min-w-0">
+						<button
+							type="button"
+							onClick={() => setFocus(g.name)}
+							className="w-full rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-off"
+						>
+							<span className="flex items-baseline gap-2.5">
+								<span className="min-w-0 flex-1 truncate">{g.title}</span>
+								{g.cost > 0 && <span className="shrink-0 text-mut text-sm tabular-nums max-sm:hidden">{yuan(g.cost)}</span>}
+								<span className="shrink-0 font-cute text-[19px]/6 tabular-nums">{number(g.calls)}</span>
+							</span>
+							<span aria-hidden="true" className="mt-1.5 block h-3 overflow-hidden rounded-full bg-off">
+								<span
+									className="block h-full rounded-full transition-transform duration-550 ease-out-soft"
+									style={{
+										background: colorOf(g.name),
+										transform: `translateX(${(g.calls / top) * 100 - 100}%)`,
+									}}
+								/>
+							</span>
+						</button>
+					</li>
+				))}
 			</ul>
 			{focus !== null && <Everything groups={all} by={by} colorOf={colorOf} focus={focus} onClose={() => setFocus(null)} />}
-		</div>
+		</>
 	);
 }

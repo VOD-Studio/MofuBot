@@ -224,11 +224,24 @@ func TestChatKnowsMemes(t *testing.T) {
 	if seen := r.model.lastMessages(); !strings.Contains(seen, "对方在玩梗时按梗接话") || strings.Contains(seen, "奇变偶不变") {
 		t.Error("应说明用到的梗，不带其他的")
 	}
+	r.say("Mofu", "谁怕了", func(m *protocol.ChatMessage) { m.Sender.Self = true })
 	r.model.script(reply{text: "挺好的"})
 	r.say("小明", "今天天气怎么样", mention)
 	r.next()
 	if strings.Contains(r.model.lastMessages(), "对方在玩梗时按梗接话") {
 		t.Error("没有梗时不应多说")
+	}
+	r.model.script(reply{text: "包的兄弟"}, reply{text: "那就好"})
+	r.say("小明", "明天能出太阳吗", mention)
+	joke := r.next().Text
+	if !strings.Contains(r.model.lastMessages(), "可以抛的梗") {
+		t.Error("没有人玩梗时应给出几个可以抛的")
+	}
+	r.say("Mofu", joke, func(m *protocol.ChatMessage) { m.Sender.Self = true })
+	r.say("小红", "我去收衣服", mention)
+	r.next()
+	if strings.Contains(r.model.lastMessages(), "可以抛的梗") {
+		t.Error("刚抛过梗时应先歇一会儿")
 	}
 }
 

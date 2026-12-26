@@ -1,5 +1,7 @@
 export interface UsageRow {
 	day: string;
+	/** 几点，只读一天时才分开，其余是 0 */
+	hour: number;
 	site: string;
 	task: string;
 	model: string;
@@ -22,6 +24,8 @@ export interface UsageFailure {
 	/** 之后又成功过 */
 	recovered: boolean;
 }
+export const SPANS = [1, 7, 30, 90];
 export const USAGE_DAYS = 30;
-/** 按浏览器的时区划分日期 */
-export const USAGE = `usage?days=${USAGE_DAYS}&offset=${-new Date().getTimezoneOffset()}`;
+/** 最近几天的用量，按浏览器的时区划分日期 */
+export const usageOf = (days: number) => `usage?days=${days}&offset=${-new Date().getTimezoneOffset()}`;
+export const USAGE = usageOf(USAGE_DAYS);

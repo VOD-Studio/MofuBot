@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -39,6 +40,75 @@ func TestAsked(t *testing.T) {
 		if got := asked(text); got != want {
 			t.Errorf("%s：得到 %q，应为 %q", text, got, want)
 		}
+	}
+}
+
+func TestMeant(t *testing.T) {
+	for text, want := range map[string]string{
+		"依托答辩是什么意思":         "依托答辩",
+		"@Mofu “那咋了”是啥意思啊？": "那咋了",
+		"请问活人感什么意思":         "活人感",
+		"这句代码是什么意思":         "",
+		"你刚才说的是什么意思":        "",
+		"你不理我是什么意思":         "",
+		"他昨天突然走了，是什么意思":     "",
+		"依托答辩是什么意思，还有别的吗":   "",
+		"今天吃什么":             "",
+	} {
+		if got := meant(text); got != want {
+			t.Errorf("%s：得到 %q，应为 %q", text, got, want)
+		}
+	}
+}
+
+// 梗 Wiki 没有收录或连不上时，用模型知道的回答，并说明来历。
+func TestAnswerWithoutAnEntry(t *testing.T) {
+	down := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if down {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write([]byte(`{"items":[{"slug":"other","title":"急急国王","summary":"说明"}]}`))
+	}))
+	t.Cleanup(server.Close)
+	reply, prompt := "叫对方冷静一点", ""
+	b := &memes{wiki: newWiki(server.URL), think: func(_ context.Context, p plugin.HostGenerateParams) (string, error) {
+		prompt = p.Prompt
+		return reply, nil
+	}}
+	got, err := b.answer(t.Context(), "没听过一号", plugin.Scope{})
+	if err != nil || !strings.HasPrefix(got.Text, "没听过一号\n叫对方冷静一点\n") || !strings.Contains(got.Text, "没有收录") || !strings.Contains(prompt, "急急国王：说明") {
+		t.Errorf("没有收录时应自己回答：%q %q %v", got.Text, prompt, err)
+	}
+	reply = "不知道"
+	if got, _ := b.answer(t.Context(), "没听过一号", plugin.Scope{}); !strings.Contains(got.Text, "你是不是想查「急急国王」") {
+		t.Errorf("也不知道时应给出相近的：%q", got.Text)
+	}
+	reply, down = "大概是这样", true
+	if got, err := b.answer(t.Context(), "没听过二号", plugin.Scope{}); err != nil || !strings.Contains(got.Text, "现在查不了") {
+		t.Errorf("连不上时也应回答：%q %v", got.Text, err)
+	}
+}
+
+func TestRecent(t *testing.T) {
+	asked := make(chan string, 10)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- r.URL.Query().Get("q")
+		_, _ = w.Write([]byte(`{"items":[{"slug":"a","title":"电子中药（养生）","summary":"听着舒服的歌"},{"slug":"b","title":"猫税","summary":"太短"},{"slug":"c","title":"不看的梗","tags":["低俗"]}]}`))
+	}))
+	t.Cleanup(server.Close)
+	b := &memes{wiki: newWiki(server.URL), fresh: true, skip: []string{"低俗"}}
+	b.recent.load(b.wiki, 0)
+	b.recent.refresh(b.wiki, 0)
+	if got, err := b.context(t.Context(), plugin.Scope{Text: "这首歌真是我的 电子 中药！交猫税了，不看的梗"}); err != nil || !strings.Contains(got, "听着舒服的歌") || strings.Contains(got, "太短") || strings.Contains(got, "不看的梗：") {
+		t.Errorf("应认出新梗：%q %v", got, err)
+	}
+	if got, _ := b.context(t.Context(), plugin.Scope{Text: "今天天气不错"}); got != "" {
+		t.Errorf("没有用到时不应多说：%q", got)
+	}
+	if len(asked) != 1 || <-asked != "" {
+		t.Error("应只取一次，并且不发送聊天内容")
 	}
 }
 
@@ -84,6 +154,9 @@ func TestLookup(t *testing.T) {
 	if got, err := b.answer(t.Context(), "你只是怕了", plugin.Scope{}); err != nil || !strings.HasPrefix(got.Text, "你只是怕了\n") || strings.Contains(got.Text, "http") {
 		t.Errorf("内置的梗不用联网：%q %v", got.Text, err)
 	}
+	if got, _ := b.context(t.Context(), plugin.Scope{Text: "包的是什么梗"}); !strings.Contains(got, "肯定的") {
+		t.Errorf("整句才算的梗问起来也应说明：%q", got)
+	}
 	before := reads
 	if got, err := b.context(t.Context(), plugin.Scope{Text: "真香是什么梗"}); got != "" || err != nil || reads != before {
 		t.Errorf("内置的梗不用先查：%q %v", got, err)
@@ -111,7 +184,7 @@ func TestWikiErrorsAreReadable(t *testing.T) {
 // 自带的插件只在版本号变大时升级。改了梗库却没有升版本，装过的人会一直用旧的。
 func TestLibraryChangesNeedANewVersion(t *testing.T) {
 	const (
-		version = "1.3.0"
+		version = "1.4.0"
 		library = "9e95a583ef494a4683436467d9666b61200bf480839332f575d304c8d8297010"
 	)
 	raw, err := os.ReadFile("plugin.json")

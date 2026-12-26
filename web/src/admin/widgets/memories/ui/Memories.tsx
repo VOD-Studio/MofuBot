@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { within } from "#admin/entities/place/lib/room.ts";
 import { api } from "#admin/shared/api/client.ts";
 import { change, refresh, useData } from "#admin/shared/api/query.ts";
@@ -9,67 +9,83 @@ import { Choice } from "#admin/shared/ui/choice.tsx";
 import { Dialog } from "#admin/shared/ui/dialog.tsx";
 import { Empty, Hint } from "#admin/shared/ui/display.tsx";
 import { Area, Check, Field } from "#admin/shared/ui/field.tsx";
-import { Die } from "#admin/shared/ui/icon.tsx";
+import { Die, tintOf } from "#admin/shared/ui/icon.tsx";
+import { LEAVING, useLeaving } from "#admin/shared/ui/leaving.ts";
 import { Strip } from "#admin/shared/ui/list.tsx";
-import { Card } from "#admin/shared/ui/page.tsx";
+import { Column, useApart } from "#admin/shared/ui/scroll.tsx";
 import { toneAt } from "#admin/shared/ui/tone.ts";
 import { date } from "#common/format.ts";
-import { draw, type Graph, type Node, size, WIDTH } from "../lib/graph.ts";
+import { about } from "../lib/graph.ts";
 import type { Revision, RoomMemory } from "../model/types.ts";
+import { Head } from "./Head.tsx";
+import { Relations } from "./Relations.tsx";
 
 export function Memories({ base, places }: { base: string; places: string[] }) {
 	const { memories: all } = useData<{ memories: RoomMemory[] }>(`${base}/memories`);
 	const memories = all.filter(within(base, places));
 	const [chosen, setChosen] = useState("");
 	const [picked, setPicked] = useState("");
+	/** 关系图里正指着的那个相关的记忆，和列表里正指着的那条 */
+	const [hinted, setHinted] = useState<string[]>([]);
+	const [pointed, setPointed] = useState("");
 	const [editing, setEditing] = useState<RoomMemory | null>(null);
 	const [changes, setChanges] = useState<Revision[] | null>(null);
+	const [gone, leave] = useLeaving();
+	const apart = useApart();
 	const rooms = [...new Map(memories.map((v) => [v.room_id, v.room_name || v.room_id]))];
 	// 选中的聊天室里最后一条删除后，回到第一个
 	const room = rooms.some(([id]) => id === chosen) ? chosen : (rooms[0]?.[0] ?? "");
 	const here = useMemo(() => all.filter((v) => v.room_id === room), [all, room]);
-	const graph = useMemo(() => draw(here), [here]);
-	const node = graph.nodes.find((v) => v.id === picked);
-	const shown = node ? here.filter((v) => node.memories.includes(v.id)) : here;
-	return (
-		<Card
-			title="记住的事"
-			actions={
-				rooms.length > 1 && (
+	const only = useMemo(() => about(here, picked), [here, picked]);
+	const shown = only.length > 0 ? only : here;
+	const forget = useCallback((v: RoomMemory) => leave(v.id, () => change("DELETE", `${base}/memories/${v.id}`)), [base, leave]);
+	const graph = here.filter((v) => v.things.length > 0).length > 1 && (
+		<Relations
+			key={room}
+			memories={here}
+			picked={only.length > 0 ? picked : ""}
+			lit={pointed}
+			onPick={setPicked}
+			onHover={setHinted}
+			onForget={forget}
+		/>
+	);
+	const head = (
+		<div className="flex flex-col gap-3">
+			<Head title="记住的事">
+				{rooms.length > 1 && (
 					<div className="w-44">
 						<Choice
 							label="聊天室"
 							value={room}
-							onChange={setChosen}
+							onChange={(next) => {
+								setChosen(next);
+								setPicked("");
+							}}
 							options={rooms.map(([value, label]) => ({ value, label }))}
 						/>
 					</div>
-				)
-			}
-		>
-			{memories.length === 0 && <Empty>还没有记住什么。聊得多了，它会自己记下来。</Empty>}
+				)}
+			</Head>
 			{here.length > 0 && <Revise key={room} base={base} room={room} onDone={setChanges} />}
-			{graph.links.length > 1 && <Relations graph={graph} picked={node?.id ?? ""} onPick={setPicked} />}
-			<ul aria-label="记住的事" className="flex flex-col gap-3">
-				{shown.map((v, i) => (
-					<Strip
+			{apart && graph}
+		</div>
+	);
+	return (
+		<Column label="记住的事" pin={head} view={`${room}/${picked}`} className="gap-3">
+			{!apart && graph}
+			{memories.length === 0 && <Empty>还没有记住什么。聊得多了，它会自己记下来。</Empty>}
+			<ul aria-label="记住的事" className="flex flex-col gap-2.5">
+				{shown.map((v) => (
+					<Row
 						key={v.id}
-						tone={toneAt(i)}
-						media={<Die name={v.person_name || "大家"} round />}
-						title={
-							<>
-								{v.person_name || "大家"} <span className="font-normal font-sans text-mut text-sm">{date(v.updated_at)}</span>
-							</>
-						}
-						actions={
-							<>
-								<Button kind="plain" icon="edit" label="编辑" onClick={() => setEditing(v)} />
-								<Button kind="plain" icon="trash" label="忘掉" onClick={() => change("DELETE", `${base}/memories/${v.id}`)} />
-							</>
-						}
-					>
-						<p className="wrap-anywhere">{v.content}</p>
-					</Strip>
+						memory={v}
+						lit={!picked && hinted.includes(v.id)}
+						gone={gone.includes(v.id)}
+						onPoint={setPointed}
+						onEdit={setEditing}
+						onForget={forget}
+					/>
 				))}
 			</ul>
 			{memories.length > 0 && (
@@ -83,9 +99,48 @@ export function Memories({ base, places }: { base: string; places: string[] }) {
 				</Dialog>
 			)}
 			{changes && <Changes base={base} changes={changes} onClose={() => setChanges(null)} />}
-		</Card>
+		</Column>
 	);
 }
+
+/** 一件事。指着它时关系图里相关的会亮，所以单独记住，免得整列跟着重画 */
+const Row = memo(function Row({
+	memory,
+	lit,
+	gone,
+	onPoint,
+	onEdit,
+	onForget,
+}: {
+	memory: RoomMemory;
+	lit: boolean;
+	gone: boolean;
+	onPoint: (id: string) => void;
+	onEdit: (memory: RoomMemory) => void;
+	onForget: (memory: RoomMemory) => Promise<unknown>;
+}) {
+	const who = memory.person_name || "大家";
+	return (
+		<li
+			data-gone={gone}
+			onPointerEnter={(e) => e.pointerType === "mouse" && onPoint(memory.id)}
+			onPointerLeave={() => onPoint("")}
+			className={cn("flex items-center gap-3 rounded-3xl py-3 pr-2 pl-3.5", tintOf(who), LEAVING, lit && "translate-x-1.5")}
+		>
+			<Die name={who} round size={40} />
+			<div className="min-w-0 flex-1">
+				<div className="wrap-anywhere font-cute text-[17px]/6">
+					{who} <span className="font-normal font-sans text-mut text-sm">{date(memory.updated_at)}</span>
+				</div>
+				<p className="wrap-anywhere">{memory.content}</p>
+			</div>
+			<div className="flex shrink-0">
+				<Button kind="plain" icon="edit" label={`编辑：${memory.content}`} onClick={() => onEdit(memory)} />
+				<Button kind="plain" icon="trash" label={`忘掉：${memory.content}`} onClick={() => onForget(memory)} />
+			</div>
+		</li>
+	);
+});
 
 /** 用一句话说明哪里记错了，得到的改动由 Changes 确认 */
 function Revise({ base, room, onDone }: { base: string; room: string; onDone: (changes: Revision[]) => void }) {
@@ -157,53 +212,5 @@ function Changes({ base, changes, onClose }: { base: string; changes: Revision[]
 				))}
 			</ul>
 		</Dialog>
-	);
-}
-
-/** 谁和什么有关。点一个只看它的记忆，再点一次看全部 */
-function Relations({ graph, picked, onPick }: { graph: Graph; picked: string; onPick: (id: string) => void }) {
-	const { nodes, links, height } = graph;
-	const near = new Set(links.flatMap(([a, b]) => (a.id === picked || b.id === picked ? [a.id, b.id] : [])));
-	const place = (n: Node) => ({ left: `${(n.x / WIDTH) * 100}%`, top: n.y });
-	return (
-		<section aria-label="关系图" className="sheet-dots relative rounded-[26px] p-3">
-			<div className="relative" style={{ height }}>
-				<svg aria-hidden="true" className="absolute inset-0 size-full overflow-visible">
-					{links.map(([a, b]) => (
-						<line
-							key={`${a.id}\n${b.id}`}
-							x1={place(a).left}
-							y1={a.y}
-							x2={place(b).left}
-							y2={b.y}
-							className={cn(
-								"stroke-3 stroke-lilac-deep transition-[stroke,opacity] duration-300",
-								(a.id === picked || b.id === picked) && "stroke-accent",
-								picked && a.id !== picked && b.id !== picked && "opacity-30",
-							)}
-						/>
-					))}
-				</svg>
-				{nodes.map((n) => (
-					<button
-						key={n.id}
-						type="button"
-						aria-pressed={n.id === picked}
-						onClick={() => onPick(n.id === picked ? "" : n.id)}
-						style={{ ...place(n), maxWidth: size(n).w + 8 }}
-						className={cn(
-							"-translate-1/2 absolute text-center font-cute text-[15px]/5 transition-[background-color,color,opacity] duration-300",
-							n.person
-								? "flex flex-col items-center gap-0.5 rounded-2xl px-0.5 aria-pressed:text-accent"
-								: "h-8.5 rounded-full bg-paper px-3 hover:bg-lilac aria-pressed:bg-sun aria-pressed:text-plum",
-							picked && !near.has(n.id) && n.id !== picked && "opacity-40",
-						)}
-					>
-						{n.person && <Die name={n.label} round />}
-						<span className="block max-w-full truncate">{n.label}</span>
-					</button>
-				))}
-			</div>
-		</section>
 	);
 }

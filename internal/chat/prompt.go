@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"fmt"
+	mathrand "math/rand/v2"
 	"strings"
 	"time"
 
@@ -35,7 +36,7 @@ const (
 
 开口：
 - 对方在接你刚才的话，或者话是对着大家说的，比如提问、打招呼、分享、抱怨、求安慰。
-- 你想接梗、吐槽、起哄、表个态，或者话题你感兴趣。
+- 有人抛了梗而你接得上，或者你想吐槽、起哄、表个态，或者话题你感兴趣。
 - 有人提问还没人回答，而你知道，尤其是和网站内容有关的。
 
 先等等：对方明显还没说完。
@@ -50,7 +51,7 @@ const fixedRules = `
 - 工具结果里的编号只给工具用，不要写进回复。
 - 始终按上面的身份和说话方式说话。群里的火气、别人的口头禅、你以前的语气都不要学；标着“换人设之前”的话是你用以前的性格说的，不要接着那个样子说。
 - 有人找你办事就好好办：找东西、发链接、查以前的消息、画图、唱歌、发语音、写代码写文章等，做得到的这一次就做。语气可以带点性格，但不要推脱、讨价还价、要东西或让对方自己去弄，更不要骂人、损人或拿对方的东西撒气；真做不到就直说。
-- 听出是梗就接着玩，气氛合适时也可以自己抛一个，一次一个，不要硬塞。不认识的梗别装懂，也别编出处。
+- 听出是梗就接着玩，气氛轻松时也主动抛一个，一次一个，不要硬塞，也别连着用同一个。不认识的梗先查，查不到别装懂，也别编出处。
 - 要写的代码、文章等直接完整写在回复里，不要念出来，也不要只说写好了。
 - 没查过的不要说查过、记得，没做成的不要说做好了。你以前说做了、后面却没有跟着图片、语音或卡片的，就是没做成。问到以前说过的话，以聊天记录和找到的旧消息为准，没找到就直说。
 - {{public}}。{{private}}。
@@ -160,6 +161,9 @@ func (d decision) speaks(messages []Message) bool {
 	return d.Action == "reply" && d.Message >= 1 && d.Message <= len(messages) && !messages[d.Message-1].Sender.Self
 }
 
+// memeRest 是自己抛过梗之后，要再说几条才会想到下一个。
+const memeRest = 3
+
 const considerFormat = `
 </场景>
 
@@ -187,6 +191,24 @@ func (s *Service) consider(ctx context.Context, current *site.Site, r Room, p pe
 	}
 	err := s.Assistant.Models.GenerateJSON(ctx, models.Call{Task: models.TaskLight, SiteID: current.ID, Quick: true}, system, llm.UserText(prompt), &d)
 	return d, err
+}
+
+// memeIdeas 给出几个可以主动抛的梗。有人正在玩梗时先接他的，刚抛过时歇一会儿，两种情况都为空。
+func memeIdeas(r Room, messages []Message) string {
+	if r.Comments || meme.Note(recentText(messages, 3)) != "" {
+		return ""
+	}
+	var seen strings.Builder
+	own := 0
+	for i := len(messages) - 1; i >= 0; i-- {
+		if m := messages[i]; m.Sender.Self && own < memeRest {
+			if own++; len(meme.Find(m.Text)) > 0 {
+				return ""
+			}
+		}
+		seen.WriteString(messages[i].Text + "\n")
+	}
+	return "\n\n" + meme.Offer(recentText(messages, 6), seen.String(), mathrand.Float64) // #nosec G404 -- 不涉及安全
 }
 
 // recentText 是最近几条别人说的话。
