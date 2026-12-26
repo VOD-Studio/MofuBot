@@ -82,3 +82,4 @@ docker run -d --name mofubot-site --restart always --pull always -p 8080:80 ghcr
 | Actions → General | 工作流默认只读；需要写权限的任务在工作流里单独声明 |
 | Advanced Security | 打开漏洞私密报告、Dependabot 告警、密钥扫描与推送拦截 |
 | 组织的 Packages → `mofubot`、`mofubot-cover` → Package settings | 只能手动设置：Manage Actions access 里加入本仓库，权限选 Write，否则发版时推送镜像会被拒绝 |
+| 组织的 Packages → `mofubot-site` → Package settings | 第一次发布后手动改为 Public，否则服务器拉不到官网镜像 |
