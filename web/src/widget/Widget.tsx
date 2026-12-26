@@ -36,6 +36,8 @@ export interface WidgetProps {
 	config: Config;
 	chat: Chat;
 	open: boolean;
+	/** 嵌在页面里：一直展开，不能关闭，也不抢焦点 */
+	inline: boolean;
 	launcher: boolean;
 	setOpen: (open: boolean) => void;
 	navigate?: (url: string) => boolean | undefined;
@@ -302,7 +304,7 @@ function MemoryList({ value, chat, guard }: { value: Memories; chat: Chat; guard
 	);
 }
 
-export function Widget({ config, chat, open, launcher, setOpen, navigate }: WidgetProps) {
+export function Widget({ config, chat, open, inline, launcher, setOpen, navigate }: WidgetProps) {
 	const { state } = chat;
 	const side = state.history ? "聊过的" : state.memories ? "记住的事" : "";
 	const { persona, widget } = config;
@@ -337,11 +339,12 @@ export function Widget({ config, chat, open, launcher, setOpen, navigate }: Widg
 	const wasOpen = useRef(false);
 
 	useEffect(() => {
+		if (inline) return;
 		// 不聚焦输入框：键盘弹出会挡住半个窗口，也会顶动正在打开的窗口
 		if (open && !wasOpen.current) panel.current?.focus();
 		else if (!open && wasOpen.current) button.current?.focus();
 		wasOpen.current = open;
-	}, [open]);
+	}, [open, inline]);
 
 	// 只有用户停在底部时才跟随新内容，往上翻看时不打断。
 	const follow = () => {
@@ -419,8 +422,8 @@ export function Widget({ config, chat, open, launcher, setOpen, navigate }: Widg
 			<section
 				ref={panel}
 				tabIndex={-1}
-				class={`panel ${widget.position}`}
-				role="dialog"
+				class={`panel ${inline ? "inline" : widget.position}`}
+				role={inline ? "region" : "dialog"}
 				aria-label={persona.name}
 				data-shown={open}
 				inert={!open}
@@ -428,7 +431,7 @@ export function Widget({ config, chat, open, launcher, setOpen, navigate }: Widg
 					event.stopPropagation();
 					if (event.key !== "Escape") return;
 					if (menu) pick(() => undefined)();
-					else close();
+					else if (!inline) close();
 				}}
 				onDragOver={(event) => {
 					if (limit > 0 && event.dataTransfer?.types.includes("Files")) event.preventDefault();
@@ -463,9 +466,11 @@ export function Widget({ config, chat, open, launcher, setOpen, navigate }: Widg
 							<Icon name="more" />
 						</button>
 					)}
-					<button type="button" class="icon" aria-label="关闭" onClick={close}>
-						<Icon name="close" />
-					</button>
+					{!inline && (
+						<button type="button" class="icon" aria-label="关闭" onClick={close}>
+							<Icon name="close" />
+						</button>
+					)}
 				</header>
 				<div class="menu" data-shown={menu} inert={!menu}>
 					<button type="button" disabled={state.messages.length === 0} onClick={pick(() => chat.reset())}>

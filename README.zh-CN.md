@@ -74,7 +74,7 @@ bot.handle(
 await bot.run(signal);
 ```
 
-Go 有同样的 SDK，其他语言直接发 HTTP 请求。嵌入聊天窗口只需要在页面末尾加一行脚本，见[接入网站](docs/integration.md)。
+Go 有同样的 SDK，其他语言直接发 HTTP 请求。嵌入聊天窗口只需要在页面末尾加一行脚本，也可以用 `<mofubot-widget>` 标签放在页面里的任意位置，见[接入网站](docs/integration.md)。
 
 <p align="center"><img src="docs/images/chat.webp" alt="聊天窗口：下单前先请用户确认" width="320"></p>
 

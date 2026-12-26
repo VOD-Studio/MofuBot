@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Api } from "../src/widget/api.ts";
+import { Chat } from "../src/widget/chat.ts";
+
+const hooks = () => ({ functions: new Map() });
+
+test("移除后迟到的对话不再生效，也不会重新开始收听", async () => {
+	let answer: (value: unknown) => void = () => undefined;
+	let streams = 0;
+	let changes = 0;
+	const api = {
+		json: () => new Promise((resolve) => (answer = resolve)),
+		stream: async () => {
+			streams++;
+			return true;
+		},
+	} as unknown as Api;
+	const chat = new Chat(api, hooks(), "site", () => changes++);
+	const opening = chat.open("c1");
+	chat.dispose();
+	answer({ messages: [], active: true });
+	assert.equal(await opening, false);
+	assert.equal(streams, 0);
+	assert.equal(changes, 0);
+	assert.equal(chat.state.conversationId, "");
+});
+
+test("移除后不再安排下一次提醒查询", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	let asked = 0;
+	const api = {
+		signedIn: async () => true,
+		json: async () => {
+			asked++;
+			return { conversation_id: "", next_in: 1 };
+		},
+	} as unknown as Api;
+	const waiting = new Chat(api, hooks(), "site", () => undefined);
+	await waiting.checkNotices();
+	assert.equal(asked, 1);
+	waiting.dispose();
+	const late = new Chat(api, hooks(), "site", () => undefined);
+	const checking = late.checkNotices();
+	late.dispose();
+	await checking;
+	const before = asked;
+	t.mock.timers.tick(86_400_000);
+	assert.equal(asked, before);
+});

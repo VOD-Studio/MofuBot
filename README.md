@@ -74,7 +74,7 @@ bot.handle(
 await bot.run(signal);
 ```
 
-There is an equivalent Go SDK, and any other language can use plain HTTP. The chat window takes one script tag at the end of the page. See [Connect a site](docs/integration.md).
+There is an equivalent Go SDK, and any other language can use plain HTTP. The chat window takes one script tag at the end of the page. You can also place it anywhere on the page with the `<mofubot-widget>` element. See [Connect a site](docs/integration.md).
 
 <p align="center"><img src="docs/images/chat.webp" alt="The chat window asking the user to confirm before placing an order" width="320"></p>
 
