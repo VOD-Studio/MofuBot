@@ -1,4 +1,4 @@
-// 示例插件：掷骰子、抽签和备忘。
+// 示例插件：掷骰子、抽签、备忘、计算、换算和随机选择。
 //
 // 打包方式见 README.md。
 package main
@@ -185,6 +185,16 @@ func (b *toolbox) dice(ctx context.Context, args string, s plugin.Scope) (plugin
 	return b.roll(ctx, raw, s)
 }
 
+func decodeToolArguments(raw json.RawMessage, dst any) error {
+	if len(raw) > 24<<10 {
+		return errors.New("工具参数太长了")
+	}
+	if err := json.Unmarshal(raw, dst); err != nil {
+		return errors.New("工具参数格式不对")
+	}
+	return nil
+}
+
 func main() {
 	b := &toolbox{}
 	(&plugin.Plugin{
@@ -195,11 +205,20 @@ func main() {
 			{ToolInfo: plugin.ToolInfo{Name: "list_notes", Title: "查看备忘", ReadOnly: true, Description: "列出对方以前记下的备忘。"}, Run: b.listNotes},
 			{ToolInfo: plugin.ToolInfo{Name: "add_note", Title: "记下备忘", OwnData: true, Description: "替对方记下一条备忘，以后可以查看。能更新待办时用待办，不用这个。",
 				Parameters: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string","title":"内容"}},"required":["text"]}`)}, Run: b.addNote},
+			{ToolInfo: plugin.ToolInfo{Name: "calc", Title: "计算", ReadOnly: true, Description: "计算数值表达式，支持括号、一元正负号、加减乘除和科学计数法。",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"expression":{"type":"string","maxLength":512,"description":"例如 -(2+3)*1.5"}},"required":["expression"]}`)}, Run: calculateTool},
+			{ToolInfo: plugin.ToolInfo{Name: "convert", Title: "单位换算", ReadOnly: true, Description: "换算常用长度、质量、温度、容量和时间单位。",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"value":{"type":"number"},"from":{"type":"string","description":"原单位，例如 km"},"to":{"type":"string","description":"目标单位，例如 m"}},"required":["value","from","to"]}`)}, Run: convertTool},
+			{ToolInfo: plugin.ToolInfo{Name: "choose", Title: "随机选择", ReadOnly: true, Description: "在用户要求随机选择时，从提供的候选中随机选一个。",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"options":{"type":"array","minItems":2,"maxItems":20,"items":{"type":"string","minLength":1,"maxLength":80}}},"required":["options"]}`)}, Run: chooseTool},
 		},
 		Commands: []plugin.Command{
 			{CommandInfo: plugin.CommandInfo{Name: "draw", Aliases: []string{"抽签"}, Description: "抽今天的签"}, Run: b.draw},
 			{CommandInfo: plugin.CommandInfo{Name: "dice", Aliases: []string{"骰子"}, Description: "掷骰子，后面可以写 2d20+3"}, Run: b.dice},
 			{CommandInfo: plugin.CommandInfo{Name: "memo", Aliases: []string{"备忘"}, Description: "看自己的备忘，后面写内容就是记下来，写“del 1”去掉第一条"}, Run: b.memo},
+			{CommandInfo: plugin.CommandInfo{Name: "calc", Aliases: []string{"计算"}, Description: "计算四则运算，例如 /calc (2+3)*4"}, Run: calculateCommand},
+			{CommandInfo: plugin.CommandInfo{Name: "convert", Aliases: []string{"换算"}, Description: "换算常用单位，例如 /convert 5 km m"}, Run: convertCommand},
+			{CommandInfo: plugin.CommandInfo{Name: "choose", Aliases: []string{"选择"}, Description: "从多个候选中随机选一个，例如 /choose 茶 | 咖啡"}, Run: chooseCommand},
 		},
 	}).Serve()
 }

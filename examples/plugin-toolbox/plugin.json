@@ -1,8 +1,8 @@
 {
 	"id": "toolbox",
 	"name": "百宝箱",
-	"version": "1.3.0",
-	"description": "掷骰子、抽签和记备忘。",
+	"version": "1.4.0",
+	"description": "掷骰子、抽签、记备忘、计算、换算和随机选择。",
 	"author": "MofuBot",
 	"protocol": 1,
 	"command": ["./plugin"],
