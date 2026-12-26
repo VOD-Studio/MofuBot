@@ -1,0 +1,9 @@
+{
+	"id": "discover",
+	"name": "内容发现",
+	"version": "1.0.0",
+	"description": "查看本站最新公开内容，按主题查找，或从近期内容里随机挑一条。",
+	"author": "MofuBot",
+	"protocol": 1,
+	"command": ["./plugin"]
+}
