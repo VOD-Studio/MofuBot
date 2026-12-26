@@ -3,7 +3,7 @@ import type { Site } from "../model/types.ts";
 
 /** 网站是否连着，连上时小脸会点头 */
 export function Connected({ site }: { site: Site }) {
-	const text = !site.enabled ? "已停用" : site.online ? "已连接" : "等它连过来";
+	const text = !site.enabled ? "已停用" : site.online ? "已连接" : site.hello.name ? "断开了" : "等它连过来";
 	const on = site.enabled && site.online;
 	return (
 		<span

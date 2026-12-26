@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { tidyAddress } from "#admin/pages/models/lib/address.ts";
+import { tidyAddress } from "#admin/widgets/models/lib/address.ts";
 
 test("整理粘贴来的接口地址", () => {
 	const cases: [string, string, string][] = [

@@ -17,7 +17,7 @@ import (
 
 func init() {
 	Register(Kind{ID: "cover", Label: "翻唱服务", DefaultBaseURL: "http://localhost:8790/v1", Covers: true,
-		Help: "自己运行的服务，把一首歌的主唱换成人设的声音，伴奏不变。", New: func(cfg ProviderConfig) (Provider, error) { return &coverService{cfg, coverSilence}, nil }})
+		Help: "自己运行的服务，把一首歌的主唱换成机器人的声音，伴奏不变。", New: func(cfg ProviderConfig) (Provider, error) { return &coverService{cfg, coverSilence}, nil }})
 }
 
 // MaxOriginal 是原曲的大小上限，约合 8 分钟的 320 kbps MP3。

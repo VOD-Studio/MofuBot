@@ -7,7 +7,7 @@ const src = new URL("../src", import.meta.url).pathname;
 /** 从上到下排列，只能引用下面的层 */
 const LAYERS = ["app", "pages", "widgets", "features", "entities", "shared"];
 
-/** 例如 admin/pages/songs/ui/Editor.tsx 属于 admin 的 pages 层，业务块是 songs */
+/** 例如 admin/widgets/songs/ui/Editor.tsx 属于 admin 的 widgets 层，业务块是 songs */
 function place(path: string) {
 	const [part = "", layer = "", slice = ""] = path.split("/");
 	return { part, layer: LAYERS.indexOf(layer), slice };

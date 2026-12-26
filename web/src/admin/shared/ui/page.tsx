@@ -46,6 +46,11 @@ export function Page({
 	);
 }
 
+/** 内容上方的一排操作 */
+export const Bar = ({ children }: { children: ReactNode }) => (
+	<div className="flex flex-wrap items-center gap-2.5">{children}</div>
+);
+
 /** 一块内容。有 tone 时是色块，dotted 是带圆点的操作区，都没有时直接放在页面上 */
 export function Card({
 	title,

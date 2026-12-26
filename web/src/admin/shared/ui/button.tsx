@@ -1,4 +1,5 @@
-import { type ChangeEvent, type ReactNode, useRef } from "react";
+import { createLink } from "@tanstack/react-router";
+import { type ChangeEvent, type ComponentProps, type ReactNode, useRef } from "react";
 import { cn } from "../lib/utils.ts";
 import { type State, useAction } from "./action.ts";
 import { Button as BaseButton } from "./base/button.tsx";
@@ -64,6 +65,13 @@ export function Button({
 		</BaseButton>
 	);
 }
+
+/** 样子是按钮的链接 */
+export const ButtonLink = createLink(({ kind = "", ...props }: ComponentProps<"a"> & Pick<ButtonProps, "kind">) => (
+	<BaseButton asChild variant={VARIANTS[kind]}>
+		<a {...props} />
+	</BaseButton>
+));
 
 /** 选择文件的按钮 */
 export function FileButton({

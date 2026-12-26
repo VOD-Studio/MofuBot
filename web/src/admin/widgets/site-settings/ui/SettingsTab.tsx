@@ -1,23 +1,22 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { moodOf, personaOf } from "#admin/entities/persona/lib/library.ts";
 import type { PersonaLibrary } from "#admin/entities/persona/model/types.ts";
+import { RobotPicker } from "#admin/entities/persona/ui/RobotPicker.tsx";
+import { assign } from "#admin/entities/place/api/assign.ts";
 import type { Settings, Site } from "#admin/entities/site/model/types.ts";
 import { api } from "#admin/shared/api/client.ts";
 import { change, refresh, useData } from "#admin/shared/api/query.ts";
 import { useLanguage } from "#admin/shared/i18n/i18n.ts";
-import { cn } from "#admin/shared/lib/utils.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
 import { Combo } from "#admin/shared/ui/choice.tsx";
 import { Copyable } from "#admin/shared/ui/copy.tsx";
 import { Dialog, SaveBar } from "#admin/shared/ui/dialog.tsx";
 import { Hint } from "#admin/shared/ui/display.tsx";
-import { report, toast } from "#admin/shared/ui/feedback.tsx";
 import { Check, Field } from "#admin/shared/ui/field.tsx";
-import { Face } from "#admin/shared/ui/icon.tsx";
 import { Count } from "#admin/shared/ui/number.tsx";
 import { Card } from "#admin/shared/ui/page.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
-import { pickTone, toneAt } from "#admin/shared/ui/tone.ts";
 import { type Zone, zones } from "../lib/zones.ts";
 import { Colors, Preview } from "./Appearance.tsx";
 import { Prompts } from "./Prompts.tsx";
@@ -26,7 +25,7 @@ import { Transfer } from "./Transfer.tsx";
 const PROCESS_HELP = {
 	off: "只看到最后的回答。",
 	steps: "看得到用了多久、查了什么、找到哪些网页，不含思考的内容。",
-	full: "还能点开看它怎么想的。同一个群里的人都看得到，其中可能提到人设和它记得的事。",
+	full: "还能点开看它怎么想的。同一个群里的人都看得到，其中可能提到它的设定和记得的事。",
 };
 
 export function SettingsTab({ base, site }: { base: string; site: Site }) {
@@ -45,22 +44,8 @@ export function SettingsTab({ base, site }: { base: string; site: Site }) {
 	const value = { ...saved, ...draft };
 	const patch = (v: Partial<Settings>) => setDraft((current) => ({ ...current, ...v }));
 	const { widget, limits } = value;
-	const personas = [library.default, ...library.presets, ...library.personas];
-	const duty = library.on_duty[site.id];
-	const [picked, setPicked] = useState("");
-	const persona = personas.find((p) => p.id === (picked || duty?.persona)) ?? library.default;
-	const appoint = async (id: string) => {
-		if (picked || id === duty?.persona) return;
-		setPicked(id);
-		try {
-			await change("PUT", `${base}/persona`, { persona_id: id });
-			toast("换好了，下一句话就用新的人设");
-		} catch (error) {
-			report(error);
-		} finally {
-			setPicked("");
-		}
-	};
+	const robot = personaOf(library, library.on_duty[site.id]?.persona);
+	const mood = moodOf(library, robot.id);
 	const limit = (name: keyof Settings["limits"]) => ({
 		value: limits[name],
 		zero: "不限",
@@ -69,35 +54,20 @@ export function SettingsTab({ base, site }: { base: string; site: Site }) {
 	return (
 		<>
 			<div className="grid grid-cols-1 gap-x-8 gap-y-9 md:max-xl:grid-cols-2 xl:grid-cols-3">
-				<Card title="谁来当值">
-					<ul aria-label="人设" className="grid grid-cols-2 gap-3 2xl:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] pt-2.5">
-						{personas.map((p, i) => (
-							<li key={p.id}>
-								<button
-									type="button"
-									aria-pressed={p === persona}
-									aria-busy={p.id === picked}
-									onClick={() => void appoint(p.id)}
-									className={cn(
-										"flex h-31 w-full flex-col items-center justify-center gap-1.5 rounded-[28px] px-3",
-										pickTone(toneAt(i), p === persona),
-									)}
-								>
-									<Face src={p.avatar} name={p.name} className="wiggle size-15" />
-									<span className="max-w-full truncate font-cute text-base/6">{p.name}</span>
-								</button>
-							</li>
-						))}
-					</ul>
-					<Hint>
-						{duty?.mood.text ? `点一下就换，不用保存。现在的心情：${duty.mood.text}。` : "点一下就换，不用保存。现在心情平静。"}
-					</Hint>
+				<Card title="由谁接待">
+					<RobotPicker library={library} value={robot.id} onPick={(id) => assign({ id: site.id, site }, id)} />
+					<Hint>{mood ? `点一下就换，不用保存。现在的心情：${mood}。` : "点一下就换，不用保存。现在心情平静。"}</Hint>
 					<div>
 						<Check
-							label="名字和头像跟着人设"
-							help="换人设时，网站上聊天账号的名字和头像一起换。人设没有头像时保留原来的。"
+							label="名字和头像跟着机器人"
+							help="换机器人时，网站上聊天账号的名字和头像一起换。机器人没有头像时保留原来的。"
 							value={value.follow_persona}
 							onChange={(follow_persona) => patch({ follow_persona })}
+						/>
+						<Check
+							label="在网站的聊天室里发言"
+							value={value.chat.enabled}
+							onChange={(enabled) => patch({ chat: { ...value.chat, enabled } })}
 						/>
 						<Check
 							label="保留长期记忆"
@@ -119,7 +89,7 @@ export function SettingsTab({ base, site }: { base: string; site: Site }) {
 				</Card>
 				<Card title="网站角落的聊天窗口">
 					<Check label="在网站上显示" value={widget.enabled} onChange={(enabled) => patch({ widget: { ...widget, enabled } })} />
-					<Preview widget={widget} name={persona.name} avatar={persona.avatar} />
+					<Preview widget={widget} name={robot.name} avatar={robot.avatar} />
 					<div>
 						<Colors value={widget.color} onChange={(color) => patch({ widget: { ...widget, color } })} />
 						<div className="flex min-h-13 items-center justify-between gap-3">
@@ -192,7 +162,7 @@ export function SettingsTab({ base, site }: { base: string; site: Site }) {
 							confirm={`删除“${site.name}”以及它的内容、对话和记录？此操作不能撤销。`}
 							onClick={async () => {
 								await api("DELETE", base);
-								await navigate({ to: "/sites", replace: true });
+								await navigate({ to: "/channels", replace: true });
 								await refresh();
 							}}
 						>
