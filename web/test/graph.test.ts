@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { RoomMemory } from "../src/admin/api.ts";
-import { draw, size, WIDTH } from "../src/admin/graph.ts";
+import { draw, size, WIDTH } from "#admin/widgets/site-chat/lib/graph.ts";
+import type { RoomMemory } from "#admin/widgets/site-chat/model/types.ts";
 
 const memory = (id: string, person: string, things: string[]): RoomMemory => ({
 	id,

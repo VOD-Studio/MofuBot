@@ -5,31 +5,68 @@ on:
   push:
     branches: [main]
     paths:
-      [
-        site/**,
-        docs/**,
-        protocol/README.md,
-        sdk/plugin/README.md,
-        CHANGELOG.md,
-        internal/persona/**,
-        plugins/*/plugin.json,
-        examples/*/plugin.json,
-        web/**,
-        logo/**,
-        .github/workflows/site.yml,
-      ]
+      - site/**
+      - docs/**
+      - protocol/README.md
+      - sdk/plugin/README.md
+      - CHANGELOG.md
+      - internal/persona/**
+      - plugins/*/plugin.json
+      - examples/*/plugin.json
+      - web/**
+      - logo/**
+      - .github/workflows/site.yml
+  pull_request:
+    branches: [main]
+    paths: [site/Dockerfile, site/nginx.conf, .github/workflows/site.yml]
   workflow_dispatch:
 
 concurrency:
-  group: site
+  group: site-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  publish:
+  # 放在自己服务器上用的镜像，任何域名都能用
+  image:
+    name: Build the site image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/vod-studio/mofubot-site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: make deps site
+      - name: Build the image and open a page
+        run: |
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" site
+          docker run -d --name site -p 8080:80 "$IMAGE"
+          # nginx 启动前端口就已经打开，这时连接会被重置，也要重试
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 1 -H 'Host: site.example' http://localhost:8080/ | grep -q 'https://site.example/img/og.jpg'
+          curl -fsS http://localhost:8080/docs/ > /dev/null
+      - name: Push the image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+
+  pages:
     name: Publish to GitHub Pages
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

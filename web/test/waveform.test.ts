@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { barCount, clock, loudness } from "../src/admin/waveform.ts";
+import { barCount, clock, loudness } from "#admin/shared/lib/waveform.ts";
 
 test("最响处为 1，接近无声时不放大底噪", () => {
 	const speech = Float32Array.from({ length: 400 }, (_, i) => (i < 200 ? 0.5 : 0.125));

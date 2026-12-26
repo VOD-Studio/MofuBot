@@ -29,7 +29,7 @@ docker run -d --name mofubot -p 8787:8787 -v mofubot:/data ghcr.io/vod-studio/mo
 
 后台有中文、英文和日文，默认跟随浏览器，可以在登录页或导航底部切换，选择保存在当前浏览器。运行日志、网站登记的功能名称、插件说明和人设内容保持原文，不影响 MofuBot 用什么语言说话。
 
-增加一种语言时，在 `web/src/admin/i18n.ts` 登记，并按现有文件的格式在 `web/src/admin/locales/` 添加译文。
+增加一种语言时，在 `web/src/admin/shared/i18n/i18n.ts` 登记，并按现有文件的格式在 `web/src/admin/shared/i18n/locales/` 添加译文。
 
 ## 从网站后台直接登录
 
@@ -37,6 +37,8 @@ docker run -d --name mofubot -p 8787:8787 -v mofubot:/data ghcr.io/vod-studio/mo
 
 1. 服务端确认当前用户有权管理后，用凭据请求 `POST /v1/admin/logins`，得到 1 分钟内有效的一次性 `code`。
 2. 让浏览器打开 `<MofuBot 地址>/admin/#login=<code>`，后台用它换取 8 小时的会话。
+
+第 1 步要等服务端来回一次。不想让新标签页空着时，可以在点击时先打开 `<MofuBot 地址>/admin/#login=wait`，后台会马上开始加载；拿到登录码后，再把这个标签页的地址换成带 `code` 的，页面不会重新加载。最多等 30 秒。
 
 进入后台的人可以管理全部接入网站，只给最高权限的管理员开放。
 

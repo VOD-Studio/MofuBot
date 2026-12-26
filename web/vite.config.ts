@@ -9,15 +9,33 @@ const woff2Only: Plugin = {
 	transform: (code, id) => (id.includes("@fontsource") ? code.replace(/, url\([^)]+\.woff\) format\('woff'\)/g, "") : undefined),
 };
 
+/** 入口很小，主程序要等它运行后才开始下载。写进页面里，浏览器读到页面就一起下载 */
+const early: Plugin = {
+	name: "early",
+	transformIndexHtml: {
+		order: "post",
+		handler: (_, { bundle = {} }) =>
+			Object.values(bundle)
+				.filter((file) => (file.type === "chunk" ? file.isDynamicEntry && file.name === "app" : file.fileName === "app.css"))
+				.map((file) => ({
+					tag: "link",
+					attrs:
+						file.type === "chunk"
+							? { rel: "modulepreload", crossorigin: true, href: `./${file.fileName}` }
+							: { rel: "preload", as: "style", href: `./${file.fileName}` },
+				})),
+	},
+};
+
 /** 把后台源码里的中文换成按语言查表，服务端给的译文也在同一张表里 */
 const localized: Plugin = {
 	name: "localized",
 	enforce: "pre",
 	transform(code, id) {
-		if (!/\/src\/(admin|shared)\/.*\.tsx?$/.test(id) || id.endsWith("/i18n.ts")) return;
+		if (!/\/src\/(admin|common)\/.*\.tsx?$/.test(id) || id.endsWith("/i18n.ts")) return;
 		const out = translate(code, id);
 		if (out.messages.length === 0) return;
-		const runtime = new URL("./src/admin/i18n.ts", import.meta.url).pathname;
+		const runtime = new URL("./src/admin/shared/i18n/i18n.ts", import.meta.url).pathname;
 		return { code: `${out.code}\nimport { rich as __rich, t as __t } from ${JSON.stringify(runtime)};`, map: null };
 	},
 };
@@ -27,7 +45,7 @@ const localized: Plugin = {
 export default defineConfig(({ mode }) => ({
 	// 聊天窗口要嵌进别人的网页，用体积小的 Preact；后台用 React 和 shadcn/ui。
 	esbuild: { jsx: "automatic", jsxImportSource: mode === "widget" ? "preact" : "react" },
-	plugins: mode === "widget" ? [] : [localized, woff2Only, tailwindcss()],
+	plugins: mode === "widget" ? [] : [localized, woff2Only, early, tailwindcss()],
 	base: "./",
 	publicDir: mode === "widget" ? false : "public",
 	build:
@@ -36,7 +54,7 @@ export default defineConfig(({ mode }) => ({
 					outDir: "dist",
 					emptyOutDir: false,
 					target: "es2022",
-					lib: { entry: "src/widget/main.tsx", formats: ["iife"], name: "__mofubotWidget", fileName: () => "widget.js" },
+					lib: { entry: "src/widget/app/main.tsx", formats: ["iife"], name: "__mofubotWidget", fileName: () => "widget.js" },
 				}
 			: {
 					outDir: "dist/admin",

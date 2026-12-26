@@ -52,8 +52,8 @@ const FRONT = [34, -40, 28];
 	class="home"
 >
 	<section class="hero">
-		<Pic name="sky" class="sky" width={1920} height={1080} loading="eager" fetchpriority="high" />
-		{BACK.map((d, i) => <Pic name={`cloud-${i + 1}`} class={`cloud back c${i + 1}`} data-drift={d} width={600} height={300} loading="eager" />)}
+		<Pic name="sky" class="sky" width={1920} height={1080} sizes="max(100vw, 160svh)" loading="eager" fetchpriority="high" />
+		{BACK.map((d, i) => <Pic name={`cloud-${i + 1}`} class={`cloud back c${i + 1}`} data-drift={d} width={600} height={300} sizes="230px" loading="eager" />)}
 		<div class="wrap">
 			<div class="hero-text">
 				<h1>让她住进<br />你的网站</h1>
@@ -65,7 +65,7 @@ const FRONT = [34, -40, 28];
 				<p class="ver"><a href={url("changelog.html")}>当前版本 {version}</a><span>开源 · MIT</span></p>
 			</div>
 			<div class="stage" data-drift="10">
-				<Pic name="window" class="win" width={1500} height={1086} loading="eager" />
+				<Pic name="window" class="win" width={1500} height={1086} sizes="(max-width: 900px) 100vw, 48vw" loading="eager" />
 				<div class="win-in">
 					<div class="hero-chat">
 						<Bubble face="m-smile">你好呀，想找点什么？</Bubble>
@@ -82,12 +82,13 @@ const FRONT = [34, -40, 28];
 					alt="看板娘莫芙坐在窗框上，向你伸出手。她有奶油白的长发、猫耳和一根顶着珊瑚橙小球的天线"
 					width={900}
 					height={1274}
+					sizes="(max-width: 900px) 56vw, 27vw"
 					loading="eager"
 					fetchpriority="high"
 				/>
 			</div>
 		</div>
-		{FRONT.map((d, i) => <Pic name={`cloud-${i + 4}`} class={`cloud front c${i + 4}`} data-drift={d} width={600} height={300} loading="eager" />)}
+		{FRONT.map((d, i) => <Pic name={`cloud-${i + 4}`} class={`cloud front c${i + 4}`} data-drift={d} width={600} height={300} sizes="(max-width: 900px) 260px, 520px" loading="eager" />)}
 	</section>
 
 	<div class="day" id="day">

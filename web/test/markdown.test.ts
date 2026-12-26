@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Block, type Inline, parse } from "../src/shared/markdown.ts";
+import { type Block, type Inline, parse } from "#common/markdown.ts";
 
 /** 把语法树还原成易读的标记，便于断言 */
 const inline = (nodes: Inline[]): string =>

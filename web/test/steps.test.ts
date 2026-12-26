@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allSources, leading, type Step, summary } from "../src/widget/steps.ts";
+import { allSources, leading, type Step, summary } from "#widget/features/chat/model/steps.ts";
 
 const think = (ms: number, status = "ok"): Step => ({ id: `t${ms}`, kind: "think", status, ms });
 const tool = (title: string, urls: string[] = [], status = "ok"): Step => ({

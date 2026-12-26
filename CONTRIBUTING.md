@@ -15,9 +15,27 @@ make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 ## 提交与合并
 
 1. 从 `main` 拉出分支，改完后提 PR 回 `main`。
-2. 提交信息和 PR 标题用 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)，说明写中文，例如 `fix(llm): 断线时自动重连`。
+2. 按[提交约定](#提交约定)拆分和书写提交，PR 标题用同样的格式。
 3. 使用者能感受到的变化写进 [CHANGELOG.md](CHANGELOG.md) 最上面的版本。那个版本已经发布时，在上面新开一个。
 4. `CI OK` 通过、评审意见都已解决后合并。
+
+### 提交约定
+
+标题用中文 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)：`<type>(<scope>): <说明>`，例如 `fix(llm): 断线时自动重连`。CI 会检查 PR 里每一笔提交的标题。
+
+- `type` 取 `feat`、`fix`、`perf`、`refactor`、`docs`、`test`、`build`、`ci`、`chore`、`revert`；`scope` 写最小的改动单元，例如 `web/admin`、`assistant`、`site`。
+- 说明宜在 50 字内，直接说做了什么，不用 `+` 或 `、` 把几件事堆在一起；需要堆的时候就该拆成几笔。
+- 正文用列表写改动的事实，为什么这样做写在 PR 里。
+- 一笔提交只解决一个问题，带上它的测试、文档和更新日志。每一笔都能单独构建和回退。
+- 公共能力先提交，用到它的地方后提交。无关的修复和格式化另开一笔。
+
+## 官网
+
+`main` 有相关改动时，会构建 `site/` 并发布到两处：GitHub Pages，以及镜像 `ghcr.io/vod-studio/mofubot-site:latest`。镜像里只有静态页面和 nginx，监听 80 端口，绑定什么域名都不用重新构建。要放在自己的服务器上时运行它，并由前面的反向代理提供 HTTPS：
+
+```bash
+docker run -d --name mofubot-site --restart always --pull always -p 8080:80 ghcr.io/vod-studio/mofubot-site:latest
+```
 
 ## 发版
 
@@ -64,3 +82,4 @@ make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 | Actions → General | 工作流默认只读；需要写权限的任务在工作流里单独声明 |
 | Advanced Security | 打开漏洞私密报告、Dependabot 告警、密钥扫描与推送拦截 |
 | 组织的 Packages → `mofubot`、`mofubot-cover` → Package settings | 只能手动设置：Manage Actions access 里加入本仓库，权限选 Write，否则发版时推送镜像会被拒绝 |
+| 组织的 Packages → `mofubot-site` → Package settings | 第一次发布后手动改为 Public，否则服务器拉不到官网镜像 |

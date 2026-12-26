@@ -1,12 +1,12 @@
 ---
 import "@fontsource-variable/fredoka";
 import "@fontsource-variable/nunito";
-import "@fontsource/zcool-kuaile";
 import "../styles/site.css";
 import icon from "../../../logo/icon.svg?url";
 import logo from "../../../logo/logo-horizontal.svg?url";
 import logoDark from "../../../logo/logo-horizontal-dark.svg?url";
 import Footer from "../components/Footer.astro";
+import { SLOT } from "../lib/font.ts";
 import { REPO } from "../lib/project.ts";
 import { url } from "../lib/site.ts";
 
@@ -42,6 +42,7 @@ const NAV = [
 		<meta property="og:image" content={new URL(url("img/og.jpg"), Astro.site).href} />
 		<meta name="twitter:card" content="summary_large_image" />
 		<link rel="icon" href={icon} />
+		<style is:inline set:html={SLOT} />
 	</head>
 	<body class={className}>
 		<a class="skip" href="#main">跳到正文</a>
