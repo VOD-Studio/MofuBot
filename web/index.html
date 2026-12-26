@@ -6,9 +6,27 @@
 		<meta name="robots" content="noindex" />
 		<link rel="icon" type="image/svg+xml" href="./icon.svg" />
 		<title>MofuBot 后台</title>
+		<!-- 脚本下载完之前显示的画面，颜色和后台一致 -->
+		<style>
+			html {
+				color-scheme: light dark;
+				background: light-dark(#c3e2ff, #1d1929);
+			}
+			#splash {
+				position: fixed;
+				inset: 0;
+				margin: auto;
+				animation: splash 1.2s ease-in-out infinite alternate;
+			}
+			@keyframes splash {
+				from {
+					opacity: 0.45;
+				}
+			}
+		</style>
 	</head>
 	<body>
-		<div id="app"></div>
+		<div id="app"><img id="splash" src="./icon.svg" alt="" width="72" height="72" /></div>
 		<script type="module" src="/src/admin/app/main.tsx"></script>
 	</body>
 </html>

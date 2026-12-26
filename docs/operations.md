@@ -38,6 +38,8 @@ docker run -d --name mofubot -p 8787:8787 -v mofubot:/data ghcr.io/vod-studio/mo
 1. 服务端确认当前用户有权管理后，用凭据请求 `POST /v1/admin/logins`，得到 1 分钟内有效的一次性 `code`。
 2. 让浏览器打开 `<MofuBot 地址>/admin/#login=<code>`，后台用它换取 8 小时的会话。
 
+第 1 步要等服务端来回一次。不想让新标签页空着时，可以在点击时先打开 `<MofuBot 地址>/admin/#login=wait`，后台会马上开始加载；拿到登录码后，再把这个标签页的地址换成带 `code` 的，页面不会重新加载。最多等 30 秒。
+
 进入后台的人可以管理全部接入网站，只给最高权限的管理员开放。
 
 ## 维护

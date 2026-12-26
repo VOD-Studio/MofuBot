@@ -3,23 +3,14 @@ import {
 	createRootRoute,
 	createRoute,
 	createRouter,
+	lazyRouteComponent,
 	Navigate,
 	redirect,
 	useRouter,
 } from "@tanstack/react-router";
-import type { ComponentType } from "react";
-import { ConnectionsPage } from "#admin/pages/connections/ui/ConnectionsPage.tsx";
-import { MaintenancePage } from "#admin/pages/maintenance/ui/MaintenancePage.tsx";
-import { ModelsPage } from "#admin/pages/models/ui/ModelsPage.tsx";
-import { PersonasPage } from "#admin/pages/personas/ui/PersonasPage.tsx";
-import { PluginsPage } from "#admin/pages/plugins/ui/PluginsPage.tsx";
-import { SitePage, tabNeeds } from "#admin/pages/site/ui/SitePage.tsx";
-import { SitesPage } from "#admin/pages/sites/ui/SitesPage.tsx";
-import { SongsPage } from "#admin/pages/songs/ui/SongsPage.tsx";
-import { StickersPage } from "#admin/pages/stickers/ui/StickersPage.tsx";
+import type { FunctionComponent } from "react";
+import { tabNeeds } from "#admin/pages/site/model/tabs.ts";
 import { USAGE } from "#admin/pages/usage/model/types.ts";
-import { UsagePage } from "#admin/pages/usage/ui/UsagePage.tsx";
-import { VoicesPage } from "#admin/pages/voices/ui/VoicesPage.tsx";
 import { prepare, refresh } from "#admin/shared/api/query.ts";
 import { useLanguage } from "#admin/shared/i18n/i18n.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
@@ -62,18 +53,24 @@ function Failed({ reset }: { reset: () => void }) {
 
 const root = createRootRoute({ component: Layout, notFoundComponent: () => <Navigate to="/sites" replace /> });
 
-/** 路由只在地址变化时重新显示页面，换语言要另外通知 */
-const localized = (Shown: ComponentType) => () => {
-	useLanguage();
-	return <Shown />;
-};
+type Load = () => Promise<FunctionComponent>;
+/** 打开时才下载的页面。路由只在地址变化时重新显示它，换语言要另外通知 */
+function localized(load: Load) {
+	const Shown = lazyRouteComponent(async () => ({ default: await load() }));
+	const Localized = () => {
+		useLanguage();
+		return <Shown />;
+	};
+	// 路由靠它提前下载，和数据一起等
+	return Object.assign(Localized, { preload: Shown.preload });
+}
 
 /** 登记一个页面。data 是它需要的数据，点击之前就开始读取 */
-const page = <const P extends string>(path: P, component: ComponentType, ...data: string[]) =>
+const page = <const P extends string>(path: P, load: Load, ...data: string[]) =>
 	createRoute({
 		getParentRoute: () => root,
 		path,
-		component: localized(component),
+		component: localized(load),
 		loader: async () => void (await prepare(data)),
 	});
 
@@ -85,26 +82,44 @@ const routeTree = root.addChildren([
 			throw redirect({ to: "/sites", replace: true });
 		},
 	}),
-	page("/sites", SitesPage, "sites", "models"),
+	page("/sites", () => import("#admin/pages/sites/ui/SitesPage.tsx").then((m) => m.SitesPage), "sites", "models"),
 	createRoute({
 		getParentRoute: () => root,
 		path: "/sites/$site/{-$tab}",
-		component: localized(SitePage),
+		component: localized(() => import("#admin/pages/site/ui/SitePage.tsx").then((m) => m.SitePage)),
 		loader: async ({ params }) => {
 			// 栏目有自己的占位，不用等它，标题和其他栏目一直在
 			void prepare(tabNeeds(params.site, params.tab));
 			await prepare(["sites"]);
 		},
 	}),
-	page("/models", ModelsPage, "models", "connections"),
-	page("/personas", PersonasPage, "personas", "sites", "models", "stickers"),
-	page("/stickers", StickersPage, "stickers"),
-	page("/voices", VoicesPage, "voices", "models"),
-	page("/songs", SongsPage, "songs", "personas", "covers"),
-	page("/connections", ConnectionsPage, "connections", "sites", "files"),
-	page("/plugins", PluginsPage, "plugins", "sites"),
-	page("/usage", UsagePage, USAGE),
-	page("/maintenance", MaintenancePage, "logs", "status"),
+	page("/models", () => import("#admin/pages/models/ui/ModelsPage.tsx").then((m) => m.ModelsPage), "models", "connections"),
+	page(
+		"/personas",
+		() => import("#admin/pages/personas/ui/PersonasPage.tsx").then((m) => m.PersonasPage),
+		"personas",
+		"sites",
+		"models",
+		"stickers",
+	),
+	page("/stickers", () => import("#admin/pages/stickers/ui/StickersPage.tsx").then((m) => m.StickersPage), "stickers"),
+	page("/voices", () => import("#admin/pages/voices/ui/VoicesPage.tsx").then((m) => m.VoicesPage), "voices", "models"),
+	page("/songs", () => import("#admin/pages/songs/ui/SongsPage.tsx").then((m) => m.SongsPage), "songs", "personas", "covers"),
+	page(
+		"/connections",
+		() => import("#admin/pages/connections/ui/ConnectionsPage.tsx").then((m) => m.ConnectionsPage),
+		"connections",
+		"sites",
+		"files",
+	),
+	page("/plugins", () => import("#admin/pages/plugins/ui/PluginsPage.tsx").then((m) => m.PluginsPage), "plugins", "sites"),
+	page("/usage", () => import("#admin/pages/usage/ui/UsagePage.tsx").then((m) => m.UsagePage), USAGE),
+	page(
+		"/maintenance",
+		() => import("#admin/pages/maintenance/ui/MaintenancePage.tsx").then((m) => m.MaintenancePage),
+		"logs",
+		"status",
+	),
 ]);
 
 /** 后台嵌在任意路径下，也没有服务端路由，因此页面地址写在 # 之后 */

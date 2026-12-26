@@ -50,8 +50,23 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
 	throw response.status === 401 ? new Unauthorized(message) : new Error(message);
 }
 
+const WAITING = "#login=wait";
+/** 网站先打开后台，拿到登录码后再改地址里 # 之后的部分，页面不会重新加载。没有等到时返回空 */
+const arrival = () =>
+	new Promise<void>((done) => {
+		if (location.hash !== WAITING) return done();
+		addEventListener("hashchange", () => done(), { once: true });
+		setTimeout(done, 30_000);
+	});
+
 /** 用网站后台给出的一次性登录码换取会话，并从地址栏清除登录码 */
 export async function signIn() {
+	await arrival();
+	if (location.hash === WAITING) {
+		history.replaceState(null, "", location.pathname);
+		if (token.get()) return;
+		throw new Error("没有等到登录码，请回到网站重新打开");
+	}
 	const code = /^#login=([0-9a-f]+)$/.exec(location.hash)?.[1];
 	if (!code) return;
 	history.replaceState(null, "", location.pathname);

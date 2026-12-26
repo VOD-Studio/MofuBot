@@ -645,6 +645,7 @@
 		"用量": "Usage",
 		"后台": "Admin",
 		"退出": "Sign out",
+		"没有等到登录码，请回到网站重新打开": "The sign-in code never arrived. Go back to your website and open this again",
 		"没有读到": "Couldn't load this",
 		"可能是网络断了，或者服务正在重启。": "The network may be down, or the service is restarting.",
 		"再试一次": "Try again",
