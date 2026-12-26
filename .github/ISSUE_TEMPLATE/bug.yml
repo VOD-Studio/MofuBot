@@ -1,0 +1,21 @@
+name: 问题反馈 / Bug report
+description: 用起来和预期不一样 / Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: 发生了什么 / What happened
+      description: 怎么操作的、看到了什么、本来应该怎样 / Steps, actual result, expected result
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: 版本 / Version
+      description: 后台左侧显示的版本号 / Shown in the admin sidebar
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 日志 / Logs
+      description: 后台“维护”页的运行日志。先删掉密钥和用户的对话 / Remove keys and user conversations first
+      render: text
