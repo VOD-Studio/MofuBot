@@ -16,7 +16,7 @@
 
 [English](README.md) · 简体中文
 
-[快速开始](#快速开始) · [接入网站](#接入你的网站) · [文档](#文档) · [更新日志](CHANGELOG.md) · [参与开发](CONTRIBUTING.md)
+[官网](https://vod-studio.github.io/MofuBot/) · [快速开始](#快速开始) · [接入网站](#接入你的网站) · [文档](#文档) · [更新日志](CHANGELOG.md) · [参与开发](CONTRIBUTING.md)
 
 </div>
 
@@ -100,6 +100,8 @@ await bot.run(signal);
 <p align="center"><img src="docs/images/chat.webp" alt="聊天窗口：下单前先请用户确认" width="320"></p>
 
 ## 文档
+
+也可以在[官网上阅读和搜索](https://vod-studio.github.io/MofuBot/docs/index.html)。
 
 | 想做什么 | 看这里 |
 | --- | --- |
