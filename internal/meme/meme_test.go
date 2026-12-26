@@ -21,7 +21,7 @@ func TestLibraryIsWellFormed(t *testing.T) {
 			t.Errorf("第 %d 行太长", i+1)
 		}
 		for name := range strings.SplitSeq(parts[0], "|") {
-			key := squash(name)
+			key := Squash(name)
 			if key == "" && name != "🤡" {
 				t.Errorf("第 %d 行有空的名字", i+1)
 			}
@@ -86,5 +86,19 @@ func TestNote(t *testing.T) {
 	}
 	if got := Note("今晚吃什么"); got != "" {
 		t.Errorf("没有梗时不应说明：%s", got)
+	}
+}
+
+func TestOffer(t *testing.T) {
+	none := func() float64 { return 0 }
+	got := Offer("明天又要上班了，上班好累", "", none)
+	if n := strings.Count(got, "\n- "); n != offered {
+		t.Fatalf("应给出 %d 个，得到 %d：%s", offered, n, got)
+	}
+	if !strings.Contains(got, "\n- 班味：") {
+		t.Errorf("应优先给出和话题沾边的：%s", got)
+	}
+	if again := Offer("明天又要上班了，上班好累", "你这班味太重了", none); strings.Contains(again, "\n- 班味：") {
+		t.Errorf("刚说过的不应再给：%s", again)
 	}
 }
