@@ -28,6 +28,7 @@ make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 - 正文和标题之间空一行，用“- ”开头的列表写改动的事实，为什么这样做写在 PR 里。只有标题就够时不写正文。
 - 一笔提交只解决一个问题，带上它的测试、文档和更新日志。每一笔都能单独构建和回退。
 - 公共能力先提交，用到它的地方后提交。无关的修复和格式化另开一笔。
+- PR 只用合并提交，拆好的提交原样留在 `main` 上。
 
 ### CI 检查什么
 
@@ -87,7 +88,7 @@ runner 登记在组织下时，要在组织的 Actions → Runner groups 里允�
 
 | 对象 | 是否保护 | 规则 |
 | --- | --- | --- |
-| `main` | [是](.github/rulesets/main.json) | 不能删除或强制推送；只能通过 PR 合并；`CI OK` 必须通过；评审对话必须全部解决 |
+| `main` | [是](.github/rulesets/main.json) | 不能删除或强制推送；只能通过 PR 用合并提交合并；`CI OK` 必须通过；评审对话必须全部解决 |
 | `v*` 标签 | [是](.github/rulesets/release-tags.json) | 不能删除或移动，保证版本对应的源码不变 |
 | 其他分支 | 否 | 临时的工作分支，允许强制推送，合并后自动删除 |
 
@@ -99,8 +100,8 @@ runner 登记在组织下时，要在组织的 Actions → Runner groups 里允�
 
 | 位置 | 设置 |
 | --- | --- |
-| General | 默认分支为 `main`；合并后自动删除分支 |
-| Actions → General | 工作流默认只读；需要写权限的任务在工作流里单独声明 |
-| Advanced Security | 打开漏洞私密报告、Dependabot 告警、密钥扫描与推送拦截 |
+| General | 默认分支为 `main`；只允许合并提交；合并后自动删除分支 |
+| Actions → General | 工作流默认只读，需要写权限的任务在工作流里单独声明；外部贡献者的工作流要先批准，避免 PR 里的代码在服务器上运行 |
+| Advanced Security | 打开代码扫描、漏洞私密报告、Dependabot 告警、密钥扫描与推送拦截 |
 | 组织的 Packages → `mofubot`、`mofubot-cover` → Package settings | 只能手动设置：Manage Actions access 里加入本仓库，权限选 Write，否则发版时推送镜像会被拒绝 |
 | 组织的 Packages → `mofubot-site` → Package settings | 第一次发布后手动改为 Public，否则服务器拉不到官网镜像 |
