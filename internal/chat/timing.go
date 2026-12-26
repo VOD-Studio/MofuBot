@@ -99,6 +99,9 @@ func lastRune(s string) (last rune) {
 	return last
 }
 
+// memeWeight 是一条带梗的消息在决定要不要看时多算的条数。
+const memeWeight = 2
+
 // chance 是看一眼聊天的概率。没看过的消息越多越可能去看，连续几次决定不说话之后逐渐降低。
 //
 // 看过之后是否开口由模型判断，所以这不是回复的概率。
