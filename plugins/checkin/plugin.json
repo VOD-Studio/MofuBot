@@ -1,0 +1,18 @@
+{
+	"id": "checkin",
+	"name": "每日签到",
+	"version": "1.0.0",
+	"description": "每日签到领积分、查看连续天数和月日历，也能在群里查积分榜。",
+	"author": "MofuBot",
+	"protocol": 1,
+	"command": ["./plugin"],
+	"config": [
+		{
+			"key": "timezone",
+			"label": "签到时区",
+			"type": "text",
+			"help": "按此时区的午夜切换签到日期。填写 IANA 时区名称，例如 Asia/Shanghai。更改时区不会移动已有签到记录。",
+			"default": "Asia/Shanghai"
+		}
+	]
+}
