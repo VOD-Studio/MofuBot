@@ -34,33 +34,33 @@ make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 
 ## 仓库设置
 
+由管理员登录 `gh` 后运行一次，规则或设置改动后再运行一次：
+
+```bash
+./scripts/github-settings.sh
+```
+
+它会应用下面除镜像包权限以外的全部设置，可以重复运行。
+
 ### 分支与标签保护
 
-规则保存在 [.github/rulesets/](.github/rulesets)，改规则时先改文件，再由管理员应用。
+规则保存在 [.github/rulesets/](.github/rulesets)，改规则时先改文件，合并后再运行上面的脚本。
 
-| 规则 | 作用范围 | 内容 |
+| 对象 | 是否保护 | 规则 |
 | --- | --- | --- |
-| [Protect main](.github/rulesets/main.json) | 默认分支 | 不能删除或强制推送；只能通过 PR 合并；`CI OK` 必须通过；评审对话必须全部解决 |
-| [Protect release tags](.github/rulesets/release-tags.json) | `v*` 标签 | 不能删除或移动，保证版本对应的源码不变 |
+| `main` | [是](.github/rulesets/main.json) | 不能删除或强制推送；只能通过 PR 合并；`CI OK` 必须通过；评审对话必须全部解决 |
+| `v*` 标签 | [是](.github/rulesets/release-tags.json) | 不能删除或移动，保证版本对应的源码不变 |
+| 其他分支 | 否 | 临时的工作分支，允许强制推送，合并后自动删除 |
 
 - 两条规则都没有例外名单，管理员也要遵守。
 - 必选检查只有 `CI OK`，它汇总了其余检查。新增检查时加进 `ci.yml` 里 `ci-ok` 的 `needs`，不用改规则。
 - 不要求批准人数，否则只有一位维护者在线时无法合并。需要时把 `required_approving_review_count` 改为 `1`；要求由 [CODEOWNERS](.github/CODEOWNERS) 批准时，再把 `require_code_owner_review` 改为 `true`。
 
-首次应用可以在 Settings → Rules → Rulesets → New ruleset → Import a ruleset 里导入文件，也可以用命令行：
-
-```bash
-gh api -X POST repos/VOD-Studio/MofuBot/rulesets --input .github/rulesets/main.json
-gh api -X POST repos/VOD-Studio/MofuBot/rulesets --input .github/rulesets/release-tags.json
-```
-
-规则已经存在时，先用 `gh api repos/VOD-Studio/MofuBot/rulesets` 查到编号，再把命令改成 `-X PUT` 和 `rulesets/<编号>`，否则会多出一条同名规则。
-
 ### 其他设置
 
 | 位置 | 设置 |
 | --- | --- |
-| General | 默认分支为 `main`；打开 Automatically delete head branches |
-| Actions → General | Workflow permissions 选 Read repository contents；需要写权限的任务在工作流里单独声明 |
-| Advanced Security | 打开 Private vulnerability reporting、Dependabot alerts、Secret scanning 与 Push protection |
-| 组织的 Packages → `mofubot`、`mofubot-cover` → Package settings | Manage Actions access 里加入本仓库，权限选 Write，否则发版时推送镜像会被拒绝 |
+| General | 默认分支为 `main`；合并后自动删除分支 |
+| Actions → General | 工作流默认只读；需要写权限的任务在工作流里单独声明 |
+| Advanced Security | 打开漏洞私密报告、Dependabot 告警、密钥扫描与推送拦截 |
+| 组织的 Packages → `mofubot`、`mofubot-cover` → Package settings | 只能手动设置：Manage Actions access 里加入本仓库，权限选 Write，否则发版时推送镜像会被拒绝 |
