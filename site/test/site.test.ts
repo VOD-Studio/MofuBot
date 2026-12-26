@@ -43,6 +43,18 @@ test("站内链接、锚点和图片都存在", () => {
 	assert.deepEqual(broken, []);
 });
 
+test("更新页列出每个版本，与程序的版本顺序相同", () => {
+	const versions = readdirSync(new URL("../../changelog/", import.meta.url)).sort((a, b) =>
+		b.localeCompare(a, "en", { numeric: true }),
+	);
+	const html = pages.find((p) => p.path === "changelog.html")?.html ?? "";
+	assert.ok(html.includes(`现在是 ${versions[0]}。`));
+	assert.deepEqual(
+		[...html.matchAll(/<h2\b[^>]*>(\d+\.\d+\.\d+)（/g)].map((m) => m[1]),
+		versions,
+	);
+});
+
 test("标题用到的字都在裁好的字体里", () => {
 	for (const { path, html } of pages) {
 		const range = /unicode-range:([^}]+)}/.exec(html)?.[1]?.split(",") ?? [];

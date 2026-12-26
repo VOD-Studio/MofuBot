@@ -3,7 +3,8 @@ name: mofubot-site
 
 services:
   site:
-    image: ghcr.io/vod-studio/mofubot-site:latest
+    # 自动部署传入已验证的摘要，本地仍可直接拉取 latest。
+    image: ${SITE_IMAGE:-ghcr.io/vod-studio/mofubot-site:latest}
     container_name: mofubot-site
     restart: always
     expose:

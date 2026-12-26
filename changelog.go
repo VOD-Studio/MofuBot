@@ -2,18 +2,24 @@
 package mofubot
 
 import (
-	_ "embed"
-	"strings"
+	"embed"
+
+	"github.com/VOD-Studio/mofubot/internal/changelog"
 )
 
-// Changelog 是 CHANGELOG.md 的全文。
-//
-//go:embed CHANGELOG.md
-var Changelog string
+//go:embed all:changelog
+var files embed.FS
 
-// Version 返回当前版本号，例如 0.1.2，取自更新日志最上面的版本。
-func Version() string {
-	_, latest, _ := strings.Cut(Changelog, "\n## ")
-	version, _, _ := strings.Cut(latest, "（")
-	return strings.TrimSpace(version)
+// Changelog 是按版本从新到旧合并的更新说明。
+var Changelog, version = loadChangelog()
+
+func loadChangelog() (string, string) {
+	list, err := changelog.Read(files)
+	if err != nil {
+		panic(err)
+	}
+	return changelog.Markdown(list), list[0].Version
 }
+
+// Version 返回随本次构建发布的版本号。
+func Version() string { return version }

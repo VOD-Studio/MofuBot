@@ -16,7 +16,7 @@
 
 [English](README.md) · 简体中文
 
-[官网](https://vod-studio.github.io/MofuBot/) · [快速开始](#快速开始) · [接入网站](#接入你的网站) · [文档](#文档) · [更新日志](CHANGELOG.md) · [参与开发](CONTRIBUTING.md)
+[官网](https://vod-studio.github.io/MofuBot/) · [快速开始](#快速开始) · [接入网站](#接入你的网站) · [文档](#文档) · [更新日志](https://vod-studio.github.io/MofuBot/changelog.html) · [参与开发](CONTRIBUTING.md)
 
 </div>
 
@@ -135,7 +135,7 @@ MOFUBOT_SITE_KEY=<站点密钥> make example
 
 - 提问和建议请开[议题](https://github.com/VOD-Studio/MofuBot/issues)，安全问题请[私下报告](SECURITY.md)。
 - 改代码前先看[参与开发](CONTRIBUTING.md)，目录职责与约束见 [AGENTS.md](AGENTS.md)。
-- 项目还在 0.x 阶段，升级前请看[更新日志](CHANGELOG.md)。
+- 项目还在 0.x 阶段，升级前请看[更新日志](https://vod-studio.github.io/MofuBot/changelog.html)。
 
 ## 许可证
 

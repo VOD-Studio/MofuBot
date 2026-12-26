@@ -1,6 +1,6 @@
 name: CI
 
-# 合并门禁只看 `CI OK`。新增必选检查时加进 ci-ok 的 needs。
+# 必选工作流不配置 paths；只有 CI OK 是合并门禁。
 on:
   push:
     branches: [main]
@@ -17,22 +17,27 @@ permissions:
 jobs:
   rules:
     name: Check repository rules
-    # 只在 PR 里检查提交，但条件要写在步骤上：整个任务被跳过时，GitHub 会连后面的 Release 一起跳过
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      go: ${{ steps.plan.outputs.go }}
+      web: ${{ steps.plan.outputs.web }}
+      cover: ${{ steps.plan.outputs.cover }}
+      image: ${{ steps.plan.outputs.image }}
+      vulnerabilities: ${{ steps.plan.outputs.vulnerabilities }}
+      version: ${{ steps.plan.outputs.version }}
+      release: ${{ steps.plan.outputs.release }}
+      release-cover: ${{ steps.plan.outputs.release-cover }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: make boundaries
-      - name: Check the workflows
-        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.7 -color
-      - name: Check the version in the changelog
-        run: ./scripts/release-notes.sh --version
+      - uses: ./.github/actions/setup-go
+      - run: make boundaries check-workflows
       - name: Check commit messages
         if: github.event_name == 'pull_request'
         env:
@@ -43,52 +48,62 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
-        # 现取标题：改完标题后重跑这个任务就行，不用再推一次提交
-        run: ./scripts/check-commits.sh --title "$(gh api "$PULL" --jq .title)"
+        run: |
+          title=$(gh api "$PULL" --jq .title)
+          ./scripts/check-commits.sh --title "$title"
+      - name: Check the release and select jobs
+        id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        # PR 检出的是合并结果，和目标分支作比较；main 则与本次推送前作比较。
+        run: |
+          ./scripts/ci-plan.sh "$BASE" HEAD >> "$GITHUB_OUTPUT"
+          version=$(./scripts/release-notes.sh --version)
+          release=$(./scripts/release-notes.sh --check "$BASE")
+          old_cover=$(git rev-parse "$BASE:cover")
+          new_cover=$(git rev-parse HEAD:cover)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          cover=false
+          if [[ $old_cover != "$new_cover" ]]; then cover=true; fi
+          echo "release-cover=$cover" >> "$GITHUB_OUTPUT"
 
   go:
     name: Go and SDK
+    needs: rules
+    if: needs.rules.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: go.mod
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: "22"
-          cache: pnpm
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+      - uses: ./.github/actions/setup-go
+      - uses: ./.github/actions/setup-web
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.12.2
           install-only: true
-      # 前端内嵌在二进制里，测试会先构建它，检查也要用到
-      - run: make deps test-go test-sdk
-      - run: make lint-go
+      - run: make deps test-go test-sdk lint-go
 
   web:
     name: Web and site
+    needs: rules
+    if: needs.rules.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: "22"
-          cache: pnpm
-      - run: make deps
-      - run: make lint-web
-      - run: make test-web
+      - uses: ./.github/actions/setup-go
+      - uses: ./.github/actions/setup-web
+      - run: make deps lint-web test-web
 
   cover:
     name: Test the cover service
+    needs: rules
+    if: needs.rules.outputs.cover == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -99,23 +114,38 @@ jobs:
 
   image:
     name: Build the image
+    needs: rules
+    if: needs.rules.outputs.image == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
+          platforms: linux/amd64
           tags: mofubot:ci
-          build-args: GOPROXY=https://proxy.golang.org,direct
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.rules.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          build-args: |
+            GOPROXY=https://proxy.golang.org,direct
+            BUILD=${{ github.sha }}
           cache-from: type=gha,scope=mofubot
           cache-to: type=gha,mode=max,scope=mofubot
-      - name: Start the image and wait until it is healthy
+      - name: Check the embedded version, build and health
+        env:
+          VERSION: ${{ needs.rules.outputs.version }}
         run: |
+          actual=$(docker run --rm mofubot:ci version)
+          [[ $actual == "$VERSION $GITHUB_SHA" ]] || { echo "镜像版本不符：$actual"; exit 1; }
           docker run -d --name mofubot mofubot:ci
           for _ in $(seq 30); do
             if docker exec mofubot /usr/local/bin/mofubot health; then exit 0; fi
@@ -123,34 +153,41 @@ jobs:
           done
           docker logs mofubot
           exit 1
+      - name: Save the tested image
+        if: github.event_name == 'push' && needs.rules.outputs.release != ''
+        run: docker save -o "$RUNNER_TEMP/image.tar" mofubot:ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        if: github.event_name == 'push' && needs.rules.outputs.release != ''
+        with:
+          name: mofubot-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+          retention-days: 14
 
-  # 漏洞只提醒不拦合并：修复要升级依赖，不该卡住无关的改动。扫描工具自己出错时才失败
+  # 有可修复的漏洞时提醒，扫描工具自己出错时才失败。
   vulnerabilities:
     name: Scan dependencies
+    needs: rules
+    if: needs.rules.outputs.vulnerabilities == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: go.mod
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: "22"
-          cache: pnpm
+      - uses: ./.github/actions/setup-go
+      - uses: ./.github/actions/setup-web
       - run: make deps web
       - name: govulncheck
+        shell: bash
         run: |
           go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 -format json ./... > "$RUNNER_TEMP/go.json"
-          # 只有代码真的调用到、并且已经有修复版本的才提醒
           jq -r 'select(.finding.trace[0].function and .finding.fixed_version) | .finding | "\(.osv) \(.trace[0].module) 升级到 \(.fixed_version)"' "$RUNNER_TEMP/go.json" | sort -u | tee "$RUNNER_TEMP/found.txt"
           while read -r line; do echo "::warning title=依赖漏洞::$line"; done < "$RUNNER_TEMP/found.txt"
       - name: pnpm audit
+        shell: bash
         run: |
-          # 有漏洞时退出码也不是 0，按有没有结果区分
           pnpm audit --prod --json > "$RUNNER_TEMP/npm.json" || jq -e .metadata "$RUNNER_TEMP/npm.json" > /dev/null
           jq -r '.advisories[]? | select(.severity == "high" or .severity == "critical") | "\(.module_name) \(.severity)：\(.title)"' "$RUNNER_TEMP/npm.json" | while read -r line; do echo "::warning title=依赖漏洞::$line"; done
 
@@ -161,23 +198,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require every check to succeed
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Require every planned check to succeed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "$RESULTS"
-          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
+          NEEDS: ${{ toJSON(needs) }}
+        run: ./scripts/ci-gate.sh
 
   release:
     name: Release
-    needs: ci-ok
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    # 一次只发一个，避免两次合并同时发布同一个版本
+    needs: [rules, ci-ok, image]
+    # 仅翻唱服务有变化时 image 会跳过，不能让隐含的 success() 挡住发布。
+    if: >-
+      always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.ci-ok.result == 'success' &&
+      (needs.rules.outputs.release != '' || needs.rules.outputs.release-cover == 'true')
     concurrency:
       group: release
+      queue: max
       cancel-in-progress: false
     uses: ./.github/workflows/release.yml
+    with:
+      version: ${{ needs.rules.outputs.release }}
+      artifact-id: ${{ needs.image.outputs.artifact-id }}
+      cover: ${{ needs.rules.outputs.release-cover == 'true' }}
     permissions:
-      actions: write
+      actions: read
       contents: write
       packages: write

@@ -2,9 +2,13 @@ import { defineCollection } from "astro:content";
 import { glob } from "astro/loaders";
 import { DOCS } from "./lib/docs.ts";
 
-/** 直接读仓库里的 Markdown，不另存一份。编号就是文件路径。 */
+/** 文档来自仓库，更新日志由程序使用的解析器合成。 */
 export const collections = {
 	pages: defineCollection({
-		loader: glob({ base: "..", pattern: [...DOCS.map((d) => d.file), "CHANGELOG.md"], generateId: ({ entry }) => entry }),
+		loader: glob({
+			base: "..",
+			pattern: [...DOCS.map((d) => d.file), "site/.astro/changelog.md"],
+			generateId: ({ entry }) => entry,
+		}),
 	}),
 };

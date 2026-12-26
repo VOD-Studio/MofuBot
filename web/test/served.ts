@@ -1,8 +1,8 @@
 import { globSync, readFileSync } from "node:fs";
 
 const root = new URL("../../internal/", import.meta.url).pathname;
-/** 这些包的错误只出现在启动失败或日志里 */
-const INNER = ["config", "adminclient", "exam", "rpc", "secret", "app"];
+/** 这些包的错误只出现在命令行、启动失败或日志里，后台不会收到。 */
+const INNER = ["config", "adminclient", "exam", "rpc", "secret", "app", "changelog"];
 const CALL = /(?:errors\.New|fmt\.Errorf|writeError|failure|permanent)\([^"\n`]*?("(?:[^"\\\n]|\\.)*")/g;
 const FIELD = /(?:\b(?:Label|Help|Message)|\.Note|\bhint)(?:: +| = |, wanted\.Note = StatusPending, )("(?:[^"\\\n]|\\.)*")/g;
 

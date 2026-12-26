@@ -1,4 +1,4 @@
-.PHONY: help deps hooks web site build test test-go test-sdk test-web cover-test lint lint-go lint-web boundaries ci run example
+.PHONY: help deps hooks changelog web site build test test-go test-sdk test-web cover-test lint lint-go lint-web boundaries check-workflows ci run example
 
 help: ## 显示帮助
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "%-12s %s\n", $$1, $$2}'
@@ -9,6 +9,10 @@ deps: hooks ## 安装前端依赖和 git 钩子
 # 已经自己设过钩子目录时不改动；不在 git 仓库里时跳过
 hooks: ## 安装 git 钩子，提交时检查格式和提交说明
 	@git rev-parse --git-dir >/dev/null 2>&1 || exit 0; git config core.hooksPath >/dev/null || git config core.hooksPath scripts/hooks
+
+BASE ?= origin/main
+changelog: ## 新建一条更新说明，默认升补丁号；可传 NAME、KIND、TEXT、BUMP
+	@./scripts/release-notes.sh --new "$(BASE)"
 
 web: ## 构建聊天窗口与后台页面
 	pnpm --filter @mofubot/web build
@@ -49,6 +53,12 @@ lint-web:
 
 boundaries: ## 检查没有引用具体网站或仓库之外的代码
 	./scripts/check-boundaries.sh
+
+# rhysd/actionlint 1.7.12 不识别 GitHub Actions 的 concurrency.queue。
+check-workflows: ## 校验工作流、交付脚本和 CI 门禁，需要 ShellCheck 和 jq
+	go run actionlint.kjanat.dev/cmd/actionlint@v1.17.1
+	shellcheck -x scripts/ci-*.sh scripts/test-ci-plan.sh scripts/publish-*.sh scripts/deploy-site.sh scripts/release-notes.sh
+	./scripts/test-ci-plan.sh
 
 ci: boundaries deps lint test ## 完整检查
 
