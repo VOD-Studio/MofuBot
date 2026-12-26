@@ -99,6 +99,8 @@ type Service struct {
 
 	mu    sync.Mutex
 	syncs map[string]progress
+	// pending 是等待同步的套组，同步成功才去掉，中断或失败的留到下一次。
+	pending map[string]bool
 	// stop 中断正在进行的同步，设置变化后按新设置重来。
 	stop context.CancelFunc
 }
@@ -110,7 +112,7 @@ func (s *Service) bulkClient() *http.Client {
 
 // New 创建表情服务。
 func New(db *store.DB, m *models.Service) *Service {
-	return &Service{db: db, models: m, client: &http.Client{Timeout: time.Minute, Transport: outbound.Transport(nil)}, kick: make(chan struct{}, 1), syncs: map[string]progress{}, stop: func() {}}
+	return &Service{db: db, models: m, client: &http.Client{Timeout: time.Minute, Transport: outbound.Transport(nil)}, kick: make(chan struct{}, 1), syncs: map[string]progress{}, pending: map[string]bool{}, stop: func() {}}
 }
 
 const settingsKey = "stickers"
@@ -177,22 +179,31 @@ func (s *Service) SaveSettings(ctx context.Context, v Settings) error {
 	if err := s.db.SetSetting(ctx, settingsKey, v); err != nil {
 		return err
 	}
-	if !slices.Equal(before.Kits, kits) || !slices.Equal(before.Off, off) {
-		for _, address := range kits {
-			if !slices.Contains(before.Kits, address) || slices.ContainsFunc(before.Off, func(id string) bool {
-				return strings.HasPrefix(id, packID(address, "")) && !slices.Contains(off, id)
-			}) {
-				s.report(address, func(p *progress) { *p = progress{Syncing: true} })
-			}
+	// changed 判断有没有套组 address 的分组只在 to 里
+	changed := func(address string, from, to []string) bool {
+		return slices.ContainsFunc(to, func(id string) bool {
+			return strings.HasPrefix(id, packID(address, "")) && !slices.Contains(from, id)
+		})
+	}
+	resync := !slices.Equal(before.Kits, kits)
+	// 登记和中断在同一次加锁里完成，刚好同步完的套组不会把新的登记去掉。
+	s.mu.Lock()
+	for _, address := range kits {
+		added := !slices.Contains(before.Kits, address) || changed(address, off, before.Off)
+		if added {
+			s.pending[address], s.syncs[address] = true, progress{Syncing: true}
 		}
+		// 停用不用联网，只有这个套组还在同步时才要按新设置重来。
+		resync = resync || added || s.pending[address] && changed(address, before.Off, off)
+	}
+	if resync {
 		select {
 		case s.kick <- struct{}{}:
 		default:
 		}
-		s.mu.Lock()
 		s.stop()
-		s.mu.Unlock()
 	}
+	s.mu.Unlock()
 	return s.evict(ctx, v)
 }
 
