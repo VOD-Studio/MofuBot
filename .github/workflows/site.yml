@@ -53,7 +53,8 @@ jobs:
         run: |
           docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" site
           docker run -d --name site -p 8080:80 "$IMAGE"
-          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 -H 'Host: site.example' http://localhost:8080/ | grep -q 'https://site.example/img/og.jpg'
+          # nginx 启动前端口就已经打开，这时连接会被重置，也要重试
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 1 -H 'Host: site.example' http://localhost:8080/ | grep -q 'https://site.example/img/og.jpg'
           curl -fsS http://localhost:8080/docs/ > /dev/null
       - name: Push the image
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
