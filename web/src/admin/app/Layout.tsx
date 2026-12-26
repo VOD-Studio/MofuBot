@@ -13,7 +13,7 @@ import { LanguagePicker } from "#admin/shared/ui/LanguagePicker.tsx";
 import { Thumb } from "#admin/shared/ui/segment.tsx";
 import logo from "../../../../logo/logo-sticker.svg";
 
-const PAGES = [
+export const PAGES = [
 	{ to: "/sites", label: "网站", icon: "site" },
 	{ to: "/personas", label: "人设", icon: "persona", gap: true },
 	{ to: "/stickers", label: "表情包", icon: "sticker" },

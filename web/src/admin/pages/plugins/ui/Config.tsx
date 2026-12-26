@@ -143,7 +143,11 @@ function ConfigInput({
 export function Logs({ id }: { id: string }) {
 	const { lines } = useData<{ lines: string[] }>(`plugins/${id}/logs`);
 	return (
-		<Card tone="off" title="日志" actions={<Mini icon="refresh" label="刷新日志" onClick={refresh} />}>
+		<Card
+			tone="off"
+			title="日志"
+			actions={<Mini icon="refresh" label="刷新日志" onClick={() => refresh(`plugins/${id}/logs`)} />}
+		>
 			<Code>{lines.toReversed().join("\n") || "还没有日志。"}</Code>
 		</Card>
 	);

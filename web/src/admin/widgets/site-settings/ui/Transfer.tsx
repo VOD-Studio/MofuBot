@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, download } from "#admin/shared/api/client.ts";
-import { refresh } from "#admin/shared/api/query.ts";
+import { reset } from "#admin/shared/api/query.ts";
 import { Button, FileButton } from "#admin/shared/ui/button.tsx";
 import { Dialog } from "#admin/shared/ui/dialog.tsx";
 import { Hint } from "#admin/shared/ui/display.tsx";
@@ -62,7 +62,7 @@ function Preview({ base, file, report, onClose }: { base: string; file: File; re
 			onSave={async () => {
 				if (chosen.length === 0) throw new Error("还没有选要导入的内容");
 				await api("POST", `${base}/import?apply=1&kinds=${chosen.join(",")}`, file);
-				await refresh();
+				await reset();
 			}}
 		>
 			<Hint>这份数据导出于 {date(report.exported_at)}。中途出错时一条都不会保存，可以重新导入。</Hint>

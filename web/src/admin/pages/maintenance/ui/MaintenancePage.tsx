@@ -79,7 +79,7 @@ export function MaintenancePage() {
 										["error", "出错"],
 									]}
 								/>
-								<Mini icon="refresh" label="刷新" onClick={refresh} className="hover:bg-sky" />
+								<Mini icon="refresh" label="刷新" onClick={() => refresh("logs")} className="hover:bg-sky" />
 							</>
 						}
 					>

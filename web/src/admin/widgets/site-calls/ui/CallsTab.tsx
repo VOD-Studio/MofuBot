@@ -52,7 +52,7 @@ export function CallsTab({ base }: { base: string }) {
 							["error", "失败"],
 						]}
 					/>
-					<Button kind="plain" icon="refresh" label="刷新" onClick={refresh} />
+					<Button kind="plain" icon="refresh" label="刷新" onClick={() => refresh(`${base}/calls`)} />
 				</div>
 				{shown.length === 0 && <Empty>{calls.length === 0 ? "还没有调用过网站的功能。" : "没有这一类记录。"}</Empty>}
 				<List label="最近 200 次调用">

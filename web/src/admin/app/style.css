@@ -474,6 +474,8 @@ html {
 		position: relative;
 		overflow: hidden;
 		background: var(--lilac);
+		/* 位置先占好，一会儿还没读完才显出来，很快读完时不会闪一下 */
+		animation: fade-in 0.2s 0.15s backwards;
 		&::after {
 			content: "";
 			position: absolute;
@@ -524,6 +526,11 @@ html {
 	}
 }
 
+@keyframes fade-in {
+	from {
+		opacity: 0;
+	}
+}
 @keyframes enter {
 	from {
 		opacity: 0;

@@ -16,23 +16,31 @@ import { PlatformsTab } from "#admin/widgets/site-platforms/ui/PlatformsTab.tsx"
 import { SettingsTab } from "#admin/widgets/site-settings/ui/SettingsTab.tsx";
 import { TracesTab } from "#admin/widgets/site-traces/ui/TracesTab.tsx";
 
+/** needs 是栏目一打开就要的数据，SHARED 之外的都属于这个网站 */
 const TABS = {
-	settings: { label: "设置", Tab: SettingsTab },
-	chat: { label: "聊天室", Tab: ChatTab },
-	platforms: { label: "平台", Tab: PlatformsTab },
-	journal: { label: "日记", Tab: JournalTab },
-	functions: { label: "功能", Tab: FunctionsTab },
-	content: { label: "内容检索", Tab: ContentTab },
-	calls: { label: "调用记录", Tab: CallsTab },
-	traces: { label: "回答过程", Tab: TracesTab },
+	settings: { label: "设置", Tab: SettingsTab, needs: ["settings", "personas", "prompts"] },
+	chat: { label: "聊天室", Tab: ChatTab, needs: ["rooms", "settings"] },
+	platforms: { label: "平台", Tab: PlatformsTab, needs: ["platforms"] },
+	journal: { label: "日记", Tab: JournalTab, needs: ["settings", "journal"] },
+	functions: { label: "功能", Tab: FunctionsTab, needs: ["functions", "settings"] },
+	content: { label: "内容检索", Tab: ContentTab, needs: ["documents"] },
+	calls: { label: "调用记录", Tab: CallsTab, needs: ["calls"] },
+	traces: { label: "回答过程", Tab: TracesTab, needs: ["settings", "traces"] },
 };
 
+const SHARED = new Set(["personas", "prompts"]);
+
+const tabOf = (id = "") => (Object.hasOwn(TABS, id) ? (id as keyof typeof TABS) : "settings");
+/** 栏目需要的数据，指向栏目名称时就开始读取 */
+export const tabNeeds = (site: string, tab?: string) =>
+	TABS[tabOf(tab)].needs.map((name) => (SHARED.has(name) ? name : `sites/${site}/${name}`));
+
 export function SitePage() {
-	const { site: id, tab: chosen = "" } = useParams({ from: "/sites/$site/{-$tab}" });
+	const { site: id, tab: chosen } = useParams({ from: "/sites/$site/{-$tab}" });
 	const { sites } = useData<{ sites: Site[] }>("sites", () => 10_000);
 	const tabs = useRef<HTMLElement>(null);
 	const site = sites.find((s) => s.id === id);
-	const tab = Object.hasOwn(TABS, chosen) ? (chosen as keyof typeof TABS) : "settings";
+	const tab = tabOf(chosen);
 	// 手机上栏目排不下，让选中的一项露出来
 	useEffect(() => {
 		const show = () => tabs.current?.querySelector(`[data-tab=${tab}]`)?.scrollIntoView({ block: "nearest", inline: "center" });

@@ -9,6 +9,8 @@ export const queryClient = new QueryClient({
 		queries: {
 			// 悬停预读、点击和页面显示会接连读取同一份数据，只请求一次。
 			staleTime: 5_000,
+			// 离开半小时内再回来，先显示上次的内容，再换成新读到的。
+			gcTime: 30 * 60_000,
 			// 只有连不上时才重试，服务端已经回答的错误重试没有意义。
 			retry: (count, error) => error instanceof TypeError && count < 2,
 		},
@@ -29,10 +31,27 @@ export const useData = <T>(path: string, poll?: (data: T) => number | false) =>
 		refetchInterval: ({ state }) => (poll && state.data !== undefined ? poll(state.data) : false),
 	}).data;
 
-/** 重新读取正在显示的数据，丢掉其余缓存 */
-export const refresh = () => {
+/**
+ * 提前读取页面需要的数据。没有读过的才要等，读过的先显示上次的内容，在后台更新，
+ * 否则每次切换都会把整个页面换成占位
+ */
+export const prepare = (paths: string[]) =>
+	Promise.all(
+		paths.map((path) => {
+			const known = queryClient.getQueryData([path]) !== undefined;
+			const reading = queryClient.prefetchQuery(read(path));
+			return known ? undefined : reading;
+		}),
+	);
+
+/** 重新读取正在显示的数据，其余的留到下次显示时再读。给出 paths 时只读这几份 */
+export const refresh = (...paths: string[]) =>
+	queryClient.invalidateQueries(paths.length > 0 ? { predicate: ({ queryKey }) => paths.includes(String(queryKey[0])) } : {});
+
+/** 换了一批数据，例如导入之后：旧的内容不再显示 */
+export const reset = () => {
 	queryClient.removeQueries({ type: "inactive" });
-	return queryClient.invalidateQueries();
+	return refresh();
 };
 
 let last: Promise<unknown> = Promise.resolve();

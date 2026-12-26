@@ -27,7 +27,7 @@ export function TracesTab({ base }: { base: string }) {
 					/>
 					<div className="flex items-end justify-between gap-3">
 						<p className="text-mut text-sm">会存下用户的问题和工具返回的内容，查完记得关。只留 7 天，用户删除对话时一起删除。</p>
-						<Button kind="plain" icon="refresh" label="刷新" onClick={refresh} />
+						<Button kind="plain" icon="refresh" label="刷新" onClick={() => refresh(`${base}/traces`)} />
 					</div>
 				</Card>
 				<List label="最近的回答">
