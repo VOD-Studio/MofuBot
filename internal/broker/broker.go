@@ -152,6 +152,11 @@ func (b *Broker) Introduce(siteID string, profile protocol.Profile) error {
 	return b.enqueue(siteID, protocol.Event{Type: protocol.EventProfile, Profile: &profile})
 }
 
+// AskGrant 把授权申请交给网站，由站长在网站上答复。
+func (b *Broker) AskGrant(siteID string, request protocol.GrantRequest) error {
+	return b.enqueue(siteID, protocol.Event{Type: protocol.EventGrant, Grant: &request})
+}
+
 // Song 向网站要一首歌的原曲，网站没有时结果里带着原因。
 func (b *Broker) Song(ctx context.Context, siteID string, want protocol.SongRequest) (*protocol.SongResult, error) {
 	want.ID, want.ExpiresAt = "song_"+b.newID(), b.now().Add(callTimeout).UTC()

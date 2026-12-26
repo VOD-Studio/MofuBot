@@ -21,6 +21,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/connect"
 	"github.com/VOD-Studio/mofubot/internal/cover"
 	"github.com/VOD-Studio/mofubot/internal/files"
+	"github.com/VOD-Studio/mofubot/internal/grant"
 	"github.com/VOD-Studio/mofubot/internal/journal"
 	"github.com/VOD-Studio/mofubot/internal/logs"
 	"github.com/VOD-Studio/mofubot/internal/memory"
@@ -51,6 +52,7 @@ type Deps struct {
 	Journal     *journal.Service
 	Platforms   *platform.Service
 	Files       *files.Service
+	Grants      *grant.Service
 	// Logs 是最近的运行日志。
 	Logs *logs.Buffer
 	// DataDir 是需要备份的数据目录。
@@ -239,6 +241,12 @@ func (s *Server) siteRoutes() {
 		var in protocol.RegisterFunctions
 		if decode(w, r, 16<<20, &in) {
 			noContent(w, r, s.Sites.RegisterFunctions(r.Context(), current.ID, in.Functions))
+		}
+	})
+	handle("PUT /v1/site/grants", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.Grants
+		if decode(w, r, 1<<20, &in) {
+			noContent(w, r, s.Sites.SetGrants(r.Context(), current.ID, in))
 		}
 	})
 	handle("PUT /v1/site/releases", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
@@ -432,6 +440,23 @@ func (s *Server) adminRoutes() {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"functions": list})
+	})
+	s.admin("GET /v1/admin/sites/{id}/grants", func(w http.ResponseWriter, r *http.Request) {
+		granted, asked, err := s.Sites.Grants(r.Context(), r.PathValue("id"))
+		if granted.Functions == nil {
+			granted.Functions = []string{}
+		}
+		respond(w, r, map[string]any{"all": granted.All, "functions": granted.Functions, "request": asked}, err)
+	})
+	s.admin("POST /v1/admin/sites/{id}/grants", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			All       bool     `json:"all"`
+			Functions []string `json:"functions"`
+			Reason    string   `json:"reason"`
+		}
+		if decode(w, r, 1<<20, &in) {
+			respond(w, r, map[string]any{}, s.Grants.Ask(r.Context(), r.PathValue("id"), in.All, in.Functions, in.Reason))
+		}
 	})
 	// 试调用用于接入调试与一致性测试，以访客身份执行。
 	s.admin("POST /v1/admin/sites/{id}/calls", func(w http.ResponseWriter, r *http.Request) {

@@ -158,10 +158,10 @@ func (s *Service) ready(ctx context.Context, siteID string, config settings.Sett
 	return &functions[i], nil
 }
 
-// Functions 列出网站登记的、以 MofuBot 账号执行的功能。
+// Functions 列出可以用来自主发布的功能。需要站长授权的只在有人要求时使用，不在其中。
 func (s *Service) Functions(ctx context.Context, siteID string) ([]protocol.Function, error) {
 	all, err := s.Assistant.Sites.Functions(ctx, siteID)
-	return slices.DeleteFunc(all, func(f protocol.Function) bool { return !f.Own }), err
+	return slices.DeleteFunc(all, func(f protocol.Function) bool { return !f.Own || f.Grant }), err
 }
 
 // Entries 列出最近的日记与动态，新的在前。

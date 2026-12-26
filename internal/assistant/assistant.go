@@ -326,7 +326,9 @@ type run struct {
 	once      bool
 	published []Publication
 	// asker 指向聊天室里提出要求的消息，proposed 是这次已经请对方确认的次数。
+	// requester 指向聊天室里叫它做事的消息，不论网站是否支持代办。
 	asker      *protocol.ChatAsker
+	requester  *protocol.ChatAsker
 	askerAdmin bool
 	proposed   int
 }
