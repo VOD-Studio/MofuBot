@@ -17,7 +17,7 @@ docker run -d --name mofubot-cover --restart always --memory 5g \
 
 第一次启动会从 Hugging Face 下载约 2.6 GB 模型文件，存在 `/weights`，中断后接着下。连不上时用 `HF_ENDPOINT` 换成镜像站，文件都按校验值核对。
 
-然后在 MofuBot 后台“模型 → 添加来源”里选“翻唱服务”，地址填 `http://<主机>:8790/v1`。
+然后在 MofuBot 后台“能力 → 模型 → 添加来源”里选“翻唱服务”，地址填 `http://<主机>:8790/v1`。
 
 不用显卡。一次只做一首，其余排队：
 
