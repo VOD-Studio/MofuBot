@@ -388,7 +388,8 @@ header.side {
 	flex-direction: column;
 	gap: 12px;
 	padding: 18px 16px;
-	mask: linear-gradient(transparent, #000 14px);
+	/* 渐隐不超过上下留白，滚到头时内容完整显示 */
+	mask: linear-gradient(transparent, #000 14px calc(100% - 18px), transparent);
 }
 .scroll > *,
 .sheet > * {
