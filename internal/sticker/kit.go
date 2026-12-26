@@ -256,7 +256,7 @@ func (s *Service) saveKits(ctx context.Context, keep []*kitState) error {
 		}
 	}
 	raw, _ := json.Marshal(used)
-	if _, err := s.db.Write.ExecContext(ctx, `DELETE FROM stickers WHERE source = ? AND id NOT IN (SELECT value FROM json_each(?))`, SourceKit, string(raw)); err != nil {
+	if _, err := s.db.Write.ExecContext(ctx, `DELETE FROM stickers WHERE id IN (SELECT id FROM stickers WHERE source = ? AND id NOT IN (SELECT value FROM json_each(?)))`, SourceKit, string(raw)); err != nil {
 		return err
 	}
 	return s.db.SetSetting(ctx, kitsKey, keep)

@@ -3,6 +3,7 @@ package sticker
 import (
 	"bytes"
 	"crypto/sha1" // #nosec G505 -- 与清单的指纹格式一致
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"image"
@@ -296,5 +297,27 @@ func TestUpgradeSingleKit(t *testing.T) {
 	list, err := s.List(t.Context())
 	if err != nil || len(list) != 1 || list[0].Status != StatusRejected || kit.gifs != 0 || !slices.Equal(list[0].Groups, []string{address + "#鱼"}) {
 		t.Errorf("不应重新下载或丢掉审核结果：%+v %v", list, err)
+	}
+}
+
+// 图片存在行的中间，查列表时读到它就要读完整个表情库，几百 MB 的库会让每次操作卡住很久。
+func TestListSkipsImages(t *testing.T) {
+	db := openTest(t)
+	for _, query := range []string{
+		`SELECT ` + columns + ` FROM stickers ORDER BY status <> 'pending', created_at DESC, id`,
+		`SELECT ` + columns + ` FROM stickers WHERE status = 'approved'`,
+		`SELECT id FROM stickers WHERE source = 'kit'`,
+		`SELECT id FROM stickers WHERE source <> 'kit' AND status <> 'rejected' ORDER BY uses DESC, created_at DESC`,
+	} {
+		plan, err := store.Query(t.Context(), db.Read, func(r *sql.Rows) (v string, err error) {
+			var skip int
+			return v, r.Scan(&skip, &skip, &skip, &v)
+		}, `EXPLAIN QUERY PLAN `+query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(plan[0], "COVERING INDEX") {
+			t.Errorf("%s\n没有只用索引：%v", query, plan)
+		}
 	}
 }
