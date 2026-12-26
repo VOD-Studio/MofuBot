@@ -20,13 +20,10 @@ export function MemoryTab({ base, places }: { base: string; places: string[] }) 
 	const value = { ...settings.chat, ...draft };
 	const patch = (v: Partial<ChatSettings>) => setDraft((current) => ({ ...current, ...v }));
 	return (
-		<Columns at="xl" className="lg:max-xl:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_19rem]">
-			<Column>
-				<Memories base={base} places={places} />
-			</Column>
-			<Column>
-				<Expressions base={base} places={places} />
-			</Column>
+		// 窗口再矮也给列表留出几行，不够时整页滚动
+		<Columns at="xl" className="lg:max-xl:grid-cols-2 xl:min-h-150 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)_18rem]">
+			<Memories base={base} places={places} />
+			<Expressions base={base} places={places} />
 			<Column className="gap-7 lg:max-xl:col-span-2 lg:max-xl:grid lg:max-xl:grid-cols-2">
 				<div className="flex flex-col gap-7">
 					<Words
@@ -65,6 +62,7 @@ export function MemoryTab({ base, places }: { base: string; places: string[] }) 
 					<Hint>主动聊天是群里有新消息时看一眼的概率，看过之后由它自己决定说不说。单个群里可以另外调。</Hint>
 				</Card>
 				<SaveBar
+					wide
 					dirty={Object.keys(draft).length > 0}
 					onSave={async () => {
 						// 其他标签页可能改过别的设置，保存前重新读取

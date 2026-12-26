@@ -1135,8 +1135,12 @@
 		"一共用了 {0} token，失败 {1} 次。": "{0} tokens in total, {1} failed.",
 		"费用是估算的，按 1 美元 = 7 元折算。": "Costs are estimates, converted at 1 USD = 7 CNY.",
 		"{0} 点到 {1} 点": "{0}:00 to {1}:00",
-		"{0}的调用": "Calls, {0}",
-		"编辑": "Edit"
+		"忘掉：{0}": "Forget: {0}",
+		"{0}和{1}有什么关系": "How {0} and {1} are related",
+		"{0}，{1} 件事": "{0}, {1} {1|memory|memories}",
+		"只看{0}，{1} 件": "Only {0}, {1}",
+		"改了还没保存": "Unsaved changes",
+		"{0}的调用": "Calls, {0}"
 	},
 	"server": {
 		"参数不对，需要 song 或 lyrics": "Invalid arguments, song or lyrics is required",
