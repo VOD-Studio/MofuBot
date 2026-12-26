@@ -54,10 +54,12 @@ docker run -d --name mofubot-site --restart always --pull always -p 8080:80 ghcr
 ```bash
 gh variable set SITE_DOMAIN --body <域名>
 gh variable set SITE_PROXY --body <代理地址>  # 服务器要走代理才能访问 GitHub 时设置
-gh workflow run site.yml
+gh workflow run site.yml --ref main
 ```
 
-runner 登记在组织下时，要在组织的 Actions → Runner groups 里允许这个仓库使用。
+将 `site` 和 `github-pages` 环境的部署分支限制为 `main`。组织的 Actions → Runner groups 只允许本仓库受保护分支的官网工作流使用该 runner。PR 只验证构建，不能推送镜像或使用部署任务。
+
+部署拉取本次推送的 `@sha256:…`，不重新解析 `latest`。切换后核对容器镜像、首页和文档；失败时有健康旧镜像就回滚。`main` 上已有更新的官网改动时，旧任务不会再部署。
 
 ## 发版
 
