@@ -1,0 +1,48 @@
+---
+import Seg from "../components/story/Seg.astro";
+import type { Scene } from "../lib/scenes.ts";
+
+export const scene: Scene = {
+	time: "10:00",
+	name: "回答",
+	title: "有出处，才回答",
+	text: "只根据网站推送的公开内容回答，并附上来源。站里没有的，直接说不知道。",
+	href: "docs/integration",
+	more: "怎么让她读到内容",
+	image: "day-2",
+	side: "right",
+	tone: "light",
+	background: "#ece6f1",
+	scripted: true,
+};
+const ASK = [
+	{
+		tab: "多久浇水",
+		ask: "虎尾兰多久浇一次水？",
+		answer: "两三周一次。土干透了再浇，冬天还可以再少点。",
+		source: "虎尾兰养护",
+	},
+	{
+		tab: "猫能碰吗",
+		ask: "猫能不能碰它？",
+		answer: "别让猫啃，它对猫有轻微毒性。想放低处就换一叶兰。",
+		source: "宠物友好的植物",
+	},
+	{ tab: "几点关门", ask: "你们几点关门？", answer: "站里没有写营业时间，我不能乱说。你可以问问店主。" },
+];
+---
+
+<div data-switch>
+	<Seg label="选一个问题" items={ASK.map((a) => a.tab)} />
+	{
+		ASK.map((a, i) => (
+			<div class="chat" data-pane={i} hidden={i > 0}>
+				<p class="bubble me">{a.ask}</p>
+				<p class="bubble">
+					{a.answer}
+					{a.source && <small>出处：{a.source}</small>}
+				</p>
+			</div>
+		))
+	}
+</div>

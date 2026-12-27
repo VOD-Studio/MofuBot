@@ -1,0 +1,49 @@
+---
+import type { Scene } from "../lib/scenes.ts";
+
+export const scene: Scene = {
+	time: "17:00",
+	name: "群聊",
+	title: "不用 @，她知道什么时候该开口",
+	text: "在群里先看着，自己判断该接话、再等等，还是不说。拖动滑块，看看她话多话少的样子。",
+	href: "docs/rooms",
+	more: "群聊的全部设置",
+	image: "day-4",
+	side: "right",
+	tone: "light",
+	background: "#f0b7cb",
+	tight: true,
+	scripted: true,
+};
+const LEVELS = ["安静", "刚刚好", "话多"];
+/** need 是她肯开口所需的话量 */
+const ROOM: { who: string; text: string; need?: number }[] = [
+	{ who: "小顾", text: "我那盆又黄了" },
+	{ who: "莫芙", text: "先看盆底有没有积水。有就倒掉，别急着换盆", need: 1 },
+	{ who: "阿禾", text: "周末谁去花市" },
+	{ who: "莫芙", text: "我来查路线，你们定几点", need: 2 },
+];
+---
+
+<div data-switch>
+	<label class="range">
+		<span>她说多少{LEVELS.map((name, i) => <b data-pane={i} hidden={i !== 1}>{name}</b>)}</span>
+		<input type="range" min="0" max={LEVELS.length - 1} step="1" value="1" data-to />
+	</label>
+	{
+		LEVELS.map((_, level) => (
+			<div class="chat" data-pane={level} hidden={level !== 1}>
+				{ROOM.map(({ who, text, need }) =>
+					need !== undefined && need > level ? (
+						<p class="silent">莫芙看着，没说话</p>
+					) : (
+						<p class:list={["bubble", { other: need === undefined }]}>
+							<span class="who">{who}</span>
+							{text}
+						</p>
+					),
+				)}
+			</div>
+		))
+	}
+</div>
