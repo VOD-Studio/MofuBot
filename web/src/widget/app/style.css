@@ -662,7 +662,6 @@ blockquote > :last-child {
 	min-width: 0;
 }
 .thought {
-	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
 .what {
