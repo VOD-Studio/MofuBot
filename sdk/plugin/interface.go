@@ -78,8 +78,29 @@ type UIRequest struct {
 	Action string         `json:"action,omitempty"`
 	Args   map[string]any `json:"args,omitempty"`
 	Form   map[string]any `json:"form,omitempty"`
+	// Files 是表单里上传的文件，Form 里对应的那一项是它的 ID。需要 uploads 权限。
+	Files []Upload `json:"files,omitempty"`
 	// Call 的用法见 Scope.Call。
 	Call string `json:"call,omitempty"`
+}
+
+// Upload 是上传的文件。MofuBot 一天后删掉它，要留下的挪到自己的文件夹。
+type Upload struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	// Path 是文件所在的位置。
+	Path string `json:"path"`
+}
+
+// File 找到表单里 key 这一项上传的文件，没有传时为空。
+func (r UIRequest) File(key string) *Upload {
+	for i, f := range r.Files {
+		if r.Form[key] == f.ID {
+			return &r.Files[i]
+		}
+	}
+	return nil
 }
 
 // Param 读取地址里的参数，没有时用 fallback。

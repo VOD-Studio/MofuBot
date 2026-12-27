@@ -19,6 +19,7 @@ import { USAGE, type UsageRow } from "#admin/widgets/usage/model/types.ts";
 import { number, when, yuan } from "#common/format.ts";
 import { OVERVIEW, type Overview, type OverviewEvent } from "../model/types.ts";
 import { Start } from "./Start.tsx";
+import { Widgets } from "./Widgets.tsx";
 
 /** 选过“先看看后台”之后不再显示三步 */
 const SKIPPED = "mofubot:skipped";
@@ -57,6 +58,7 @@ function Today({ places, talks }: { places: Place[]; talks: boolean }) {
 			<Columns className="lg:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_24rem]">
 				<Column className="gap-7">
 					<Robots places={places} said={said} />
+					<Widgets />
 					<div className="flex flex-col lg:hidden">
 						<Todo places={places} talks={talks} pending={pending} />
 					</div>

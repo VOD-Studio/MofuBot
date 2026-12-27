@@ -23,7 +23,7 @@ export function Usage({ plugin: { capabilities, settings } }: { plugin: Plugin }
 	if (commands.length + (tools?.length ?? 0) + (hooks?.length ?? 0) + (models?.length ?? 0) === 0)
 		return <Hint>{settings.enabled ? "它没有命令和工具。" : "启用以后才知道它有哪些命令和工具。"}</Hint>;
 	return (
-		<>
+		<div className="grid items-start gap-x-8 gap-y-6 rounded-4xl bg-sky p-5 [--field:var(--paper)] lg:grid-cols-2">
 			{example && (
 				<Section title="命令" end={`${commands.length} 条`} help={`在聊天里直接发，后面可以接着写内容，例如 /${example.name}。`}>
 					{commands.length > FIRST && (
@@ -92,6 +92,6 @@ export function Usage({ plugin: { capabilities, settings } }: { plugin: Plugin }
 					</Hint>
 				</Section>
 			)}
-		</>
+		</div>
 	);
 }

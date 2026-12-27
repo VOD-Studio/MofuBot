@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/VOD-Studio/mofubot/internal/assistant"
+	"github.com/VOD-Studio/mofubot/internal/outbound"
 	"github.com/VOD-Studio/mofubot/internal/store"
 )
 
@@ -65,7 +66,7 @@ func TestFetchIcon(t *testing.T) {
 	}))
 	defer server.Close()
 	f, target := newFetcher(), &url.URL{Scheme: "http", Host: strings.TrimPrefix(server.URL, "http://"), Path: "/"}
-	if _, err := f.icon(t.Context(), target); !errors.Is(err, errPrivate) {
+	if _, err := f.icon(t.Context(), target); !errors.Is(err, outbound.ErrPrivate) {
 		t.Fatalf("应拒绝本机地址：%v", err)
 	}
 	f.allow = func(netip.AddrPort) bool { return true }

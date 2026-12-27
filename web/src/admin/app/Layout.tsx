@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
-import { usePluginPages } from "#admin/entities/plugin/model/usePluginPages.ts";
+import { useApps } from "#admin/entities/plugin/model/useApps.ts";
+import { AppLink, pathOf } from "#admin/entities/plugin/ui/AppLink.tsx";
 import type { ServiceStatus } from "#admin/entities/service/model/types.ts";
 import { api } from "#admin/shared/api/client.ts";
 import { read } from "#admin/shared/api/query.ts";
@@ -26,11 +27,14 @@ export const PAGES = [
 ] as const satisfies { to: string; label: string; icon: IconName; gap?: boolean }[];
 /** 从第一个栏目开始看。不写明时会沿用现在地址里的栏目 */
 export const FIRST = { tab: undefined, robot: undefined };
-/** 这个地址属于哪个页面，网站和平台的设置都算在渠道里。插件带来的页面不在 PAGES 里，直接用它的地址 */
-const pageOf = (path: string) =>
-	path.startsWith("/plugin/")
-		? path
-		: (PAGES.find(({ to }) => to !== "/" && path.startsWith(to.replace(/\/\{.*/, "")))?.to ?? "/");
+/** 插件应用的地址，旧写法的页面以 /plugin/ 开头 */
+const APP = /^\/(?:app|plugin)\/[^/]+\/[^/]+/;
+/** 这个地址属于哪个页面：网站和平台的设置算在渠道里，插件的设置和介绍算在能力里。插件应用直接用它的地址 */
+const pageOf = (path: string) => {
+	if (path === "/apps") return path;
+	if (/^\/(plugins|market)\//.test(path)) return "/skills/{-$tab}";
+	return APP.exec(path)?.[0] ?? PAGES.find(({ to }) => to !== "/" && path.startsWith(to.replace(/\/\{.*/, "")))?.to ?? "/";
+};
 
 async function signOut() {
 	await api("DELETE", "session").catch(() => undefined);
@@ -44,9 +48,11 @@ function Version({ className }: { className?: string }) {
 }
 
 function BottomBar({ page }: { page: string }) {
-	const [more, setMore] = useState(false);
+	const here = useRouterState({ select: (s) => s.location.href });
+	// 记的是在哪个地址打开的，按返回键换了页面也会收起来
+	const [more, setMore] = useState<string>();
 	const groups = Object.values(MORE);
-	const extra = page.startsWith("/plugin/") || groups.some((g) => g.to === page);
+	const extra = page === "/apps" || APP.test(page) || groups.some((g) => g.to === page);
 	const item =
 		"relative flex h-15.5 flex-col items-center justify-center gap-0.5 rounded-[22px] font-cute text-sm/4 outline-offset-0";
 	return (
@@ -61,7 +67,7 @@ function BottomBar({ page }: { page: string }) {
 					{label}
 				</Link>
 			))}
-			<Sheet open={more} onOpenChange={setMore}>
+			<Sheet open={more === here} onOpenChange={(on) => setMore(on ? here : undefined)}>
 				<SheetTrigger className={item} data-on={extra}>
 					<Icon name="more" size={34} />
 					更多
@@ -71,7 +77,7 @@ function BottomBar({ page }: { page: string }) {
 						<SheetTitle>更多</SheetTitle>
 					</SheetHeader>
 					<div className="flex flex-col gap-3.5 overflow-y-auto px-5 pb-[max(--spacing(6),env(safe-area-inset-bottom))]">
-						<MoreList onPick={() => setMore(false)} />
+						<MoreList onPick={() => setMore(undefined)} />
 						<div className="flex items-center gap-3">
 							<LanguagePicker className="flex-1" />
 							<Button kind="plain" icon="power" onClick={signOut}>
@@ -89,7 +95,8 @@ function BottomBar({ page }: { page: string }) {
 export function Layout() {
 	useLanguage();
 	const page = useRouterState({ select: (s) => pageOf(s.location.pathname) });
-	const extra = usePluginPages();
+	const { any, pinned } = useApps();
+	const apart = pinned.some((a) => pathOf(a) === page);
 	const item =
 		"relative flex h-11.5 shrink-0 items-center gap-2 rounded-[18px] px-2 font-cute text-lg transition-colors not-aria-[current=page]:hover:bg-card/50";
 	return (
@@ -113,19 +120,23 @@ export function Layout() {
 						{label}
 					</Link>
 				))}
-				{extra.length > 0 && <h2 className="mt-3 mb-1 shrink-0 px-2.5 text-[13px]/5 text-mut">插件带来的页面</h2>}
-				{extra.map(({ plugin, page: id, title, icon }) => (
+				{any && (
 					<Link
-						key={`${plugin}/${id}`}
-						to="/plugin/$plugin/$page"
-						params={{ plugin, page: id }}
+						to="/apps"
 						activeProps={{}}
-						aria-current={page === `/plugin/${plugin}/${id}` ? "page" : undefined}
-						className={item}
+						// 没有固定的应用算在这里面
+						aria-current={page === "/apps" || (APP.test(page) && !apart) ? "page" : undefined}
+						className={cn(item, "mt-3.5")}
 					>
-						<Icon name={icon} size={42} className="wiggle -rotate-5" />
-						<span className="truncate">{title}</span>
+						<Icon name="plugin" size={42} className="wiggle -rotate-5" />
+						插件应用
 					</Link>
+				)}
+				{pinned.map((app) => (
+					<AppLink key={app.key} app={app} aria-current={page === pathOf(app) ? "page" : undefined} className={item}>
+						<Icon name={app.icon} size={42} className="wiggle -rotate-5" />
+						<span className="truncate">{app.title}</span>
+					</AppLink>
 				))}
 				<LanguagePicker className="mt-auto pt-4" />
 				<Button kind="plain" icon="power" className="justify-items-start hover:bg-card/50" onClick={signOut}>

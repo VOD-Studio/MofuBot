@@ -46,7 +46,7 @@ export function Button({
 			size={children ? "default" : "icon"}
 			aria-label={label}
 			aria-busy={state === "busy"}
-			title={children ? undefined : label}
+			title={label}
 			data-state={state}
 			className={cn("acting inline-grid", className)}
 			onClick={async (event) => {

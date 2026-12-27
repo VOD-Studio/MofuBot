@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -31,6 +32,14 @@ func (s *Server) screenRoutes(handle func(pattern string, h func(http.ResponseWr
 			return
 		}
 		out, err := s.Plugins.ActScreen(r.Context(), r.PathValue("instance"), v, in)
+		respond(w, r, out, err)
+	})
+	handle("POST /screens/{instance}/files", func(w http.ResponseWriter, r *http.Request, v sdk.Viewer) {
+		out, err := s.Plugins.Upload(r.Context(), r.PathValue("instance"), v, r.URL.Query().Get("name"), http.MaxBytesReader(w, r.Body, plugin.MaxUpload+1))
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "文件过大")
+			return
+		}
 		respond(w, r, out, err)
 	})
 	handle("DELETE /screens/{instance}", func(w http.ResponseWriter, r *http.Request, v sdk.Viewer) {

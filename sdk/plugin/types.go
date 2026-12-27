@@ -61,9 +61,11 @@ const (
 	MethodHostMoodNudge = "host/mood.nudge"
 )
 
-// FeatureStorage 等是 MofuBot 提供的能力，插件离不开时写进 Manifest.Requires，也可在 InitializeParams.Features 中软探测。
+// MofuBot 提供的能力，插件离不开时写进 Manifest.Requires，也可在 InitializeParams.Features 中软探测。
 const (
-	FeatureStorage  = "storage/1"
+	FeatureStorage = "storage/1"
+	// FeatureTree 是用组件树显示界面。
+	FeatureTree     = "ui.tree/1"
 	FeatureState    = "state/1"
 	FeatureBehavior = "behavior/1"
 	FeatureVoice    = "voice/1"
@@ -81,6 +83,8 @@ const (
 	PermissionSearch = "search"
 	// PermissionRender 把网页渲染成图片。
 	PermissionRender = "render"
+	// PermissionUploads 在界面里接收上传的文件。
+	PermissionUploads = "uploads"
 	// PermissionStateRead 读取其他插件发布的角色状态摘要。
 	PermissionStateRead = "state.read"
 	// PermissionMoodRead 读取宿主维护的角色动态心情。
@@ -153,6 +157,19 @@ type Manifest struct {
 	Pages []PageInfo `json:"pages,omitempty"`
 	// UI 是插件的界面，出现在哪里、给谁看都写在里面。没有界面的插件不用写。
 	UI []UIInfo `json:"ui,omitempty"`
+	// Previews 是市场里的预览图，最多 8 张。
+	Previews []Preview `json:"previews,omitempty"`
+}
+
+// Preview 是一张预览图。
+type Preview struct {
+	// Src 是安装包里 web 文件夹的图片，写成 asset:previews/home.webp。插件目录里写图片的网址。
+	Src string `json:"src"`
+	// Title 用英文说明是哪一页，其他语言写在 Locales 里。
+	Title   string            `json:"title"`
+	Locales map[string]string `json:"locales,omitempty"`
+	// Phone 表示是手机上的样子，显示得窄一些。
+	Phone bool `json:"phone,omitempty"`
 }
 
 // Permission 是插件申请的一项权限。

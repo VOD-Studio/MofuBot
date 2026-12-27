@@ -1,6 +1,6 @@
 import { LANGUAGES, type Language } from "#admin/shared/i18n/i18n.ts";
 import { type IconName, iconNamed } from "#admin/shared/ui/icon.tsx";
-import type { Described, Plugin, PluginField } from "../model/types.ts";
+import type { Described, PluginField } from "../model/types.ts";
 
 /** 插件用的语言代码，zh-CN 写作 zh */
 export const codeOf = (language: Language) => language.slice(0, 2);
@@ -35,21 +35,9 @@ export const localField = ({ locales, ...field }: PluginField, language: Languag
 	...Object.fromEntries(Object.entries(locales?.[codeOf(language)] ?? {}).filter(([, text]) => text)),
 });
 
-export interface PluginPageLink {
-	plugin: string;
-	page: string;
-	title: string;
-	icon: IconName;
-}
-/** 启用的插件带来的页面 */
-export const pagesOf = (plugins: Plugin[], language: Language): PluginPageLink[] =>
-	plugins
-		.filter((p) => p.settings.enabled)
-		.flatMap(({ manifest }) =>
-			(manifest.pages ?? []).map((page) => ({
-				plugin: manifest.id,
-				page: page.id,
-				title: said(language, page.title, page.locales),
-				icon: iconNamed(page.icon) ?? iconNamed(manifest.icon) ?? "plugin",
-			})),
-		);
+/** 插件的标题。界面的标题和插件一样时不用重复 */
+export const titled = ({ title, locales }: { title: string; locales?: Record<string, string> }, language: Language) =>
+	said(language, title, locales);
+
+/** 图标：界面自己的，没有时用插件的 */
+export const iconOf = (plugin: Described, icon?: string): IconName => iconNamed(icon) ?? iconNamed(plugin.icon) ?? "plugin";

@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import type { FunctionComponent } from "react";
 import { PLACES } from "#admin/entities/place/model/usePlaces.ts";
+import { SHELF } from "#admin/entities/plugin/model/types.ts";
 import type { Site } from "#admin/entities/site/model/types.ts";
 import * as site from "#admin/pages/channels/model/tabs.ts";
 import { OVERVIEW } from "#admin/pages/home/model/types.ts";
@@ -18,6 +19,7 @@ import * as system from "#admin/pages/system/model/tabs.ts";
 import * as talks from "#admin/pages/talks/model/tabs.ts";
 import { prepare, queryClient, refresh } from "#admin/shared/api/query.ts";
 import { useLanguage } from "#admin/shared/i18n/i18n.ts";
+import { searchOf } from "#admin/shared/tree/route.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
 import { Empty, Loading, Skeleton } from "#admin/shared/ui/display.tsx";
 import { Page } from "#admin/shared/ui/page.tsx";
@@ -92,7 +94,7 @@ const routeTree = root.addChildren([
 		getParentRoute: () => root,
 		path: "/",
 		component: localized(() => import("#admin/pages/home/ui/HomePage.tsx").then((m) => m.HomePage)),
-		loader: async () => void (await prepare([...PLACES, "models", OVERVIEW, USAGE])),
+		loader: async () => void (await prepare([...PLACES, "models", OVERVIEW, USAGE, "plugins", SHELF])),
 	}),
 	createRoute({
 		getParentRoute: () => root,
@@ -101,7 +103,7 @@ const routeTree = root.addChildren([
 		component: localized(() => import("#admin/pages/robots/ui/RobotsPage.tsx").then((m) => m.RobotsPage)),
 		loader: async ({ params }) => {
 			void prepare(robots.tabNeeds(params.tab));
-			await prepare(["personas"]);
+			await prepare(["personas", "plugins"]);
 		},
 	}),
 	createRoute({
@@ -151,15 +153,43 @@ const routeTree = root.addChildren([
 	createRoute({
 		getParentRoute: () => root,
 		path: "/skills/{-$tab}",
-		/** plugin 是先打开哪个插件 */
-		validateSearch: (search: Record<string, unknown>): { plugin?: string } => ({ plugin: text(search.plugin) }),
+		/** market 是看市场里的插件 */
+		validateSearch: (search: Record<string, unknown>): { market?: boolean } => (search.market === true ? { market: true } : {}),
 		component: localized(() => import("#admin/pages/skills/ui/SkillsPage.tsx").then((m) => m.SkillsPage)),
 		loader: ({ params }) => void prepare(skills.tabNeeds(params.tab)),
 	}),
 	createRoute({
 		getParentRoute: () => root,
 		path: "/plugin/$plugin/$page",
-		component: localized(() => import("#admin/pages/plugin/ui/PluginPage.tsx").then((m) => m.PluginPage)),
+		component: localized(() => import("#admin/pages/apps/ui/PluginPage.tsx").then((m) => m.PluginPage)),
+		loader: async () => void (await prepare(["plugins"])),
+	}),
+	createRoute({
+		getParentRoute: () => root,
+		path: "/plugins/$plugin/{-$tab}",
+		validateSearch: searchOf,
+		component: localized(() => import("#admin/pages/plugins/ui/DetailPage.tsx").then((m) => m.DetailPage)),
+		loader: async () => void (await prepare(["plugins", "sites"])),
+	}),
+	createRoute({
+		getParentRoute: () => root,
+		path: "/market/$plugin",
+		/** source 是哪个目录里的，同一个插件可能在几个目录里都有 */
+		validateSearch: (search: Record<string, unknown>): { source?: string } => ({ source: text(search.source) }),
+		component: localized(() => import("#admin/pages/plugins/ui/OfferPage.tsx").then((m) => m.OfferPage)),
+		loader: async () => void (await prepare(["market", "status"])),
+	}),
+	createRoute({
+		getParentRoute: () => root,
+		path: "/apps",
+		component: localized(() => import("#admin/pages/apps/ui/AppsPage.tsx").then((m) => m.AppsPage)),
+		loader: async () => void (await prepare(["plugins", SHELF])),
+	}),
+	createRoute({
+		getParentRoute: () => root,
+		path: "/app/$plugin/$ui",
+		validateSearch: searchOf,
+		component: localized(() => import("#admin/pages/apps/ui/AppPage.tsx").then((m) => m.AppPage)),
 		loader: async () => void (await prepare(["plugins"])),
 	}),
 	createRoute({

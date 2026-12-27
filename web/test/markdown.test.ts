@@ -10,6 +10,7 @@ const inline = (nodes: Inline[]): string =>
 			if (n.type === "break") return "⏎";
 			if (n.type === "code") return `<code>${n.text}</code>`;
 			if (n.type === "link") return `<a ${n.href}>${inline(n.children)}</a>`;
+			if (n.type === "image") return `<img ${n.src} ${n.alt}>`;
 			return `<${n.type}>${inline(n.children)}</${n.type}>`;
 		})
 		.join("");

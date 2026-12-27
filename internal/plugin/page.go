@@ -46,7 +46,7 @@ func (m *Manager) Page(ctx context.Context, id string, p plugin.PageParams) (plu
 	var out plugin.Page
 	if err := running.call(ctx, pageTimeout, method, p, &out); err != nil {
 		if e, ok := errors.AsType[*rpc.Error](err); ok {
-			return plugin.Page{}, fmt.Errorf("%w: %s", ErrInvalid, cmp.Or(e.Message, "没有说明原因"))
+			return plugin.Page{}, refusal(cmp.Or(e.Message, "没有说明原因"))
 		}
 		slog.Warn("插件的页面没有回应", "plugin", id, "page", p.Page, "error", err)
 		return plugin.Page{}, ErrSilent

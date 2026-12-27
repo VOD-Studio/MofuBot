@@ -235,6 +235,93 @@ func (s *Store) Readable(id string, version int) (string, error) {
 	return "", err
 }
 
+// Facts 说明插件存了多少。
+type Facts struct {
+	Records int `json:"records"`
+	// People 是有个人数据的人数，Rooms 是有数据的聊天室数。
+	People int `json:"people"`
+	Rooms  int `json:"rooms"`
+}
+
+const countFacts = `SELECT count(*), count(DISTINCT CASE WHEN scope = 'user' THEN site || char(10) || owner END), count(DISTINCT CASE WHEN scope = 'room' THEN site || char(10) || owner END) FROM `
+
+// Facts 数一数插件存的数据，没有存过时都是 0。
+func (s *Store) Facts(ctx context.Context, id string) (f Facts, err error) {
+	if !s.Exists(id) {
+		return f, nil
+	}
+	db, err := s.db(ctx, id)
+	if err != nil {
+		return f, err
+	}
+	err = db.QueryRowContext(ctx, countFacts+`entries`).Scan(&f.Records, &f.People, &f.Rooms)
+	return f, err
+}
+
+// Behind 找到版本不高于 version 的最新一份留底，返回它的时间（毫秒）和之后多出来的记录数。没有留底时时间为 0。
+func (s *Store) Behind(ctx context.Context, id string, version int) (at int64, added int, err error) {
+	name, err := s.Readable(id, version)
+	if err != nil || name == "" {
+		return 0, 0, err
+	}
+	list, err := s.list(id)
+	if err != nil {
+		return 0, 0, err
+	}
+	if i := slices.IndexFunc(list, func(v snapshot) bool { return v.name == name }); i >= 0 {
+		at = time.UnixMicro(list[i].at).UnixMilli()
+	}
+	now, err := s.Facts(ctx, id)
+	if err != nil {
+		return 0, 0, err
+	}
+	old, err := sql.Open("sqlite", "file:"+(&url.URL{Path: filepath.Join(s.snapshots(id), name)}).EscapedPath()+"?mode=ro")
+	if err != nil {
+		return 0, 0, err
+	}
+	var then int
+	err = errors.Join(old.QueryRowContext(ctx, `SELECT count(*) FROM entries`).Scan(&then), old.Close())
+	return at, max(0, now.Records-then), err
+}
+
+// Record 是导出的一条数据。
+type Record struct {
+	Scope      string          `json:"scope"`
+	Site       string          `json:"site,omitempty"`
+	Owner      string          `json:"owner,omitempty"`
+	Collection string          `json:"collection"`
+	Key        string          `json:"key"`
+	Value      json.RawMessage `json:"value"`
+}
+
+// Export 依次给出插件存的全部数据。
+func (s *Store) Export(ctx context.Context, id string, each func(Record) error) error {
+	if !s.Exists(id) {
+		return nil
+	}
+	db, err := s.db(ctx, id)
+	if err != nil {
+		return err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT scope, site, owner, collection, key, value FROM entries ORDER BY scope, site, owner, collection, key`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var r Record
+		var value []byte
+		if err := rows.Scan(&r.Scope, &r.Site, &r.Owner, &r.Collection, &r.Key, &value); err != nil {
+			return err
+		}
+		r.Value = value
+		if err := each(r); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
 // Undo 换回刚留的底，然后删掉它。
 func (s *Store) Undo(id, name string) error {
 	if err := s.Restore(id, name); err != nil {

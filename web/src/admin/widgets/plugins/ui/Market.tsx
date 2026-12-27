@@ -1,6 +1,8 @@
+import { Link } from "@tanstack/react-router";
 import { Suspense, useState } from "react";
-import { about, spoken } from "#admin/entities/plugin/lib/text.ts";
-import type { Market, Offer, Plugin } from "#admin/entities/plugin/model/types.ts";
+import { about } from "#admin/entities/plugin/lib/text.ts";
+import type { Market, Offer } from "#admin/entities/plugin/model/types.ts";
+import { PluginIcon } from "#admin/entities/plugin/ui/PluginIcon.tsx";
 import { change, useData } from "#admin/shared/api/query.ts";
 import { useLanguage } from "#admin/shared/i18n/i18n.ts";
 import { lines } from "#admin/shared/lib/lines.ts";
@@ -8,38 +10,22 @@ import { cn } from "#admin/shared/lib/utils.ts";
 import { Popover, PopoverAnchor, PopoverContent } from "#admin/shared/ui/base/popover.tsx";
 import { Button } from "#admin/shared/ui/button.tsx";
 import { Dialog } from "#admin/shared/ui/dialog.tsx";
-import { Hint, Problem, Tag } from "#admin/shared/ui/display.tsx";
-import { toast } from "#admin/shared/ui/feedback.tsx";
+import { Problem, Tag } from "#admin/shared/ui/display.tsx";
 import { Area, Field } from "#admin/shared/ui/field.tsx";
-import { Die, Icon } from "#admin/shared/ui/icon.tsx";
+import { Icon } from "#admin/shared/ui/icon.tsx";
 import { Card } from "#admin/shared/ui/page.tsx";
 import { pickTone } from "#admin/shared/ui/tone.ts";
-import { details, gives } from "../lib/gives.ts";
-import { official, origin, trust } from "../lib/market.ts";
+import { gives } from "../lib/gives.ts";
+import { official, origin } from "../lib/market.ts";
 import { aboutRelease, notesOf } from "../lib/releases.ts";
-import { Titled } from "./Installed.tsx";
-import { Section } from "./Section.tsx";
+import { Titled } from "./Titled.tsx";
 import { VersionList } from "./VersionList.tsx";
 
-/** 同一个插件可能在几个目录里都有 */
-export const keyOf = (o: Offer) => `${o.source} ${o.id}`;
 export type From = "all" | "official" | "others";
 const isOfficial = (o: Offer) => o.source === "bundled" || o.source === official;
 
-/** 市场里的插件，每行一个 */
-export function Shelf({
-	market,
-	query,
-	from,
-	chosen,
-	onChoose,
-}: {
-	market: Market;
-	query: string;
-	from: From;
-	chosen?: Offer;
-	onChoose: (key: string) => void;
-}) {
+/** 市场里的插件，每行一个，点开看介绍 */
+export function Shelf({ market, query, from }: { market: Market; query: string; from: From }) {
 	const language = useLanguage();
 	const word = query.trim().toLowerCase();
 	// 可以更新的和没装过的排在前面
@@ -60,19 +46,15 @@ export function Shelf({
 			)}
 			<ul className="flex flex-col gap-2">
 				{found.map((o) => {
-					const on = o === chosen;
 					return (
-						<li key={keyOf(o)}>
-							<button
-								type="button"
-								aria-pressed={on}
-								onClick={() => onChoose(keyOf(o))}
-								className={cn(
-									"flex min-h-19.5 w-full items-center gap-4 rounded-[28px] px-4 py-3 text-left",
-									pickTone(on ? "sky" : "off", on),
-								)}
+						<li key={`${o.source} ${o.id}`}>
+							<Link
+								to="/market/$plugin"
+								params={{ plugin: o.id }}
+								search={{ source: o.source }}
+								className={cn("flex min-h-19.5 w-full items-center gap-4 rounded-[28px] px-4 py-3", pickTone("off", false))}
 							>
-								<Die name={o.name} size={48} className="wiggle" />
+								<PluginIcon plugin={o} size={46} />
 								<span className="min-w-0 flex-1">
 									<span className="block truncate font-cute text-[19px]/6.5">
 										<Titled name={o.name} version={o.version} />
@@ -80,7 +62,7 @@ export function Shelf({
 									<span className="line-clamp-2 text-mut text-sm">{about(o, language)}</span>
 								</span>
 								<span className="flex shrink-0 flex-wrap justify-end gap-1.5 max-sm:hidden">
-									{gives(o.capabilities, o.pages, true)
+									{gives(o.capabilities, o, true)
 										.slice(0, 3)
 										.map((name) => (
 											<Tag key={name} tone="paper">
@@ -93,7 +75,7 @@ export function Shelf({
 								) : (
 									o.installed && (!o.installed_from || o.installed_from === o.source) && <Tag tone="mint">已安装</Tag>
 								)}
-							</button>
+							</Link>
 						</li>
 					);
 				})}
@@ -102,90 +84,16 @@ export function Shelf({
 	);
 }
 
-/** 选中的插件，挑一个版本安装 */
-export function OfferCard({ offer: o, onInstalled }: { offer: Offer; onInstalled: (id: string) => void }) {
-	const language = useLanguage();
-	const [version, setVersion] = useState(o.update || (o.installed_from === o.source && o.installed) || o.version);
-	const release = o.versions.find((r) => r.version === version) ?? o;
-	const mine = o.installed !== "" && (!o.installed_from || o.installed_from === o.source);
-	const languages = spoken(o);
-	const more = details(o.capabilities, o.pages, language);
-	const install = async () => {
-		await change<Plugin>("POST", "market/install", { source: o.source, id: o.id, version });
-		toast(`已安装 ${o.name} ${version}`);
-		if (!o.installed) onInstalled(o.id);
-	};
-	const replacing = o.installed !== "" && !mine;
-	const warning = o.source === "bundled" || mine ? "" : trust();
-	return (
-		<Card
-			dotted
-			tape
-			title={o.name}
-			hint={
-				<>
-					<p>{about(o, language)}</p>
-					<p className="text-[13px]/5">
-						{[origin(o.source), o.author !== "MofuBot" && o.author, languages && `说明有 ${languages}`]
-							.filter(Boolean)
-							.join("，")}
-						{o.homepage && (
-							<>
-								{" "}
-								<a href={o.homepage} target="_blank" rel="noreferrer" className="rounded-md underline underline-offset-4">
-									主页
-								</a>
-							</>
-						)}
-					</p>
-				</>
-			}
-		>
-			<Section title="装哪个版本" end={o.versions.length > 1 && `共 ${o.versions.length} 个`}>
-				<VersionPicker offer={o} value={version} onChange={setVersion} />
-			</Section>
-			{more.length > 0 && (
-				<Section title="装上以后多了什么">
-					<ul className="wrap-anywhere text-[15px]/6.5">
-						{more.map((line) => (
-							<li key={line}>{line}</li>
-						))}
-					</ul>
-				</Section>
-			)}
-			<Hint>
-				{!o.network ? "作者没有写明是否联网。" : o.network.length > 0 ? `会联网：${o.network.join("，")}。` : "不联网。"}
-				它是在服务器上运行的程序，只装你信任的。
-			</Hint>
-			{mine && o.installed === version ? (
-				<Tag tone="mint" className="h-11 justify-center rounded-2xl font-cute text-base">
-					已安装 {version}
-				</Tag>
-			) : (
-				<Button
-					kind="primary"
-					disabled={release.blocked}
-					confirm={
-						replacing
-							? `已经装了同名的插件，来自${origin(o.installed_from)}。换成这一份会先停用，原来的配置和密钥会清空，保存的数据会留给它用。${warning}`
-							: warning || undefined
-					}
-					onClick={install}
-				>
-					{replacing ? `换成这份 ${version}` : mine ? `换成 ${version}` : `安装 ${version}`}
-				</Button>
-			)}
-			{release.blocked ? (
-				<Problem>{`这一版要 MofuBot ${release.min_mofubot} 以上，先更新 MofuBot。`}</Problem>
-			) : (
-				!o.installed && <Hint>装好先不启用，设好谁可以用再打开。</Hint>
-			)}
-		</Card>
-	);
-}
-
 /** 一行显示选中的版本，点开是浮在上面的列表 */
-function VersionPicker({ offer: o, value, onChange }: { offer: Offer; value: string; onChange: (version: string) => void }) {
+export function VersionPicker({
+	offer: o,
+	value,
+	onChange,
+}: {
+	offer: Offer;
+	value: string;
+	onChange: (version: string) => void;
+}) {
 	const language = useLanguage();
 	const [open, setOpen] = useState(false);
 	const release = o.versions.find((r) => r.version === value) ?? o;

@@ -79,6 +79,8 @@ type Confirm struct {
 type Option struct {
 	Value string `json:"value"`
 	Label string `json:"label"`
+	// Big 是名称下面的大字，只在 Tabs 的 days 里显示，例如几号。
+	Big string `json:"big,omitempty"`
 	// Note 是跟在后面的小字，例如数量。
 	Note string `json:"note,omitempty"`
 }
