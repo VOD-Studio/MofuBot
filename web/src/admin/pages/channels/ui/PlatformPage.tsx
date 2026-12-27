@@ -6,6 +6,7 @@ import { type Place, usePlaces } from "#admin/entities/place/model/usePlaces.ts"
 import { accountOf } from "#admin/entities/platform/lib/platform.ts";
 import type { Platform, PlatformAccount, PlatformKind } from "#admin/entities/platform/model/types.ts";
 import { siteName } from "#admin/entities/site/model/types.ts";
+import { PlacePlugins } from "#admin/features/place-plugins/ui/PlacePlugins.tsx";
 import { change } from "#admin/shared/api/query.ts";
 import { served } from "#admin/shared/i18n/i18n.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
@@ -50,6 +51,7 @@ export function PlatformPage() {
 							</Card>
 						</Settings>
 						<Column className="gap-6 lg:max-xl:col-span-2">
+							<PlacePlugins where={{ site: place.site.id, platform: id }} />
 							<Links path={`${path}/${id}/links`} platform={platform} place={place} />
 							<Recent id={id} />
 							<Hint>记忆、内容和功能都用“{siteName(place.site)}”的。</Hint>

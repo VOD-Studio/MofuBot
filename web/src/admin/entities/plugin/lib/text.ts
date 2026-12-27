@@ -8,12 +8,17 @@ export const codeOf = (language: Language) => language.slice(0, 2);
 /** 插件自己写的一句话，没有这种语言时用英文 */
 export const said = (language: Language, text = "", locales?: Record<string, string>) => locales?.[codeOf(language)] || text;
 
+/** 这种语言里另有的名称，和英文名一样时为空 */
+export function named({ name, locales }: Described, language: Language) {
+	const own = locales?.[codeOf(language)]?.name ?? "";
+	return own === name ? "" : own;
+}
+
 /** 说明。名称处处用英文，这种语言另有名称时写在说明前面 */
-export function about({ name, description = "", locales }: Described, language: Language) {
-	const own = locales?.[codeOf(language)];
-	const text = own?.description || description;
-	if (!own?.name || own.name === name) return text;
-	return text ? `${own.name}：${text}` : own.name;
+export function about(plugin: Described, language: Language) {
+	const own = named(plugin, language);
+	const text = plugin.locales?.[codeOf(language)]?.description || plugin.description || "";
+	return own && text ? `${own}：${text}` : own || text;
 }
 
 /** 说明写了哪些语言，例如 EN、中、あ。没有写 locales 的不知道 */

@@ -663,6 +663,13 @@ func TestChatPluginCommands(t *testing.T) {
 	if _, err := r.client.ChatCommands(t.Context(), protocol.ChatCommandsRequest{Room: protocol.ChatRoom{ID: "platform:x"}}); err == nil {
 		t.Error("不能查其他平台的聊天室")
 	}
+	r.admin("PUT", "places/"+r.siteID+"/plugins", []byte(`{"plugins":["toolbox"],"on":false}`), nil)
+	if got := listed(protocol.ChatCommandsRequest{Room: r.room}); got["draw"].Name != "" || got["meme"].Name == "" {
+		t.Errorf("在这个渠道关掉的插件不应列出，别的照旧：%+v", got)
+	}
+	r.say("小明", "/抽签", nil)
+	r.quiet()
+	r.admin("PUT", "places/"+r.siteID+"/plugins", []byte(`{"plugins":["toolbox"],"on":true}`), nil)
 	r.say("小明", "/没有这个命令", nil)
 	r.say("别的助手", "/抽签", func(m *protocol.ChatMessage) { m.Sender.Automated = true })
 	r.quiet()

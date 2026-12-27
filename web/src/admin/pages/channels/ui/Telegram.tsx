@@ -7,6 +7,7 @@ import { accountOf } from "#admin/entities/platform/lib/platform.ts";
 import type { MenuCommand, Platform, PlatformAccount, PlatformKind } from "#admin/entities/platform/model/types.ts";
 import { said } from "#admin/entities/plugin/lib/text.ts";
 import { siteName } from "#admin/entities/site/model/types.ts";
+import { Fold, PlacePlugins } from "#admin/features/place-plugins/ui/PlacePlugins.tsx";
 import { change, useData } from "#admin/shared/api/query.ts";
 import { served, useLanguage } from "#admin/shared/i18n/i18n.ts";
 import { useSettled } from "#admin/shared/ui/action.ts";
@@ -14,7 +15,7 @@ import { Button, ButtonAway } from "#admin/shared/ui/button.tsx";
 import { Dialog } from "#admin/shared/ui/dialog.tsx";
 import { Hint, Problem } from "#admin/shared/ui/display.tsx";
 import { Check, Toggle } from "#admin/shared/ui/field.tsx";
-import { Face } from "#admin/shared/ui/icon.tsx";
+import { Face, Icon } from "#admin/shared/ui/icon.tsx";
 import { Card } from "#admin/shared/ui/page.tsx";
 import { Column } from "#admin/shared/ui/scroll.tsx";
 import { Credentials, Manners, Name } from "./PlatformFields.tsx";
@@ -60,7 +61,13 @@ export function Telegram({ place, platform, kind, library }: Props & { library: 
 				</Card>
 			</Column>
 			<Column className="gap-3.5 lg:max-xl:col-span-2">
-				<Menu path={`${path}/menu`} own={bot?.own_menu} hidden={platform.hidden} onHide={(hidden) => save({ hidden })} />
+				<Plugins
+					place={place}
+					path={`${path}/menu`}
+					own={bot?.own_menu}
+					hidden={platform.hidden}
+					onHide={(hidden) => save({ hidden })}
+				/>
 				{bot && platform.groups && (
 					<Card
 						tone="lemon"
@@ -110,72 +117,94 @@ function Looks({ place, platform, onFollow }: Omit<Props, "kind"> & { onFollow: 
 	);
 }
 
-/** 先显示几条，插件多时后面的卡片不会被挤到很远 */
-const SHOWN = 8;
 /** Telegram 只接受这样的命令名 */
 const LISTABLE = /^[a-z0-9_]{1,32}$/;
 
-function Menu({
+/** 这里用的插件，展开后决定每条命令放不放进输入 / 时的菜单 */
+function Plugins({
+	place,
 	path,
 	own,
 	hidden,
 	onHide,
 }: {
+	place: Place;
 	path: string;
 	own?: boolean;
 	hidden: string[];
 	onHide: (hidden: string[]) => unknown;
 }) {
-	const language = useLanguage();
 	const commands = useData<{ commands: MenuCommand[] }>(path).commands.filter((c) => LISTABLE.test(c.name));
-	const [all, setAll] = useState(false);
-	const rest = commands.length - SHOWN;
+	const picks = (list: MenuCommand[]) =>
+		own || list.length === 0 ? undefined : <Commands list={list} hidden={hidden} onHide={onHide} />;
+	const builtin = commands.filter((c) => !c.source);
 	return (
-		<Card
-			tone="off"
-			title="输入 / 时的菜单"
-			help={
+		<PlacePlugins
+			where={{ site: place.site.id, platform: place.id }}
+			help={<p>点开一个，可以挑哪些命令放进输入 / 时的菜单。没放进去的照样能用。</p>}
+			first={
 				<>
-					<p>装了、停了插件会自动更新。</p>
-					<p>关掉的只是不显示，命令照样能用。</p>
+					{own && (
+						<li className="flex flex-col items-start gap-2 pb-2">
+							<Hint>输入 / 时的菜单是你在 BotFather 自己写的，这里不去改它。</Hint>
+							<Button confirm="换成这里的菜单？你在 BotFather 写的那份会删掉。" onClick={() => change("DELETE", path)}>
+								换成这里的菜单
+							</Button>
+						</li>
+					)}
+					<Fold media={<Icon name="persona" size={40} />} title="自带" hint={`${builtin.length} 条命令`}>
+						{picks(builtin)}
+					</Fold>
 				</>
 			}
-		>
-			{own ? (
-				<>
-					<Hint>你在 BotFather 自己写过菜单，这里不去改它。</Hint>
-					<Button confirm="换成这里的菜单？你在 BotFather 写的那份会删掉。" onClick={() => change("DELETE", path)}>
-						换成这里的菜单
-					</Button>
-				</>
-			) : (
-				<>
-					<ul className="flex flex-col gap-1">
-						{(all || rest < 2 ? commands : commands.slice(0, SHOWN)).map((c) => (
-							<li key={c.name} className="flex min-h-13 items-center gap-2.5">
-								<span className="min-w-0 flex-1">
-									<span className="block truncate font-cute text-[17px]/6">/{c.name}</span>
-									<span className="flex text-mut text-sm">
-										<span className="truncate">{said(language, c.description, c.locales).replace(/[。.]$/, "")}</span>
-										<span className="max-w-1/2 shrink-0 truncate">{`，${c.source || "自带"}`}</span>
-									</span>
-								</span>
-								<Toggle
-									aria-label={`在菜单里显示 /${c.name}`}
-									value={!hidden.includes(c.name)}
-									onChange={(on) => onHide(on ? hidden.filter((name) => name !== c.name) : [...hidden, c.name])}
-								/>
-							</li>
-						))}
-					</ul>
-					{rest > 1 && (
-						<Button kind="plain" className="-my-2 self-start" onClick={() => setAll(!all)}>
-							{all ? "收起" : `还有 ${rest} 条`}
-						</Button>
-					)}
-				</>
+			more={({ capabilities }) => {
+				const names = new Set(capabilities.commands?.map((c) => c.name));
+				const list = commands.filter((c) => c.source && names.has(c.name));
+				return list.length > 0 ? { hint: `${list.length} 条命令`, content: picks(list) } : undefined;
+			}}
+		/>
+	);
+}
+
+function Commands({ list, hidden, onHide }: { list: MenuCommand[]; hidden: string[]; onHide: (hidden: string[]) => unknown }) {
+	const language = useLanguage();
+	const show = (names: string[], on: boolean) => {
+		const others = hidden.filter((name) => !names.includes(name));
+		return onHide(on ? others : [...others, ...names]);
+	};
+	const shown = list.some((c) => !hidden.includes(c.name));
+	return (
+		<>
+			{list.length > 1 && (
+				<Check
+					label="放进 / 菜单"
+					value={shown}
+					onChange={(on) =>
+						show(
+							list.map((c) => c.name),
+							on,
+						)
+					}
+				/>
 			)}
-		</Card>
+			<ul className="flex flex-col gap-1">
+				{list.map((c) => (
+					<li key={c.name} className="flex min-h-13 items-center gap-2.5">
+						<span className="min-w-0 flex-1">
+							<span className="block truncate font-cute text-[17px]/6">/{c.name}</span>
+							<span className="block truncate text-mut text-sm">
+								{said(language, c.description, c.locales).replace(/[。.]$/, "")}
+							</span>
+						</span>
+						<Toggle
+							aria-label={`在菜单里显示 /${c.name}`}
+							value={!hidden.includes(c.name)}
+							onChange={(on) => show([c.name], on)}
+						/>
+					</li>
+				))}
+			</ul>
+		</>
 	);
 }
 

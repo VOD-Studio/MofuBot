@@ -5,6 +5,7 @@ import type { PersonaLibrary } from "#admin/entities/persona/model/types.ts";
 import { RobotPicker } from "#admin/entities/persona/ui/RobotPicker.tsx";
 import { assign } from "#admin/entities/place/api/assign.ts";
 import type { Settings, Site } from "#admin/entities/site/model/types.ts";
+import { PlacePlugins } from "#admin/features/place-plugins/ui/PlacePlugins.tsx";
 import { api } from "#admin/shared/api/client.ts";
 import { change, refresh, useData } from "#admin/shared/api/query.ts";
 import { useLanguage } from "#admin/shared/i18n/i18n.ts";
@@ -146,6 +147,7 @@ export function SettingsTab({ base, site }: { base: string; site: Site }) {
 						<Count label="语音" {...limit("voices")} />
 						<Count label="唱歌" {...limit("songs")} />
 					</Card>
+					<PlacePlugins where={{ site: site.id }} />
 					<Prompts base={base} />
 					<div className="grid grid-cols-2 gap-2.5">
 						<Button

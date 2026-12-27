@@ -5,10 +5,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 	"time"
 
-	"github.com/VOD-Studio/mofubot/internal/chat"
+	"github.com/VOD-Studio/mofubot/internal/assistant"
 	"github.com/VOD-Studio/mofubot/internal/store"
 )
 
@@ -40,15 +39,6 @@ type Overview struct {
 	Recent  []Event        `json:"recent"`
 }
 
-// placeOf 返回聊天室在哪里：平台账号，或者网站。
-func placeOf(siteID, roomID string) string {
-	if rest, ok := strings.CutPrefix(roomID, chat.ExternalPrefix); ok {
-		account, _, _ := strings.Cut(rest, ":")
-		return account
-	}
-	return siteID
-}
-
 // Read 汇总全部网站，since 是今天的开始。
 func Read(ctx context.Context, db *store.DB, since time.Time) (*Overview, error) {
 	out := &Overview{Said: map[string]int{}, Pending: map[string]int{}, Recent: []Event{}}
@@ -57,7 +47,7 @@ func Read(ctx context.Context, db *store.DB, since time.Time) (*Overview, error)
 			var site, room string
 			var n int
 			err := r.Scan(&site, &room, &n)
-			to[placeOf(site, room)] += n
+			to[assistant.PlaceOf(site, room)] += n
 			return struct{}{}, err
 		}
 	}
@@ -69,7 +59,7 @@ func Read(ctx context.Context, db *store.DB, since time.Time) (*Overview, error)
 		var direct bool
 		var at int64
 		err = r.Scan(&v.Kind, &site, &room, &v.Room, &direct, &v.Text, &at)
-		v.Place, v.At = placeOf(site, room), time.Unix(at, 0).UTC()
+		v.Place, v.At = assistant.PlaceOf(site, room), time.Unix(at, 0).UTC()
 		if direct {
 			v.Room, v.Text = "", "" // 私聊只说有过这件事
 		}

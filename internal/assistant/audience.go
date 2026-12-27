@@ -69,3 +69,15 @@ func (a Audience) Allows(s Scope) bool {
 	}
 	return a.Access == AccessUsers || s.Identity.Admin || slices.Contains(a.People, s.Identity.Subject)
 }
+
+// ExternalPrefix 开头的聊天室在网站以外的平台上，后面是平台账号的编号。
+const ExternalPrefix = "platform:"
+
+// PlaceOf 返回聊天室在哪个渠道：平台账号，或者网站。
+func PlaceOf(siteID, roomID string) string {
+	if rest, ok := strings.CutPrefix(roomID, ExternalPrefix); ok {
+		account, _, _ := strings.Cut(rest, ":")
+		return account
+	}
+	return siteID
+}
