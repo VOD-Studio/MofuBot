@@ -10,7 +10,13 @@ export interface Observation {
 		files?: string;
 		at: string;
 	}[];
-	looks: { at: string; spoke: boolean; why: string }[];
+	looks: {
+		at: string;
+		spoke: boolean;
+		why: string;
+		source?: string;
+		reasons?: { plugin: string; summary?: string; effect?: string }[];
+	}[];
 	thinking: boolean;
 	private: boolean;
 }
