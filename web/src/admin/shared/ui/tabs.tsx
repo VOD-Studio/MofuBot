@@ -17,7 +17,8 @@ export function Tabs<T extends string>({
 	const tabs = useRef<HTMLElement>(null);
 	// 手机上栏目排不下，让选中的一项露出来
 	useEffect(() => {
-		const show = () => tabs.current?.querySelector(`[data-tab=${value}]`)?.scrollIntoView({ block: "nearest", inline: "center" });
+		const show = () =>
+			tabs.current?.querySelector(`[data-tab="${value}"]`)?.scrollIntoView({ block: "nearest", inline: "center" });
 		// 路由恢复滚动位置在这之后
 		const frame = requestAnimationFrame(show);
 		return () => cancelAnimationFrame(frame);

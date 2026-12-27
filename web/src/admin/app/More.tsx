@@ -3,7 +3,8 @@ import { Link } from "@tanstack/react-router";
 import type { Connections } from "#admin/entities/connection/model/types.ts";
 import type { ModelConfig } from "#admin/entities/model/model/types.ts";
 import type { Plugin } from "#admin/entities/plugin/model/types.ts";
-import { usePluginPages } from "#admin/entities/plugin/model/usePluginPages.ts";
+import { useApps } from "#admin/entities/plugin/model/useApps.ts";
+import { AppLink } from "#admin/entities/plugin/ui/AppLink.tsx";
 import type { LogEntry, ServiceStatus } from "#admin/entities/service/model/types.ts";
 import { read } from "#admin/shared/api/query.ts";
 import { Icon, type IconName } from "#admin/shared/ui/icon.tsx";
@@ -61,7 +62,7 @@ function useStates(): Record<string, string | undefined> {
 
 export function MoreList({ onPick }: { onPick: () => void }) {
 	const states = useStates();
-	const extra = usePluginPages();
+	const { any, shown } = useApps();
 	const row = "flex min-h-13 items-center gap-2.5 rounded-3xl px-3 py-1 transition-colors hover:bg-sky";
 	const groups = Object.values(MORE).map(({ to, label, tabs }) => (
 		<section key={to} aria-label={label} className="rounded-4xl bg-off px-1.5 pt-3 pb-1.5">
@@ -76,18 +77,23 @@ export function MoreList({ onPick }: { onPick: () => void }) {
 			))}
 		</section>
 	));
-	if (extra.length === 0) return groups;
+	if (!any) return groups;
 	return [
 		...groups,
-		<section key="plugin" aria-label="插件带来的页面" className="rounded-4xl bg-off px-1.5 pt-3 pb-1.5">
-			<h3 className="mx-3.5 font-cute text-[22px]/7.5">插件带来的页面</h3>
-			{extra.map(({ plugin, page, title, icon }) => (
-				<Link key={`${plugin}/${page}`} to="/plugin/$plugin/$page" params={{ plugin, page }} onClick={onPick} className={row}>
-					<Icon name={icon} size={38} />
-					<span className="min-w-0 flex-1 truncate font-cute text-lg">{title}</span>
+		<section key="plugin" aria-label="插件应用" className="rounded-4xl bg-off px-1.5 pt-3 pb-1.5">
+			<h3 className="mx-3.5 font-cute text-[22px]/7.5">插件应用</h3>
+			{shown.map((app) => (
+				<AppLink key={app.key} app={app} onClick={onPick} className={row}>
+					<Icon name={app.icon} size={38} />
+					<span className="min-w-0 flex-1 truncate font-cute text-lg">{app.title}</span>
 					<Icon name="next" size={20} />
-				</Link>
+				</AppLink>
 			))}
+			<Link to="/apps" onClick={onPick} className={row}>
+				<Icon name="plugin" size={38} />
+				<span className="min-w-0 flex-1 truncate font-cute text-lg">整理应用</span>
+				<Icon name="next" size={20} />
+			</Link>
 		</section>,
 	];
 }

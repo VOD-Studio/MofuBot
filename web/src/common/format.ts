@@ -6,6 +6,7 @@ let clock: Intl.DateTimeFormat;
 let count: Intl.NumberFormat;
 let rough: Intl.NumberFormat;
 let short: Intl.NumberFormat;
+let since: Intl.RelativeTimeFormat;
 
 export function setLocale(code: string) {
 	locale = code;
@@ -15,6 +16,7 @@ export function setLocale(code: string) {
 	count = new Intl.NumberFormat(code);
 	rough = new Intl.NumberFormat(code, { notation: "compact", maximumFractionDigits: 1 });
 	short = new Intl.NumberFormat(code, { notation: "compact", maximumFractionDigits: 3 });
+	since = new Intl.RelativeTimeFormat(code, { numeric: "auto", style: "short" });
 }
 setLocale(locale);
 
@@ -43,6 +45,16 @@ export function when(value: string) {
 }
 /** 详情里的时间，日期和几点都写 */
 export const moment = (value: string) => `${day.format(new Date(value))} ${clock.format(new Date(value))}`;
+
+/** 离现在多久，例如“20 分钟前”。超过一周写日期 */
+export function ago(value: string, now = Date.now()) {
+	const passed = (new Date(value).getTime() - now) / 60_000;
+	const far = Math.abs(passed);
+	if (far < 1) return since.format(0, "second");
+	if (far < 60) return since.format(Math.trunc(passed), "minute");
+	if (far < 1440) return since.format(Math.trunc(passed / 60), "hour");
+	return far < 7 * 1440 ? since.format(Math.trunc(passed / 1440), "day") : dated(value);
+}
 
 export function size(bytes: number) {
 	const units = ["B", "KB", "MB", "GB", "TB"];

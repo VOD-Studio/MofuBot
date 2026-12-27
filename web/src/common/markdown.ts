@@ -8,6 +8,8 @@ export type Inline =
 	| { type: "code"; text: string }
 	| { type: "strong" | "em" | "del"; children: Inline[] }
 	| { type: "link"; href: string; children: Inline[] }
+	/** 服务端代取的图片，其他地址的图片当作链接 */
+	| { type: "image"; src: string; alt: string }
 	| { type: "break" };
 
 export type Block =
@@ -45,7 +47,8 @@ export function parseInline(source: string): Inline[] {
 		else if (href !== undefined) {
 			const safe = safeHref(href);
 			const children = parseInline(label || href);
-			if (safe) out.push({ type: "link", href: safe, children });
+			if (whole.startsWith("!") && href.startsWith("media:")) out.push({ type: "image", src: href, alt: label ?? "" });
+			else if (safe) out.push({ type: "link", href: safe, children });
 			else out.push(...children);
 		} else if (bare !== undefined) {
 			const url = bare.replace(/[.,;:!?]+$/, "");

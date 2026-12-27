@@ -1,32 +1,32 @@
-import type { Offer, Plugin, PluginSettings, Release } from "#admin/entities/plugin/model/types.ts";
-import { amend, change } from "#admin/shared/api/query.ts";
+import type { Offer, Plugin, Release } from "#admin/entities/plugin/model/types.ts";
 import { useLanguage } from "#admin/shared/i18n/i18n.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
 import { Hint, Tag } from "#admin/shared/ui/display.tsx";
-import { toast } from "#admin/shared/ui/feedback.tsx";
 import { Check } from "#admin/shared/ui/field.tsx";
 import { aboutRelease, notesOf } from "../lib/releases.ts";
+import { saveSettings } from "./Access.tsx";
+import type { Wanted } from "./Consent.tsx";
 import { Section } from "./Section.tsx";
 import { VersionList } from "./VersionList.tsx";
 
 /** 在用的版本、可以更新到的版本，以及换回以前的版本。offer 是目录里的同一个插件 */
-export function Versions({ plugin: { manifest, settings, source }, offer }: { plugin: Plugin; offer?: Offer }) {
-	const { id, name, version } = manifest;
+export function Versions({
+	plugin: { manifest, settings, source },
+	offer,
+	onInstall,
+}: {
+	plugin: Plugin;
+	offer?: Offer;
+	onInstall: (wanted: Wanted) => Promise<unknown>;
+}) {
+	const { id, version } = manifest;
 	const now = offer?.versions.find((r) => r.version === version) ?? { version };
 	const next = offer?.versions.find((r) => r.version === offer.update);
 	const others = (offer?.versions ?? []).filter((r) => r !== now && r !== next && (settings.beta || !r.beta));
-	const save = (edit: Partial<PluginSettings>) =>
-		amend<{ plugins: Plugin[] }>(
-			"plugins",
-			({ plugins }) => ({ ...plugins.find((p) => p.manifest.id === id)?.settings, ...edit }),
-			`plugins/${id}`,
-		);
-	const install = async (to: string) => {
-		await change("POST", "market/install", { source: offer?.source, id, version: to });
-		toast(`${name} 换成 ${to} 了`);
-	};
+	const save = (edit: Parameters<typeof saveSettings>[1]) => saveSettings(id, edit);
+	const install = async (to: string) => offer && onInstall({ offer, version: to });
 	return (
-		<>
+		<div className="flex max-w-3xl flex-col gap-5 rounded-4xl bg-sky p-5 [--field:var(--paper)]">
 			<ul className="flex flex-col gap-2">
 				<Row release={now} latest={offer?.version} current />
 				{next && <Row release={next} latest={offer?.version} onInstall={() => install(next.version)} />}
@@ -59,7 +59,7 @@ export function Versions({ plugin: { manifest, settings, source }, offer }: { pl
 						label="有新版自动更新"
 						help={
 							<>
-								<p>换版本会保留设置和数据。</p>
+								<p>换版本会保留设置和数据。多要了权限的不会自动装，等你看过。</p>
 								<p>换回旧版以后自动更新会关掉，免得又升上去。</p>
 							</>
 						}
@@ -70,7 +70,7 @@ export function Versions({ plugin: { manifest, settings, source }, offer }: { pl
 			) : (
 				<Hint>{source === "upload" ? "这是自己上传的，要换版本就再上传一个安装包。" : "它的来源没有列出别的版本。"}</Hint>
 			)}
-		</>
+		</div>
 	);
 }
 

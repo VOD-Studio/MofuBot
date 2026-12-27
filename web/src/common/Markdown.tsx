@@ -9,6 +9,8 @@ function inline(nodes: Inline[], onLink: OnLink): ComponentChildren {
 		switch (node.type) {
 			case "text":
 				return node.text;
+			case "image":
+				return node.alt;
 			case "code":
 				return <code key={i}>{node.text}</code>;
 			case "break":
