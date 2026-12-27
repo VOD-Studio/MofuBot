@@ -10,9 +10,12 @@ import (
 	"errors"
 	"html/template"
 	"log"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 
 	"github.com/VOD-Studio/mofubot/examples/plant-shop/shop"
@@ -103,13 +106,22 @@ func routes(s *shop.Shop, bot *mofubot.Client, publicURL string) http.Handler {
 	}
 	mux.HandleFunc("GET /{$}", home)
 	mux.HandleFunc("GET /plants/{sku}", home)
-	mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: "demo_user", Value: r.URL.Query().Get("as"), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	setUser := func(w http.ResponseWriter, r *http.Request, name string, maxAge int) {
+		// 只为本机 HTTP 演示放宽限制。反代终止 TLS 时，以配置的商店地址为准。
+		host := (&url.URL{Host: r.Host}).Hostname()
+		local := host == "localhost" || net.ParseIP(host).IsLoopback()
+		http.SetCookie(w, &http.Cookie{
+			Name: "demo_user", Value: name, Path: "/", MaxAge: maxAge,
+			Secure:   r.TLS != nil || !local || strings.HasPrefix(s.URL, "https://"),
+			HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
+	}
+	mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
+		setUser(w, r, r.URL.Query().Get("as"), 0)
 	})
 	mux.HandleFunc("GET /logout", func(w http.ResponseWriter, r *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: "demo_user", Path: "/", MaxAge: -1})
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		setUser(w, r, "", -1)
 	})
 	mux.HandleFunc("GET /mofubot/identity", func(w http.ResponseWriter, r *http.Request) {
 		name := user(r)
