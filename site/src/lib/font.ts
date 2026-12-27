@@ -3,6 +3,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
 import subset from "subset-font";
+import { ELEMENT_NODE, parse, TEXT_NODE, walkSync } from "ultrahtml";
 
 const PACKAGE = "@fontsource/zcool-kuaile";
 /** 占位的样式，构建结束时换成裁好的字体 */
@@ -10,11 +11,17 @@ export const SLOT = "/* title font */";
 
 /** 用标题字体显示的文字：标题、按钮和加粗的小标题 */
 function titles(html: string): string {
-	const found = html.match(/<(h[1-3]|b|a|button)[ >].*?<\/\1>/gs) ?? [];
-	return found
-		.join("")
-		.replace(/<[^>]*>/g, "")
-		.replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16)));
+	let text = "";
+	walkSync(parse(html), (node) => {
+		if (node.type !== TEXT_NODE) return;
+		for (let p = node.parent; p?.type === ELEMENT_NODE; p = p.parent) {
+			if (/^(h[1-3]|b|a|button)$/.test(p.name)) {
+				text += node.value;
+				break;
+			}
+		}
+	});
+	return text.replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16)));
 }
 
 /**

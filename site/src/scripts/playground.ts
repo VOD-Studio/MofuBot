@@ -70,9 +70,9 @@ const reply = (text: string, signal?: AbortSignal | null) => {
 };
 
 window.fetch = async (input, init) => {
-	const target = input instanceof Request ? input.url : String(input);
-	if (!target.startsWith(BASE)) return real(input, init);
-	const path = target.replace(/^.*\/v1\/widget\/[^/]+/, "").split("?")[0];
+	const target = new URL(input instanceof Request ? input.url : input, document.baseURI);
+	if (target.origin !== BASE) return real(input, init);
+	const path = target.pathname.replace(/^\/v1\/widget\/[^/]+/, "");
 	if (path === "/config")
 		return json({
 			ready: true,

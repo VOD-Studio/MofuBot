@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import types
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -37,6 +38,40 @@ WEIGHTS = {
 }
 
 
+def _load_inference(code, weights):
+    import torch
+    from transformers import WhisperModel
+
+    # 它按相对路径读取自己的配置
+    os.chdir(code)
+    sys.path.insert(0, str(code))
+    # 只有训练别的版本时才用到，装上会多带几百兆依赖
+    for name in ("dac", "dac.nn", "dac.nn.quantize"):
+        sys.modules[name] = types.ModuleType(name)
+    sys.modules["dac.nn.quantize"].VectorQuantize = None
+
+    import hf_utils
+    from modules.bigvgan.bigvgan import BigVGAN
+
+    local = {"rmvpe.pt": weights / "rmvpe.pt", "campplus_cn_common.bin": code / "campplus_cn_common.bin"}
+    hf_utils.load_custom_model_from_hf = lambda repo, name, config_filename=None: str(local[name])
+
+    # 新版 Hub 不再向加载钩子传这两个参数，固定提交的 BigVGAN 仍要求它们。
+    BigVGAN._from_pretrained = partial(BigVGAN._from_pretrained, proxies=None, resume_download=None)
+    load_whisper = WhisperModel.from_pretrained
+
+    def load_local_whisper(name, *, torch_dtype):
+        # Seed-VC 固定请求半精度，非 CUDA 路径仍用 float32。
+        dtype = torch_dtype if torch.cuda.is_available() else torch.float32
+        return load_whisper(name, dtype=dtype, local_files_only=True)
+
+    WhisperModel.from_pretrained = load_local_whisper
+
+    import inference
+
+    return inference
+
+
 class Engine:
     """code 是 Seed-VC 源码的目录，weights 是模型文件的目录。"""
 
@@ -47,27 +82,11 @@ class Engine:
         weights = Path(weights).resolve()
         self.torch = torch
         self.folder = tempfile.TemporaryDirectory()
-        # 它按相对路径读取自己的配置
-        os.chdir(code)
-        sys.path.insert(0, str(code))
-        # 只有训练别的版本时才用到，装上会多带几百兆依赖
-        for name in ("dac", "dac.nn", "dac.nn.quantize"):
-            sys.modules[name] = types.ModuleType(name)
-        sys.modules["dac.nn.quantize"].VectorQuantize = None
-        import hf_utils
-        import transformers
-
-        local = {"rmvpe.pt": weights / "rmvpe.pt", "campplus_cn_common.bin": Path(code) / "campplus_cn_common.bin"}
-        hf_utils.load_custom_model_from_hf = lambda repo, name, config_filename=None: str(local[name])
-        if not torch.cuda.is_available():
-            # 入口固定用半精度载入，处理器上既慢又不完整
-            load = transformers.WhisperModel.from_pretrained
-            transformers.WhisperModel.from_pretrained = lambda name, **_: load(name, dtype=torch.float32)
+        inference = _load_inference(Path(code).resolve(), weights)
         config = yaml.safe_load((weights / "seed-vc/model.yml").read_text())
         config["model_params"]["speech_tokenizer"]["name"] = str(weights / "whisper")
         config["model_params"]["vocoder"]["name"] = str(weights / "bigvgan")
         Path(self._file("model.yml")).write_text(yaml.safe_dump(config))
-        import inference
 
         self.options = argparse.Namespace(
             source=self._file("source.wav"), target=self._file("voice.wav"), output=self.folder.name, diffusion_steps=STEPS,

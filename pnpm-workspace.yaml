@@ -4,3 +4,6 @@ packages:
   - "web"
 onlyBuiltDependencies:
   - esbuild
+overrides:
+  "svgo@4.1.0>css-select": 7.0.0
+  "svgo@4.1.0>css-what": 8.1.0

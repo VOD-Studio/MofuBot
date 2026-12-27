@@ -152,8 +152,10 @@ test("有人点歌时提供原曲，没有时说明原因", async () => {
 		else response.writeHead(204).end();
 	});
 	await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
+	const address = fake.address();
+	assert.ok(address && typeof address !== "string");
 	const site = new MofuBot({
-		endpoint: `http://127.0.0.1:${(fake.address() as { port: number }).port}`,
+		endpoint: `http://127.0.0.1:${address.port}///`,
 		siteKey,
 		site: { name: "唱片店", url: "https://records.example", origins: [] },
 		onSong: async ({ title }) => (title === "雨天" ? { title, audio: "data:audio/mpeg;base64,AAAA" } : null),
