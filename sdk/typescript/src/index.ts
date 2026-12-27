@@ -7,6 +7,7 @@ import {
 	type ChatCommandsRequest,
 	type ChatIncoming,
 	type ChatOutgoing,
+	type ChatPolicy,
 	type Confirmation,
 	type Document,
 	type FunctionSpec,
@@ -220,6 +221,11 @@ export class MofuBot {
 	/** 转交一条聊天室消息 */
 	async chat(message: ChatIncoming): Promise<void> {
 		await this.#request("POST", "/v1/site/chat", message);
+	}
+
+	/** 在续办聊天室功能前读取当前设置。发话人的资格仍须由网站核对 */
+	async chatPolicy(): Promise<ChatPolicy> {
+		return (await this.#request("GET", "/v1/site/chat/policy", undefined)) as ChatPolicy;
 	}
 
 	/** 列出一个聊天室里现在能用的命令，用来在输入 / 时提示。结果随插件的安装和设置变化，不要长期保存 */

@@ -124,6 +124,11 @@ test("按调用者身份返回结果，并拒绝伪造身份", async () => {
 	assert.equal((await call("renew", token)).status, "confirmation_required");
 });
 
+test("网站续办时只读到本站的聊天开关和指挥限制", async () => {
+	const { chat } = await admin(`/v1/admin/sites/${bot.siteId}/settings`);
+	assert.deepEqual(await bot.chatPolicy(), { enabled: chat.enabled, admins_only: chat.admins_only });
+});
+
 test("列出聊天室里能用的命令", async () => {
 	const quiet = async (direct: boolean) =>
 		(await bot.chatCommands({ room: { id: "r1", direct } })).find((command) => command.name === "quiet");

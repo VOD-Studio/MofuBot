@@ -658,6 +658,12 @@ func (f Function) ValidateChat() error {
 	return nil
 }
 
+// ChatPolicy 是网站续办聊天室功能前需要复核的当前设置，不代表网站授予了权限。
+type ChatPolicy struct {
+	Enabled    bool `json:"enabled"`
+	AdminsOnly bool `json:"admins_only"`
+}
+
 // ChatCommandsRequest 询问一个聊天室里能用哪些命令。
 type ChatCommandsRequest struct {
 	Room ChatRoom `json:"room"`

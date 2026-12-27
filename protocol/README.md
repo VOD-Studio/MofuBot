@@ -360,6 +360,8 @@ MofuBot 分享时发出 `"card": { "type": "song", "id": "186016" }`，单独成
 2. 申请获准不是操作完成。网站只取用一次保存的原操作，核对这张卡批准了所需功能，原消息仍有效，发起人、群、机器人和权限仍符合要求。能直接执行的，执行后向原调用提交最终结果。需要本人确认的，先在群里发给原发话人第二张卡，再向**同一个调用**提交一次 `confirmation_required`，换用新的卡片 `id` 和 `expires_at`，省略 `approver`。只允许从等待他人授权转入等待本人确认一次。
 3. 确认由网站接收和校验，MofuBot 不会重新投递调用。最终只提交一次 `ok`、`rejected` 或 `error`。拒绝、撤回、超时或资格变化时不执行；不要因回传失败重做写操作。原消息的办理时限、卡片的答复期限和授权的有效期互相独立。
 
+续办前用站点密钥请求 `GET /v1/site/chat/policy`（Go：`ChatPolicy(ctx)`，TypeScript：`chatPolicy()`），读取本站当前设置，例如 `{"enabled":true,"admins_only":false}`。不要缓存。`enabled` 为假或查询失败时不要继续；`admins_only` 为真时，网站还须核实发话人现在是本站管理员。此接口不授予任何权限，也不替代执行时的校验。
+
 Go SDK 用 `AwaitAsker(ctx, callID, card)` 切换到本人确认，最后用 `Complete` 或 `Reject`。TypeScript 用 `awaitAsker(callId, card)`，最后用 `complete`、`reject` 或 `fail`。初次等待仍在处理函数中返回或抛出 `ConfirmationRequired`。
 
 ### 点歌

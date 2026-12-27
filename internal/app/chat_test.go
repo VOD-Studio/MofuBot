@@ -466,11 +466,17 @@ func TestChatUsesFunctionsOfferedWithTheMessage(t *testing.T) {
 		t.Error("没有附带功能的消息不能使用它")
 	}
 
-	// 只听管理员的时候，其他人叫不动。
+	// 网站续办时应能读到最新限制，不能沿用首次发卡时的设置。
+	if policy, err := r.client.ChatPolicy(t.Context()); err != nil || !policy.Enabled || policy.AdminsOnly {
+		t.Fatalf("最初允许群内发起请求：%+v %v", policy, err)
+	}
 	config := settings.Default()
 	config.Widget.Enabled, config.Chat.Typing, config.Chat.AdminsOnly = true, false, true
 	if err := r.app.Assistant.Settings.Save(t.Context(), r.siteID, config); err != nil {
 		t.Fatal(err)
+	}
+	if policy, err := r.client.ChatPolicy(t.Context()); err != nil || !policy.Enabled || !policy.AdminsOnly {
+		t.Fatalf("续办前应读到只听管理员的限制：%+v %v", policy, err)
 	}
 	r.model.script(reply{tools: []toolUse{{"room_redact", `{"target":1}`}}}, reply{text: "要管理员来说"})
 	tell("小刚", "@Mofu 撤回第一条广告", "", functions)

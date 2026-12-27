@@ -72,9 +72,9 @@ func (b *Broker) logAsk(id, siteID string, p *pending, c protocol.Confirmation) 
 	b.mu.Lock()
 	delete(b.calls, id)
 	b.mu.Unlock()
-	// 已从 calls 移除，不会再有新回执进入队列。
+	// 已从 calls 移除，不会再有新回执进入队列。重复答复不能挡住已经收到的最终结果。
 	for len(p.result) > 0 {
-		if err := b.decide(siteID, id, <-p.result); err != nil {
+		if err := b.decide(siteID, id, <-p.result); err != nil && !errors.Is(err, ErrUnknownCall) {
 			return err
 		}
 	}

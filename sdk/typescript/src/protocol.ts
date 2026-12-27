@@ -133,6 +133,12 @@ export interface ChatRoom {
 	comments?: boolean;
 }
 
+/** 续办聊天室功能前需要复核的当前设置，不代表网站授予了权限 */
+export interface ChatPolicy {
+	enabled: boolean;
+	admins_only: boolean;
+}
+
 /** 询问一个聊天室里能用哪些命令 */
 export interface ChatCommandsRequest {
 	room: ChatRoom;

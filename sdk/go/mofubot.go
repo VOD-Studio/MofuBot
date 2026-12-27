@@ -268,6 +268,13 @@ func (c *Client) Chat(ctx context.Context, in protocol.ChatIncoming) error {
 	return c.do(ctx, http.MethodPost, "/v1/site/chat", in, nil)
 }
 
+// ChatPolicy 在续办聊天室功能前读取当前设置。发话人的资格仍须由网站核对。
+func (c *Client) ChatPolicy(ctx context.Context) (protocol.ChatPolicy, error) {
+	var out protocol.ChatPolicy
+	err := c.do(ctx, http.MethodGet, "/v1/site/chat/policy", nil, &out)
+	return out, err
+}
+
 // ChatCommands 列出一个聊天室里现在能用的命令，用来在输入 / 时提示。结果随插件的安装和设置变化，不要长期保存。
 func (c *Client) ChatCommands(ctx context.Context, in protocol.ChatCommandsRequest) ([]protocol.ChatCommand, error) {
 	var out protocol.ChatCommands
@@ -533,11 +540,15 @@ func resultOf(content any, err error) protocol.CallResult {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
-	body, err := json.Marshal(in)
-	if err != nil {
-		return err
+	var body io.Reader
+	if in != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(data)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.opts.Endpoint+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, c.opts.Endpoint+path, body)
 	if err != nil {
 		return err
 	}
