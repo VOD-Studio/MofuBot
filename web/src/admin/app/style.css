@@ -422,6 +422,14 @@ html {
 		background: repeating-linear-gradient(115deg, var(--stripe-a, #ff9dbb) 0 9px, var(--stripe-b, #ffb3ca) 9px 18px);
 	}
 
+	/* 不知道总共有多大时的进度：条纹一直往前走 */
+	.packing {
+		--stripe-a: #5fd0aa;
+		--stripe-b: #8fe3c6;
+		background-size: 200% 100%;
+		animation: packing 12s linear infinite;
+	}
+
 	/* 思考程度的拖拉条。--at 是 0 到 1 的位置，滑块宽 3.5rem，两端各留出半个滑块 */
 	.slider-fill {
 		width: calc(1.75rem + var(--at) * (100% - 3.5rem));
@@ -534,6 +542,11 @@ html {
 	}
 }
 
+@keyframes packing {
+	to {
+		background-position: -200% 0;
+	}
+}
 @keyframes fade-in {
 	from {
 		opacity: 0;
