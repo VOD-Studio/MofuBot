@@ -326,6 +326,12 @@ body {
 		width 0.5s var(--out);
 	pointer-events: none;
 }
+[data-still] > .slider {
+	transition: none;
+}
+.seg:not([style*="--w"]) [aria-pressed="true"] {
+	background: var(--slider);
+}
 
 .foot {
 	position: relative;
@@ -385,9 +391,6 @@ body {
 @media (scripting: none) {
 	.nav {
 		position: absolute;
-	}
-	.seg [aria-pressed="true"] {
-		background: var(--slider);
 	}
 }
 @media (prefers-reduced-motion: reduce) {
