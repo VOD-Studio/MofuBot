@@ -30,6 +30,10 @@ const (
 	MethodUIOpen  = "ui/open"
 	MethodUIAct   = "ui/act"
 	MethodUIClose = "ui/close"
+	// MethodState 按需索取插件维护的角色状态快照，宿主按 ValidUntil 缓存。
+	MethodState = "state/snapshot"
+	// MethodDecide 在决定是否参与聊天之前征询插件的行为建议。
+	MethodDecide = "hook/decide"
 )
 
 // 插件调用 MofuBot 的方法。
@@ -45,10 +49,22 @@ const (
 	MethodStorageWrite = "storage/write"
 	// MethodUIPush 更新已经打开的界面。
 	MethodUIPush = "ui/push"
+	// MethodHostStatePublish 发布或清除插件自己命名空间下的角色状态，不需要额外权限。
+	MethodHostStatePublish = "host/state.publish"
+	// MethodHostStateQuery 查询当前角色在各插件中的活跃状态，需要 state.read 权限。
+	MethodHostStateQuery = "host/state.query"
+	// MethodHostMoodGet 读取宿主维护的动态心情，需要 mood.read 权限。
+	MethodHostMoodGet = "host/mood.get"
+	// MethodHostMoodNudge 向宿主提出温和的心情影响建议，需要 mood.nudge 权限。
+	MethodHostMoodNudge = "host/mood.nudge"
 )
 
-// FeatureStorage 等是 MofuBot 提供的能力，插件离不开时写进 Manifest.Requires。
-const FeatureStorage = "storage/1"
+// FeatureStorage 等是 MofuBot 提供的能力，插件离不开时写进 Manifest.Requires，也可在 InitializeParams.Features 中软探测。
+const (
+	FeatureStorage  = "storage/1"
+	FeatureState    = "state/1"
+	FeatureBehavior = "behavior/1"
+)
 
 // 可以申请的权限。插件进程能自己联网和读写文件，权限只约束经过 MofuBot 的请求。
 const (
@@ -62,6 +78,12 @@ const (
 	PermissionSearch = "search"
 	// PermissionRender 把网页渲染成图片。
 	PermissionRender = "render"
+	// PermissionStateRead 读取其他插件发布的角色状态摘要。
+	PermissionStateRead = "state.read"
+	// PermissionMoodRead 读取宿主维护的角色动态心情。
+	PermissionMoodRead = "mood.read"
+	// PermissionMoodNudge 向宿主提交有界的心情影响建议。
+	PermissionMoodNudge = "mood.nudge"
 )
 
 // 可以声明的钩子。
@@ -72,6 +94,20 @@ const (
 	HookContext = "context"
 	// HookAfter 在回答保存后执行，聊天室里是发出之后。
 	HookAfter = "after"
+	// HookState 按需返回角色状态快照（支持宿主 TTL 缓存），适合无定时器的惰性计算插件。
+	HookState = "state"
+	// HookDecide 在决定是否参与聊天前返回行为建议，仅需检查本条消息时声明。
+	HookDecide = "decide"
+)
+
+// 对话场景，写在 Scope.Scene 里。
+const (
+	SceneOverheard = "overheard"
+	SceneMentioned = "mentioned"
+	SceneDirect    = "direct"
+	SceneWidget    = "widget"
+	SceneComment   = "comment"
+	SceneProactive = "proactive"
 )
 
 // Manifest 是插件目录中的 plugin.json。
@@ -234,12 +270,26 @@ type Scope struct {
 	// Speaker 是说话的人，保存个人数据时用它区分。聊天室里没有具体的人时为空。
 	Speaker string `json:"speaker,omitempty"`
 	// Room 表示在聊天室里，结果所有人都能看到。
-	Room     bool   `json:"room,omitempty"`
+	Room bool `json:"room,omitempty"`
+	// RoomID 是聊天室编号，不在聊天室里时为空。
+	RoomID string `json:"room_id,omitempty"`
+	// Direct 表示私聊。
+	Direct bool `json:"direct,omitempty"`
+	// Comments 表示评论区。
+	Comments bool   `json:"comments,omitempty"`
 	UserName string `json:"user_name,omitempty"`
 	Admin    bool   `json:"admin,omitempty"`
-	Persona  string `json:"persona"`
-	Text     string `json:"text"`
-	// Call 代表这一次调用，读写这个人、聊天室或网站的数据时带上，调用结束后失效。Go 里不用管它。
+	// Persona 是人设显示名；PersonaID 是稳定的人设编号，改名后不变。
+	Persona   string `json:"persona"`
+	PersonaID string `json:"persona_id,omitempty"`
+	// Scene 说明当前交互场景，见 SceneOverheard 等常量。
+	Scene string `json:"scene,omitempty"`
+	Text  string `json:"text"`
+	// CleanText 是去掉前导 @提及 后的正文，没有变化时与 Text 相同。
+	CleanText string `json:"clean_text,omitempty"`
+	// Lang 是语言代码，如 zh、en、ja。
+	Lang string `json:"lang,omitempty"`
+	// Call 代表这一次调用，读写这个人、聊天室、角色或网站的数据时带上，调用结束后失效。Go 里不用管它。
 	Call string `json:"call,omitempty"`
 }
 

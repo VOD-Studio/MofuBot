@@ -28,6 +28,10 @@ type Options struct {
 	StoreDir string
 	// Users 给插件 users.read 权限。
 	Users bool
+	// Features 覆盖 InitializeParams.Features，留空时提供 storage/1、state/1、behavior/1。
+	Features []string
+	// Granted 额外授予的权限。
+	Granted []string
 	// MigrateFrom 不为空时，先让插件更新数据格式。
 	MigrateFrom *int
 	// Host 处理存储以外的请求，例如 host/generate，留空时这些请求都失败。
@@ -104,13 +108,17 @@ func Run(t testing.TB, p *plugin.Plugin, o Options) (*Session, error) {
 			t.Error(err)
 		}
 	})
-	granted := []string{plugin.PermissionStorage}
+	granted := append([]string{plugin.PermissionStorage}, o.Granted...)
 	if o.Users {
 		granted = append(granted, plugin.PermissionUsers)
 	}
+	feats := o.Features
+	if feats == nil {
+		feats = []string{plugin.FeatureStorage, plugin.FeatureState, plugin.FeatureBehavior}
+	}
 	err := s.conn.Call(t.Context(), plugin.MethodInitialize, plugin.InitializeParams{
 		Protocol: plugin.ProtocolVersion, Host: "plugintest", Config: o.Config, DataDir: cmp.Or(o.DataDir, t.TempDir()),
-		Features: []string{plugin.FeatureStorage}, Granted: granted, MigrateFrom: o.MigrateFrom,
+		Features: feats, Granted: granted, MigrateFrom: o.MigrateFrom,
 	}, &s.Capabilities)
 	s.mu.Lock()
 	migrating = false
@@ -153,6 +161,41 @@ func (s *Session) Tool(ctx context.Context, who plugin.Scope, name string, args 
 	}
 	defer s.begin(&who)()
 	err = s.conn.Call(ctx, plugin.MethodTool, plugin.ToolParams{Name: name, Arguments: raw, Scope: who}, &out)
+	return out, err
+}
+
+// Before 调用 hook/before。
+func (s *Session) Before(ctx context.Context, who plugin.Scope) (out plugin.BeforeResult, err error) {
+	defer s.begin(&who)()
+	err = s.conn.Call(ctx, plugin.MethodBefore, plugin.HookParams{Scope: who}, &out)
+	return out, err
+}
+
+// Context 调用 hook/context。
+func (s *Session) Context(ctx context.Context, who plugin.Scope) (string, error) {
+	defer s.begin(&who)()
+	var out plugin.Result
+	err := s.conn.Call(ctx, plugin.MethodContext, plugin.HookParams{Scope: who}, &out)
+	return out.Text, err
+}
+
+// After 调用 hook/after。
+func (s *Session) After(ctx context.Context, who plugin.Scope, reply string) error {
+	defer s.begin(&who)()
+	return s.conn.Call(ctx, plugin.MethodAfter, plugin.HookParams{Scope: who, Reply: reply}, nil)
+}
+
+// State 调用 state/snapshot。
+func (s *Session) State(ctx context.Context, p plugin.StateParams) (out plugin.StateSnapshot, err error) {
+	defer s.begin(&p.Scope)()
+	err = s.conn.Call(ctx, plugin.MethodState, p, &out)
+	return out, err
+}
+
+// Decide 调用 hook/decide。
+func (s *Session) Decide(ctx context.Context, p plugin.DecideParams) (out plugin.BehaviorAdvice, err error) {
+	defer s.begin(&p.Scope)()
+	err = s.conn.Call(ctx, plugin.MethodDecide, p, &out)
 	return out, err
 }
 

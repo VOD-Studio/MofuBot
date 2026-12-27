@@ -178,3 +178,47 @@ func TestSnapshots(t *testing.T) {
 		t.Error("卸载后应全部删除", err)
 	}
 }
+
+func TestServePerPersona(t *testing.T) {
+	s := New(t.TempDir())
+	defer func() { _ = s.Close() }()
+	calls := map[string]plugin.Scope{
+		"c1": {SiteID: "s1", PersonaID: "p1", Persona: "小莫"},
+		"c2": {SiteID: "s1", PersonaID: "p1", Persona: "改名后的小莫"},
+		"c3": {SiteID: "s1", PersonaID: "p2", Persona: "另一个角色"},
+		"c4": {SiteID: "s1"},
+	}
+	access := Access{Find: func(call string) (plugin.Scope, bool) { v, ok := calls[call]; return v, ok }}
+	write := func(call, val string) error {
+		raw, _ := json.Marshal(plugin.StorageWriteParams{
+			StorageRef: plugin.StorageRef{Call: call, Scope: plugin.PerPersona},
+			Writes:     []plugin.StorageWrite{put("day", val)},
+		})
+		_, err := s.Serve(t.Context(), "rhythm", access, plugin.MethodStorageWrite, raw)
+		return err
+	}
+	get := func(call string) (*plugin.StorageEntry, error) {
+		raw, _ := json.Marshal(plugin.StorageGetParams{
+			StorageRef: plugin.StorageRef{Call: call, Scope: plugin.PerPersona},
+			Collection: "c", Key: "day",
+		})
+		out, err := s.Serve(t.Context(), "rhythm", access, plugin.MethodStorageGet, raw)
+		if err != nil {
+			return nil, err
+		}
+		return out.(plugin.StorageGetResult).Entry, nil
+	}
+	if err := write("c1", "整理照片"); err != nil {
+		t.Fatal(err)
+	}
+	// 同一个 PersonaID 即使改名也能读到同一份数据；另一个人设读不到。
+	if e, err := get("c2"); err != nil || e == nil || string(e.Value) != `"整理照片"` {
+		t.Fatalf("同一人设改名后应读到原数据：%+v %v", e, err)
+	}
+	if e, err := get("c3"); err != nil || e != nil {
+		t.Fatalf("不同人设不应串数据：%+v %v", e, err)
+	}
+	if err := write("c4", "无ID"); err == nil {
+		t.Fatal("缺少 PersonaID 时应拒绝写入 PerPersona")
+	}
+}

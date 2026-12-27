@@ -54,6 +54,10 @@ type Plugin struct {
 	Before   func(ctx context.Context, s Scope) (BeforeResult, error)
 	Context  func(ctx context.Context, s Scope) (string, error)
 	After    func(ctx context.Context, s Scope, reply string) error
+	// State 按需返回角色状态快照，宿主按 ValidUntil 缓存；适合无定时器的惰性计算插件。
+	State func(ctx context.Context, p StateParams) (StateSnapshot, error)
+	// Decide 在宿主决定是否参与聊天前返回行为建议，仅需要检查当前消息时实现。
+	Decide func(ctx context.Context, p DecideParams) (BehaviorAdvice, error)
 }
 
 // Host 用于在插件中使用 MofuBot 的能力。
@@ -123,6 +127,12 @@ func (p *Plugin) capabilities() Capabilities {
 	}
 	if p.After != nil {
 		c.Hooks = append(c.Hooks, HookAfter)
+	}
+	if p.State != nil {
+		c.Hooks = append(c.Hooks, HookState)
+	}
+	if p.Decide != nil {
+		c.Hooks = append(c.Hooks, HookDecide)
 	}
 	return c
 }
@@ -194,6 +204,24 @@ func (p *Plugin) handle(ctx context.Context, h *Host, method string, raw json.Ra
 		case method == MethodAfter && p.After != nil:
 			return struct{}{}, p.After(ctx, in.Scope, in.Reply)
 		}
+	case MethodState:
+		if p.State == nil {
+			return nil, notFound("钩子", HookState)
+		}
+		in, err := decode[StateParams](raw)
+		if err != nil {
+			return nil, err
+		}
+		return p.State(during(ctx, in.Scope), in)
+	case MethodDecide:
+		if p.Decide == nil {
+			return nil, notFound("钩子", HookDecide)
+		}
+		in, err := decode[DecideParams](raw)
+		if err != nil {
+			return nil, err
+		}
+		return p.Decide(during(ctx, in.Scope), in)
 	case MethodGenerate:
 		in, err := decode[GenerateParams](raw)
 		if err != nil {

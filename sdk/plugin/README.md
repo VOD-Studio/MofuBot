@@ -124,9 +124,11 @@ zip -j toolbox.zip plugin examples/plugin-toolbox/plugin.json
 | `before` 钩子 | 在回答前改写用户的话，或直接给出回答。聊天室里只在有人找 MofuBot 说话时调用，旁听到的消息不经过它 |
 | `context` 钩子 | 为这一轮补充背景信息 |
 | `after` 钩子 | 回答保存后执行，聊天室里是发出之后 |
+| `state` 钩子 | 按需返回角色状态快照（`state/snapshot`），宿主按 `valid_until` 缓存。可附带行为建议与轻量声音提示，适合零定时器的惰性计算插件 |
+| `decide` 钩子 | 在宿主决定是否参与聊天前返回行为建议（`hook/decide`，300 毫秒超时），仅在需要检查本条消息时实现 |
 | 模型来源 | 出现在后台“能力 → 模型”的来源种类中，支持流式输出、工具调用与内容检索用的文本向量 |
 
-钩子超过 5 秒没有结果会被跳过，工具和命令的上限是 2 分钟。插件能看到用户在该网站的标识、名称和对话内容，拿不到登录凭据。自己写文件保存个人数据时用 `speaker` 区分：`owner` 在聊天室里是整个聊天室。用[存储](#保存数据)时不用自己区分。
+`state` 与 `decide` 钩子超过 300 毫秒会被跳过，其余钩子上限为 5 秒，工具和命令的上限是 2 分钟。插件能看到用户在该网站的标识、名称、稳定人设编号（`persona_id`）、对话场景（`scene`）和对话内容，拿不到登录凭据。自己写文件保存个人数据时用 `speaker` 区分：`owner` 在聊天室里是整个聊天室。用[存储](#保存数据)时不用自己区分。
 
 ## 保存数据
 
@@ -152,6 +154,7 @@ func watch(ctx context.Context, args string, _ plugin.Scope) (plugin.Result, err
 | --- | --- | --- |
 | `PerUser` | 说话的人，窗口和聊天室里是同一份 | 处理调用时 |
 | `PerRoom` | 聊天室 | 处理聊天室里的调用时 |
+| `PerPersona` | 当前网站里的这个人设（按稳定 `persona_id`，改名不漂移） | 处理调用时 |
 | `PerSite` | 网站 | 处理调用时 |
 | `PerPlugin` | 插件自己 | 随时 |
 
@@ -194,9 +197,12 @@ Migrate: func(ctx context.Context, h *plugin.Host, from int, p plugin.Initialize
 | `models` | 用后台配置的模型，即 `host/generate` |
 | `search` | 检索网站的公开内容，即 `host/search` |
 | `render` | 把网页渲染成图片，即 `host/render` |
+| `state.read` | 只读查询其他插件发布的角色状态摘要（`host/state.query`） |
+| `mood.read` | 读取宿主维护的角色动态心情（`host/mood.get`） |
+| `mood.nudge` | 向宿主提交有界的心情影响建议（`host/mood.nudge`），由宿主限幅并按惯性融合 |
 
-- 写了 `permissions` 就只能用列出来的，没有权限的请求会失败。省略时可以用后三项。
-- `optional` 的权限默认没有，管理员给了才有，启动时从 `granted` 得知。
+- 写了 `permissions` 就只能用列出来的，没有权限的请求会失败。省略时可以用 `models`、`search`、`render`。
+- `optional` 的权限默认没有，管理员给了才有，启动时从 `granted` 得知；新能力也可以在 `Init` 里用 `p.HasFeature("behavior/1")` 软探测以兼容旧版 MofuBot。
 - 新版比现在多要了必需的权限，或 `network` 里多了网站时，不会自动更新，要管理员手动更新。
 - 权限只约束经过 MofuBot 的请求。插件进程可以自己联网和读写文件，联网写在 `network` 里告诉管理员。
 
