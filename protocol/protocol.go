@@ -10,9 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -29,6 +31,10 @@ const (
 	MaxResultContent    = 256 << 10
 	// MaxSongAudio 是网站提供的原曲大小上限，约合 8 分钟的 320 kbps MP3。
 	MaxSongAudio = 20 << 20
+	// MaxFileSize 是聊天消息中单个文件的原始大小上限。
+	MaxFileSize = 10 << 20
+	// MaxChatFiles 是单条聊天消息或单轮回复可以附带的文件数量上限。
+	MaxChatFiles = 4
 	// MaxIdentityTTL 限制用户身份令牌的有效期，过长的令牌会被拒绝。
 	MaxIdentityTTL = 15 * time.Minute
 )
@@ -48,6 +54,8 @@ type Hello struct {
 	Cards []CardKind `json:"cards,omitempty"`
 	// Voice 表示网站的聊天室可以播放语音消息。
 	Voice bool `json:"voice,omitempty"`
+	// Files 表示网站的聊天室支持收发文件。
+	Files bool `json:"files,omitempty"`
 	// ChatActions 表示聊天室里的人可以让 MofuBot 代办事情，由网站在聊天室里请本人确认。
 	ChatActions bool `json:"chat_actions,omitempty"`
 	// ChatProcess 表示网站的聊天室能显示回答过程，并按编号更新已经发出的发言，见 ChatOutgoing.Process。
@@ -713,6 +721,80 @@ type ChatRoom struct {
 	Comments bool `json:"comments,omitempty"`
 }
 
+// ChatFile 是聊天消息中附带的一个文件。
+type ChatFile struct {
+	// Name 是文件名（包含扩展名），例如 "report.pdf"。
+	Name string `json:"name"`
+	// Data 是文件内容的 data URL，例如 "data:application/pdf;base64,..."，原始大小不超过 MaxFileSize。
+	Data string `json:"data"`
+}
+
+// NewChatFile 把字节编码成协议用的 ChatFile。
+func NewChatFile(name, mimeType string, data []byte) ChatFile {
+	mimeType = strings.TrimSpace(mimeType)
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+	return ChatFile{
+		Name: CleanFileName(name),
+		Data: "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data),
+	}
+}
+
+// Decode 解析文件，返回清理后的文件名、MIME 类型和原始字节。
+func (f ChatFile) Decode() (name, mimeType string, data []byte, err error) {
+	head, encoded, ok := strings.Cut(f.Data, ";base64,")
+	if !ok || !strings.HasPrefix(head, "data:") {
+		return "", "", nil, errors.New("文件必须使用 base64 编码的 data URL")
+	}
+	mimeType, _, _ = strings.Cut(strings.TrimPrefix(head, "data:"), ";")
+	mimeType = strings.ToLower(strings.TrimSpace(mimeType))
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+	if base64.StdEncoding.DecodedLen(len(encoded)) > MaxFileSize+3 {
+		return "", "", nil, fmt.Errorf("文件不能超过 %d 字节", MaxFileSize)
+	}
+	data, err = base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return "", "", nil, fmt.Errorf("文件内容不是有效的 base64: %w", err)
+	}
+	if len(data) == 0 || len(data) > MaxFileSize {
+		return "", "", nil, fmt.Errorf("文件不能是空的，也不能超过 %d 字节", MaxFileSize)
+	}
+	return CleanFileName(f.Name), mimeType, data, nil
+}
+
+const maxFileNameRunes = 120
+
+// CleanFileName 去掉文件名里的路径、控制字符和双向控制符，过长时保留扩展名截断。
+func CleanFileName(name string) string {
+	name = strings.ToValidUTF8(name, "")
+	name = name[strings.LastIndexAny(name, `/\`)+1:]
+	name = strings.Map(func(r rune) rune {
+		switch {
+		case strings.ContainsRune(`<>:"|?*`, r):
+			return '_'
+		case unicode.IsControl(r), unicode.Is(unicode.Cf, r) && r != '\u200d', r == '\u2028', r == '\u2029':
+			return -1
+		default:
+			return r
+		}
+	}, name)
+	name = strings.Trim(name, " .")
+	ext := path.Ext(name)
+	if stem := []rune(strings.TrimSuffix(name, ext)); len(stem)+len([]rune(ext)) > maxFileNameRunes {
+		if len([]rune(ext)) > 16 {
+			ext = ""
+		}
+		name = string(stem[:min(len(stem), maxFileNameRunes-len([]rune(ext)))]) + ext
+	}
+	if name == "" {
+		return "file"
+	}
+	return name
+}
+
 // ChatMessage 是一条聊天消息。
 type ChatMessage struct {
 	ID     string     `json:"id"`
@@ -722,6 +804,8 @@ type ChatMessage struct {
 	Images []string `json:"images,omitempty"`
 	// Voice 是一段语音，使用 data URL。支持 wav、mp3、ogg、m4a 和 webm。
 	Voice string `json:"voice,omitempty"`
+	// Files 是随消息发来的文件，最多 MaxChatFiles 个。
+	Files []ChatFile `json:"files,omitempty"`
 	// Forward 是转发来的消息，按时间排列。合并转发的聊天记录有多条。
 	Forward []ForwardedMessage `json:"forward,omitempty"`
 	ReplyTo string             `json:"reply_to,omitempty"`
@@ -749,6 +833,8 @@ type ForwardedMessage struct {
 	Text string `json:"text,omitempty"`
 	// Images 使用 data URL。
 	Images []string `json:"images,omitempty"`
+	// Files 是转发消息里附带的文件。
+	Files []ChatFile `json:"files,omitempty"`
 	// Forward 是这条消息里又转发的聊天记录。
 	Forward []ForwardedMessage `json:"forward,omitempty"`
 }
@@ -780,6 +866,8 @@ type ChatOutgoing struct {
 	Image string `json:"image,omitempty"`
 	// Voice 是 MofuBot 说的一段语音，使用 data URL，此时 Text 是说的内容。只发给 Hello.Voice 为真的网站。
 	Voice string `json:"voice,omitempty"`
+	// File 是 MofuBot 发送的文件，只发给 Hello.Files 为真的网站。此时 Text 为可选的附带说明。
+	File *ChatFile `json:"file,omitempty"`
 	// Card 是要分享的内容，单独成一条消息。
 	Card *ChatCard `json:"card,omitempty"`
 	// Process 是这条发言的生成过程，只发给 Hello.ChatProcess 为真的网站。

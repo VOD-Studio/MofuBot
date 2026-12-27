@@ -1,6 +1,15 @@
 /** 聊天室里最近的对话，以及它每次看过之后的决定 */
 export interface Observation {
-	messages: { id: string; name: string; self: boolean; automated: boolean; text: string; images: string; at: string }[];
+	messages: {
+		id: string;
+		name: string;
+		self: boolean;
+		automated: boolean;
+		text: string;
+		images: string;
+		files?: string;
+		at: string;
+	}[];
 	looks: { at: string; spoke: boolean; why: string }[];
 	thinking: boolean;
 	private: boolean;

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
 	"net/http"
 	"regexp"
@@ -169,6 +170,8 @@ func (s *Server) widgetRoutes() {
 			"site":           cmp.Or(v.site.Hello.Name, v.site.Name),
 			"max_length":     assistant.MaxMessageRunes,
 			"pictures":       pictures,
+			"files":          assistant.MaxFiles,
+			"max_file_size":  protocol.MaxFileSize,
 		})
 	})
 	handle("GET /pictures/{id}", func(w http.ResponseWriter, r *http.Request, v *visitor) {
@@ -179,6 +182,19 @@ func (s *Server) widgetRoutes() {
 		}
 		w.Header().Set("Content-Type", mime)
 		// 同一个浏览器可能换人登录，不能让后来的人从缓存里看到。
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(data)
+	})
+	handle("GET /files/{id}", func(w http.ResponseWriter, r *http.Request, v *visitor) {
+		data, name, _, err := s.Assistant.Attachment(r.Context(), v.site.ID, v.owner, r.PathValue("id"))
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		// 一律按附件下载，避免在页面源内直接渲染 HTML 或脚本。
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = w.Write(data)
@@ -332,11 +348,12 @@ func (s *Server) widgetRoutes() {
 	})
 	handle("POST /messages", func(w http.ResponseWriter, r *http.Request, v *visitor) {
 		var in struct {
-			ConversationID string   `json:"conversation_id"`
-			Text           string   `json:"text"`
-			Images         []string `json:"images"`
-			PageURL        string   `json:"page_url"`
-			PageTitle      string   `json:"page_title"`
+			ConversationID string              `json:"conversation_id"`
+			Text           string              `json:"text"`
+			Images         []string            `json:"images"`
+			Files          []protocol.ChatFile `json:"files"`
+			PageURL        string              `json:"page_url"`
+			PageTitle      string              `json:"page_title"`
 		}
 		if !v.settings.Widget.Enabled {
 			fail(w, r, errForbidden)
@@ -348,7 +365,8 @@ func (s *Server) widgetRoutes() {
 		}
 		limit := int64(128 << 10)
 		if v.identity != nil {
-			limit += assistant.MaxImages * int64(base64.StdEncoding.EncodedLen(assistant.MaxImageSize)+64)
+			limit += assistant.MaxImages*int64(base64.StdEncoding.EncodedLen(assistant.MaxImageSize)+64) +
+				assistant.MaxFiles*int64(base64.StdEncoding.EncodedLen(assistant.MaxFileSize)+512)
 		}
 		if !decode(w, r, limit, &in) {
 			return
@@ -359,7 +377,7 @@ func (s *Server) widgetRoutes() {
 		}
 		turn, err := s.Assistant.Start(r.Context(), assistant.Request{
 			Site: v.site, Owner: v.owner, Identity: v.identity, Token: v.token,
-			ConversationID: in.ConversationID, Text: in.Text, Images: in.Images, PageURL: in.PageURL, PageTitle: in.PageTitle,
+			ConversationID: in.ConversationID, Text: in.Text, Images: in.Images, Files: in.Files, PageURL: in.PageURL, PageTitle: in.PageTitle,
 		})
 		if err != nil {
 			fail(w, r, err)

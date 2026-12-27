@@ -318,3 +318,55 @@ test("后台查询和申请其他网站的权限", async () => {
 		error: { code: "peer_not_allowed", message: "对方没有开放权限" },
 	});
 });
+
+test("站内聊天支持登记文件能力并双向收发文件", async () => {
+	const received: Record<string, unknown> = {};
+	const outgoing: unknown[] = [];
+	const stopFiles = new AbortController();
+	const replyFile = { name: "summary.txt", data: "data:text/plain;base64,ZG9uZQ==" };
+	let sent = false;
+	const fake = createHttpServer(async (request, response) => {
+		let body = "";
+		for await (const chunk of request) body += chunk;
+		received[request.url ?? ""] = JSON.parse(body);
+		response.setHeader("content-type", "application/json");
+		if (request.url === "/v1/site") response.end(JSON.stringify({ site_id: "s1" }));
+		else if (request.url === "/v1/site/events") {
+			const events = sent ? [] : [{ type: "chat", chat: { id: "c1", room_id: "r1", text: "", file: replyFile } }];
+			sent = true;
+			response.end(JSON.stringify({ events }));
+		} else response.writeHead(204).end();
+	});
+	await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
+	const address = fake.address();
+	assert.ok(address && typeof address !== "string");
+	const site = new MofuBot({
+		endpoint: `http://127.0.0.1:${address.port}`,
+		siteKey,
+		site: { name: "书店", url: "https://books.example", origins: [], files: true },
+		onChat: async (message) => {
+			outgoing.push(message);
+		},
+	});
+	const done = site.run(stopFiles.signal);
+	await until(async () => outgoing.length === 1);
+	await site.chat({
+		room: { id: "r1", name: "闲聊" },
+		message: {
+			id: "m1",
+			sender: { id: "u1", name: "小明" },
+			text: "请看附件",
+			files: [{ name: "note.txt", data: "data:text/plain;base64,aGk=" }],
+			sent_at: "2026-01-01T00:00:00Z",
+		},
+	});
+	stopFiles.abort();
+	await done;
+	fake.closeAllConnections();
+	await new Promise((resolve) => fake.close(resolve));
+	assert.equal((received["/v1/site"] as { files: boolean }).files, true);
+	assert.deepEqual((received["/v1/site/chat"] as { message: { files: unknown[] } }).message.files, [
+		{ name: "note.txt", data: "data:text/plain;base64,aGk=" },
+	]);
+	assert.deepEqual((outgoing[0] as { file: unknown }).file, replyFile);
+});

@@ -46,7 +46,7 @@ func newTelegram(config map[string]string) *telegram {
 }
 
 func (t *telegram) abilities() abilities {
-	return abilities{Pictures: true, Voice: true, Groups: true, Buttons: true}
+	return abilities{Pictures: true, Voice: true, Files: true, Groups: true, Buttons: true}
 }
 func (t *telegram) reachable(string) bool { return true }
 
@@ -109,8 +109,13 @@ type tgMessage struct {
 		Sender *tgChat `json:"sender_chat"`
 		Chat   *tgChat `json:"chat"`
 	} `json:"forward_origin"`
-	Photo   []tgFile `json:"photo"`
-	Voice   *tgFile  `json:"voice"`
+	Photo    []tgFile `json:"photo"`
+	Voice    *tgFile  `json:"voice"`
+	Document *struct {
+		tgFile
+		Name string `json:"file_name"`
+		MIME string `json:"mime_type"`
+	} `json:"document"`
 	Sticker *struct {
 		tgFile
 		Emoji    string  `json:"emoji"`
@@ -419,13 +424,13 @@ func (t *telegram) incoming(ctx context.Context, m *tgMessage, fresh bool) (in p
 			name = f.Chat.Title
 		}
 		// 转发的话不是这个人说的，里面 @ 了谁也不算。
-		in.Message.Forward = []protocol.ForwardedMessage{{Name: name, Text: in.Message.Text, Images: in.Message.Images}}
-		in.Message.Text, in.Message.Images, in.Message.Mentioned = "", nil, false
+		in.Message.Forward = []protocol.ForwardedMessage{{Name: name, Text: in.Message.Text, Images: in.Message.Images, Files: in.Message.Files}}
+		in.Message.Text, in.Message.Images, in.Message.Files, in.Message.Mentioned = "", nil, nil, false
 	}
-	return in, len(in.Message.Forward) > 0 || strings.TrimSpace(in.Message.Text) != "" || len(in.Message.Images) > 0 || in.Message.Voice != ""
+	return in, len(in.Message.Forward) > 0 || strings.TrimSpace(in.Message.Text) != "" || len(in.Message.Images) > 0 || len(in.Message.Files) > 0 || in.Message.Voice != ""
 }
 
-// attach 取回图片、表情和语音。取不到时写成文字，不丢掉整条消息。
+// attach 取回图片、表情、语音和文件。取不到时写成文字，不丢掉整条消息。
 func (t *telegram) attach(ctx context.Context, m *tgMessage, out *protocol.ChatMessage) {
 	get := func(f tgFile, label string) []byte {
 		data, err := t.file(ctx, f)
@@ -459,6 +464,20 @@ func (t *telegram) attach(ctx context.Context, m *tgMessage, out *protocol.ChatM
 			out.Voice = dataURL("audio/ogg", data)
 		}
 	}
+	if d := m.Document; d != nil && len(out.Files) < protocol.MaxChatFiles {
+		name := strings.TrimSpace(d.Name)
+		label := "［文件］"
+		if name != "" {
+			label = "［文件：" + protocol.CleanFileName(name) + "］"
+		}
+		if data := get(d.tgFile, label); len(data) > 0 {
+			kind := d.MIME
+			if kind == "" {
+				kind = detectMIME(name, data)
+			}
+			out.Files = append(out.Files, protocol.NewChatFile(name, kind, data))
+		}
+	}
 }
 
 func (t *telegram) file(ctx context.Context, f tgFile) ([]byte, error) {
@@ -483,6 +502,16 @@ func (t *telegram) send(ctx context.Context, out outgoing) (string, error) {
 	if out.Typing {
 		var done bool
 		return "", t.call(ctx, "sendChatAction", merge(values, "action", "typing"), &done)
+	}
+	if out.File != nil {
+		name, _, data, err := out.File.Decode()
+		if err != nil {
+			return "", err
+		}
+		if caption := strings.TrimSpace(out.plain()); caption != "" {
+			values["caption"] = caption
+		}
+		return t.upload(ctx, "sendDocument", "document", name, data, values)
 	}
 	if out.Voice != "" {
 		mime, data, err := decode(out.Voice)

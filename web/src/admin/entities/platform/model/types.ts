@@ -12,7 +12,7 @@ export interface PlatformKind {
 	scan: boolean;
 	/** 由 MofuBot 生成密钥 */
 	key: boolean;
-	abilities: { pictures: boolean; voice: boolean; groups: boolean; buttons: boolean };
+	abilities: { pictures: boolean; voice: boolean; files: boolean; groups: boolean; buttons: boolean };
 }
 export interface PlatformAccount {
 	id: string;

@@ -37,6 +37,14 @@ type StoredMessage struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// Attachment 是对话消息里附带的一个文件。
+type Attachment struct {
+	Name string `json:"name"`
+	MIME string `json:"mime"`
+	Size int64  `json:"size"`
+	Path string `json:"path"`
+}
+
 // Extra 是消息的附加内容。
 type Extra struct {
 	Sources []Source `json:"sources,omitempty"`
@@ -48,8 +56,12 @@ type Extra struct {
 	StickerCredit *Source `json:"sticker_credit,omitempty"`
 	// Pictures 是图片在本服务上的路径，用户消息里是他发来的，回答里是生成的。
 	Pictures []string `json:"pictures,omitempty"`
+	// Files 是消息附带的文件，用户消息里是他发来的，回答里是 MofuBot 发出的。
+	Files []Attachment `json:"files,omitempty"`
 	// Seen 是用户发来的图片的文字描述。
 	Seen string `json:"seen,omitempty"`
+	// Read 是用户发来的文件的内容摘要。
+	Read string `json:"read,omitempty"`
 }
 
 // withoutThoughts 返回用来保存的副本：思考只在回答时展示，内容不写入历史。
@@ -154,6 +166,9 @@ func (a *Assistant) saveMessage(ctx context.Context, conversationID, role, text 
 // picturePath 是图片在消息里的写法，窗口取出编号后带着身份读取，不能直接打开。
 const picturePath = "/v1/pictures/"
 
+// attachmentPath 是文件在消息里的写法，窗口取出编号后带着身份下载，不能直接打开。
+const attachmentPath = "/v1/files/"
+
 func (a *Assistant) savePicture(ctx context.Context, conversationID, mime string, data []byte) (string, error) {
 	id := newID()
 	_, err := a.DB.Write.ExecContext(ctx, `INSERT INTO pictures (id, conversation_id, mime, data, created_at) VALUES (?, ?, ?, ?, ?)`, id, conversationID, mime, data, time.Now().Unix())
@@ -167,6 +182,21 @@ func (a *Assistant) Picture(ctx context.Context, siteID, owner, id string) (data
 		err = store.ErrNotFound
 	}
 	return data, mime, err
+}
+
+func (a *Assistant) saveAttachment(ctx context.Context, conversationID, name, mime string, data []byte) (Attachment, error) {
+	id := newID()
+	_, err := a.DB.Write.ExecContext(ctx, `INSERT INTO attachments (id, conversation_id, name, mime, data, created_at) VALUES (?, ?, ?, ?, ?, ?)`, id, conversationID, name, mime, data, time.Now().Unix())
+	return Attachment{Name: name, MIME: mime, Size: int64(len(data)), Path: attachmentPath + id}, err
+}
+
+// Attachment 读取对话里的文件，只有对话的所有者能读到。
+func (a *Assistant) Attachment(ctx context.Context, siteID, owner, id string) (data []byte, name, mime string, err error) {
+	err = a.DB.Read.QueryRowContext(ctx, `SELECT a.data, a.name, a.mime FROM attachments a JOIN conversations c ON c.id = a.conversation_id WHERE a.id = ? AND c.site_id = ? AND c.owner = ?`, id, siteID, owner).Scan(&data, &name, &mime)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = store.ErrNotFound
+	}
+	return data, name, mime, err
 }
 
 // Notify 主动写入一条消息并标记未读，对话已经不存在时另开一段。返回实际写入的对话。

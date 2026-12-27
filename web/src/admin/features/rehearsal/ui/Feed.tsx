@@ -6,7 +6,7 @@ import { Voice } from "#admin/shared/ui/voice.tsx";
 import type { Rehearsal } from "../model/types.ts";
 
 /** 它说的话。mine 时靠右，用在聊天室里 */
-export function Said({ texts, sticker, pictures, voice, voice_text, mine, why }: Partial<Rehearsal> & { mine?: boolean }) {
+export function Said({ texts, sticker, pictures, files, voice, voice_text, mine, why }: Partial<Rehearsal> & { mine?: boolean }) {
 	return (
 		<div className={cn("pop flex min-w-0 flex-col gap-1.5", mine ? "items-end pl-12" : "items-start")}>
 			{texts?.map((text, i) => (
@@ -17,6 +17,17 @@ export function Said({ texts, sticker, pictures, voice, voice_text, mine, why }:
 			{voice && <Voice src={voice} text={voice_text} mine={mine} />}
 			{pictures?.map((src) => (
 				<img key={src} src={src} alt="它画的图" className="max-h-56 rounded-3xl" />
+			))}
+			{files?.map((f, i) => (
+				<a
+					key={`${f.name}-${i}`}
+					href={f.data}
+					download={f.name}
+					className={cn("bubble flex items-center gap-2 underline-offset-4 hover:underline", mine && "mine")}
+				>
+					<span>📎</span>
+					<span className="truncate">{f.name}</span>
+				</a>
 			))}
 			{sticker && (
 				// 自己的表情是服务内的路径，插件给的是完整地址

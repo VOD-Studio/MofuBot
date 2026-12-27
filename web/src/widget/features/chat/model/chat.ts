@@ -1,6 +1,7 @@
 import {
 	type Api,
 	ApiError,
+	type Attachment,
 	type Command,
 	type Confirmation,
 	type Conversation,
@@ -8,6 +9,7 @@ import {
 	type Memories,
 	type StoredMessage,
 	type TurnEvent,
+	type UploadFile,
 } from "../api/client.ts";
 import type { Step } from "./steps.ts";
 
@@ -225,6 +227,10 @@ export class Chat {
 		return this.#api.picture(path);
 	}
 
+	file(path: string) {
+		return this.#api.file(path);
+	}
+
 	async loadMemories() {
 		this.#set({ memories: await this.#api.json<Memories>("GET", "/memories") });
 	}
@@ -246,17 +252,30 @@ export class Chat {
 		this.#set({ history: (this.state.history ?? []).filter((c) => c.id !== id) });
 	}
 
-	/** images 使用 data URL */
-	async send(text: string, images: string[] = []) {
+	/** images 和 files.data 使用 data URL */
+	async send(text: string, images: string[] = [], files: UploadFile[] = []) {
 		const value = text.trim();
-		if ((!value && images.length === 0) || this.state.busy) return;
-		const asked = { ...empty("user", value), extra: { pictures: images } };
+		if ((!value && images.length === 0 && files.length === 0) || this.state.busy) return;
+		const previewFiles: Attachment[] = files.map((f) => ({
+			name: f.name,
+			mime: f.data.slice(5, f.data.indexOf(";")) || "application/octet-stream",
+			size: f.size ?? 0,
+			path: "",
+		}));
+		const asked = {
+			...empty("user", value),
+			extra: {
+				...(images.length > 0 ? { pictures: images } : {}),
+				...(previewFiles.length > 0 ? { files: previewFiles } : {}),
+			},
+		};
 		this.#set({ messages: [...this.state.messages, asked, empty("assistant")], busy: true, history: null });
 		this.#received = -1;
 		const body = {
 			conversation_id: this.state.conversationId,
 			text: value,
 			images,
+			files: files.map(({ name, data }) => ({ name, data })),
 			page_url: location.href,
 			page_title: document.title,
 		};

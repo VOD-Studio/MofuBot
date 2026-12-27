@@ -573,7 +573,7 @@ func (s *Service) Reach(id string) chat.Reach {
 	}
 	account, status := r.view()
 	can := r.adapter.abilities()
-	return chat.Reach{Platform: label(account), Online: status.State == stateOnline && r.adapter.reachable(room), Pictures: can.Pictures, Voice: can.Voice, Persona: account.PersonaID, PersonaSince: account.PersonaSince, Stickers: account.Stickers, Remember: account.Remember}
+	return chat.Reach{Platform: label(account), Online: status.State == stateOnline && r.adapter.reachable(room), Pictures: can.Pictures, Voice: can.Voice, Files: can.Files, Persona: account.PersonaID, PersonaSince: account.PersonaSince, Stickers: account.Stickers, Remember: account.Remember}
 }
 
 // label 是告诉模型和后台的平台名称。对外接口用管理员取的名字，它说明了消息从哪里来。
@@ -667,6 +667,13 @@ func (s *Service) remember(ctx context.Context, siteID, room, id string, out out
 		text = "［表情包］"
 	case out.Image != "":
 		text = "［图片］"
+	case out.File != nil:
+		label := "［文件：" + protocol.CleanFileName(out.File.Name) + "］"
+		if text != "" {
+			text += "\n" + label
+		} else {
+			text = label
+		}
 	}
 	return s.Chat.Receive(ctx, current, protocol.ChatIncoming{Room: protocol.ChatRoom{ID: room, Direct: direct}, Message: protocol.ChatMessage{
 		ID: id, Sender: protocol.ChatSender{ID: "mofubot", Name: "MofuBot", Self: true}, Text: text, ReplyTo: out.ReplyTo,

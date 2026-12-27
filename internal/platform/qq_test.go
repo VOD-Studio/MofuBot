@@ -102,6 +102,9 @@ func TestQQ(t *testing.T) {
 		data, _ := base64.StdEncoding.DecodeString(pixel)
 		_, _ = w.Write(data)
 	})
+	mux.HandleFunc("GET /doc", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "qq doc text")
+	})
 	mux.HandleFunc("POST /v2/", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -140,10 +143,16 @@ func TestQQ(t *testing.T) {
 		t.Error("没有人说话时不能主动发言")
 	}
 	push(2, "GROUP_AT_MESSAGE_CREATE", map[string]any{"id": "m1", "content": " 看看这个 ", "group_openid": "G", "timestamp": "2026-01-01T00:00:00+08:00",
-		"author": map[string]string{"member_openid": "ABCD1234"}, "attachments": []map[string]string{{"content_type": "image/gif", "url": server.URL + "/image"}}})
+		"author": map[string]string{"member_openid": "ABCD1234"}, "attachments": []map[string]any{
+			{"content_type": "image/gif", "url": server.URL + "/image"},
+			{"content_type": "text/plain", "filename": "note.txt", "size": 11, "url": server.URL + "/doc"},
+		}})
 	in := next(t, box.messages)
-	if in.Room.ID != "group/G" || in.Message.Text != "看看这个" || !in.Message.Mentioned || in.Message.Sender.Name != "QQ 用户 1234" || len(in.Message.Images) != 1 {
+	if in.Room.ID != "group/G" || in.Message.Text != "看看这个" || !in.Message.Mentioned || in.Message.Sender.Name != "QQ 用户 1234" || len(in.Message.Images) != 1 || len(in.Message.Files) != 1 {
 		t.Fatalf("转换不正确：%+v", in)
+	}
+	if name, _, data, err := in.Message.Files[0].Decode(); err != nil || name != "note.txt" || string(data) != "qq doc text" {
+		t.Fatalf("QQ 文件解码不正确：name=%q data=%q err=%v", name, data, err)
 	}
 
 	send := func(o protocol.ChatOutgoing) error {
@@ -167,10 +176,16 @@ func TestQQ(t *testing.T) {
 	if message.body["msg_type"] != 7.0 || message.body["msg_seq"] != 3.0 {
 		t.Errorf("图片消息不正确：%+v", message.body)
 	}
-	for range 2 {
-		if err := send(protocol.ChatOutgoing{Text: "嗯"}); err != nil {
-			t.Fatal(err)
-		}
+	outFile := protocol.NewChatFile("export.txt", "text/plain", []byte("hi qq"))
+	if err := send(protocol.ChatOutgoing{File: &outFile}); err != nil {
+		t.Fatal(err)
+	}
+	fUp, fMsg := next(t, out), next(t, out)
+	if fUp.body["file_type"] != 4.0 || fUp.body["file_name"] != "export.txt" || fMsg.body["msg_type"] != 7.0 {
+		t.Errorf("文件发送不正确：up=%+v msg=%+v", fUp.body, fMsg.body)
+	}
+	if err := send(protocol.ChatOutgoing{Text: "嗯"}); err != nil {
+		t.Fatal(err)
 	}
 	if q.reachable("group/G") || send(protocol.ChatOutgoing{Text: "再说一句"}) == nil {
 		t.Error("一条消息最多回复 5 次")

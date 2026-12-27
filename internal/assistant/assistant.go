@@ -110,6 +110,8 @@ type Scope struct {
 	AddPicture func(ctx context.Context, mime string, data []byte) error
 	// AddVoice 让回答附带一段语音，text 是说的内容，当前场景不能发语音时为空。
 	AddVoice func(text, mime string, data []byte)
+	// AddFile 让回答附带一个文件，当前场景不能发文件时为空。
+	AddFile func(ctx context.Context, name, mime string, data []byte) error
 }
 
 // Speaker 是聊天室里的一个人。
@@ -148,7 +150,9 @@ type Request struct {
 	ConversationID string
 	Text           string
 	// Images 是随消息发来的图片，使用 data URL，只接受登录用户的。
-	Images    []string
+	Images []string
+	// Files 是随消息发来的文件，只接受登录用户的。
+	Files     []protocol.ChatFile
 	PageURL   string
 	PageTitle string
 }
@@ -173,15 +177,22 @@ func (a *Assistant) Wait(ctx context.Context) {
 // Start 保存用户消息并在后台开始回答。
 func (a *Assistant) Start(ctx context.Context, req Request) (*Turn, error) {
 	req.Text = strings.TrimSpace(req.Text)
-	if (req.Text == "" && len(req.Images) == 0) || utf8.RuneCountInString(req.Text) > MaxMessageRunes {
+	if (req.Text == "" && len(req.Images) == 0 && len(req.Files) == 0) || utf8.RuneCountInString(req.Text) > MaxMessageRunes {
 		return nil, fmt.Errorf("%w: 消息必须为 1-%d 字", ErrInvalid, MaxMessageRunes)
 	}
 	sent, err := parsePictures(req.Images)
 	if err != nil {
 		return nil, err
 	}
+	uploaded, err := parseFiles(req.Files)
+	if err != nil {
+		return nil, err
+	}
 	if len(sent) > 0 && req.Identity == nil {
 		return nil, fmt.Errorf("%w: 登录后才能发图片", ErrInvalid)
+	}
+	if len(uploaded) > 0 && req.Identity == nil {
+		return nil, fmt.Errorf("%w: 登录后才能发文件", ErrInvalid)
 	}
 	if !a.Models.Ready(ctx, models.TaskChat) {
 		return nil, models.ErrNotConfigured
@@ -201,7 +212,11 @@ func (a *Assistant) Start(ctx context.Context, req Request) (*Turn, error) {
 	if req.ConversationID != "" {
 		c, err = a.Conversation(ctx, req.Site.ID, req.Owner, req.ConversationID)
 	} else {
-		c, err = a.createConversation(ctx, req.Site.ID, req.Owner, cmp.Or(req.Text, "图片"))
+		fallbackTitle := "图片"
+		if len(sent) == 0 && len(uploaded) > 0 {
+			fallbackTitle = uploaded[0].name
+		}
+		c, err = a.createConversation(ctx, req.Site.ID, req.Owner, cmp.Or(req.Text, fallbackTitle))
 	}
 	if err != nil {
 		return nil, err
@@ -239,6 +254,14 @@ func (a *Assistant) Start(ctx context.Context, req Request) (*Turn, error) {
 		path, err = a.savePicture(ctx, c.ID, p.mime, p.data)
 		extra.Pictures, images = append(extra.Pictures, path), append(images, dataURL(p.mime, p.data))
 	}
+	for _, uf := range uploaded {
+		if err != nil {
+			break
+		}
+		var att Attachment
+		att, err = a.saveAttachment(ctx, c.ID, uf.name, uf.mime, uf.data)
+		extra.Files = append(extra.Files, att)
+	}
 	var asked int64
 	if err == nil {
 		asked, err = a.saveMessage(ctx, c.ID, "user", req.Text, extra)
@@ -247,13 +270,13 @@ func (a *Assistant) Start(ctx context.Context, req Request) (*Turn, error) {
 		release()
 		return nil, err
 	}
-	r := &run{Assistant: a, turn: turn, req: req, conversation: c, settings: config, persona: p, asked: asked, images: images}
+	r := &run{Assistant: a, turn: turn, req: req, conversation: c, settings: config, persona: p, asked: asked, images: images, uploaded: uploaded}
 	moodKey := mood.WidgetKey(req.Site.ID, req.Owner, "")
 	r.scope = Scope{
 		SiteID: req.Site.ID, ConversationID: c.ID, Owner: req.Owner, Identity: req.Identity,
 		Admin: req.Identity != nil && req.Identity.Admin, Persona: p,
 		Direct: true, Scene: "widget", Text: req.Text, CleanText: CleanText(req.Text), MoodKey: moodKey,
-		SetSticker: r.setSticker, AddPicture: r.addPicture,
+		SetSticker: r.setSticker, AddPicture: r.addPicture, AddFile: r.addFile,
 		RecordEmotion: func(feeling, tone, cue string) {
 			a.Moods.ApplyTurn(ctx, moodKey, p, mood.TurnEmotion{Feeling: feeling, Tone: tone, Cue: cue})
 		},
@@ -316,6 +339,8 @@ type run struct {
 	asked    int64
 	images   []string
 	seenText string
+	uploaded []uploadedFile
+	readText string
 
 	mu    sync.Mutex
 	extra Extra
@@ -348,6 +373,8 @@ type run struct {
 	trace   Trace
 	// drawn 是本轮画好、还没有随发布交给网站的图片，使用 data URL。
 	drawn []string
+	// sentFiles 是聊天室这一轮要发出的文件。
+	sentFiles []protocol.ChatFile
 	// own 判断能否使用以 MofuBot 账号执行的功能，commit 在执行前调用，返回 false 表示本轮已被打断。
 	own       func(protocol.Function) bool
 	commit    func() bool
@@ -395,7 +422,7 @@ func (r *run) execute(ctx context.Context, past []StoredMessage) {
 		extra.Steps = r.process.steps
 	}
 	r.mu.Unlock()
-	attached := extra.Sticker != "" || len(extra.Pictures) > 0
+	attached := extra.Sticker != "" || len(extra.Pictures) > 0 || len(extra.Files) > 0
 	if reply == "" && err == nil && !attached {
 		err = errors.New("模型没有返回内容")
 	}
@@ -418,6 +445,7 @@ func (r *run) execute(ctx context.Context, past []StoredMessage) {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
 			defer cancel()
 			r.describe(ctx)
+			r.saveReadSummary(ctx)
 			if err := r.summarize(ctx, r.conversation); err != nil {
 				slog.Warn("概括对话失败", "conversation", r.conversation.ID, "error", err)
 			}
@@ -517,7 +545,23 @@ func (r *run) reply(ctx context.Context, past []StoredMessage) (string, error) {
 	if note != "" {
 		notes = append(notes, note)
 	}
-	asking := llm.Message{Role: llm.RoleUser, Parts: append(pictures(images), llm.Part{Text: r.contextBlock(r.Moods.Line(ctx, r.scope.MoodKey, r.persona), notes) + r.req.Text})}
+	fileBlocks, fileImages, nativeFiles, fileNote := r.readFiles(ctx, past)
+	if fileNote != "" {
+		notes = append(notes, fileNote)
+	}
+	images = append(images, fileImages...)
+	parts := pictures(images)
+	for _, f := range nativeFiles {
+		file := f
+		parts = append(parts, llm.Part{File: &file})
+	}
+	body := r.contextBlock(r.Moods.Line(ctx, r.scope.MoodKey, r.persona), notes)
+	if len(fileBlocks) > 0 {
+		body += strings.Join(fileBlocks, "\n\n") + "\n\n"
+	}
+	body += r.req.Text
+	parts = append(parts, llm.Part{Text: body})
+	asking := llm.Message{Role: llm.RoleUser, Parts: parts}
 	messages := append(history(past), asking)
 	messages = mergeUsers(messages)
 	return r.converse(ctx, systemPrompt(r.persona, r.req.Site.Hello, overview, r.hidden, r.settings.Prompt(settings.PromptWindow, WindowRules)), messages, toolbox)
@@ -552,6 +596,7 @@ func (r *run) converse(ctx context.Context, system string, messages []llm.Messag
 	if r.subtask {
 		steps = subtaskSteps
 	}
+	retriedFiles := false
 	for step := range steps {
 		stepText, thought, answered := false, false, time.Time{}
 		asked := time.Now()
@@ -590,6 +635,12 @@ func (r *run) converse(ctx context.Context, system string, messages []llm.Messag
 		})
 		r.settle()
 		if err != nil {
+			if !retriedFiles && reply.Len() == 0 && hasNativeFiles(messages) && isFileRejected(err) {
+				slog.Warn("模型接口拒绝文件块，退回文字说明重试", "site", r.req.Site.ID, "error", err)
+				retriedFiles = true
+				messages = stripNativeFiles(messages)
+				continue
+			}
 			return reply.String(), err
 		}
 		if resp.Thought && !thought {

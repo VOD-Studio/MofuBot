@@ -73,7 +73,7 @@ func sitePrompt(h protocol.Hello, overview []knowledge.TypeCount, hidden []Tool)
 		slices.Sort(names)
 		fmt.Fprintf(&b, "还有很多功能没有直接列出，先用 %s 查找，再用 %s 调用。功能分组：%s。\n", toolFindFunctions, toolCallFunction, strings.Join(names, "，"))
 	}
-	b.WriteString("</网站>\n\n你能做什么以手上的工具和看到的内容为准：有联网检索就能查站外和近期的事，有画图工具就能画图，消息里附有图片或图片描述就说明你看得到。不要凭印象说自己做不到，也不要答应没有工具的事。\n")
+	b.WriteString("</网站>\n\n你能做什么以手上的工具和看到的内容为准：有联网检索就能查站外和近期的事，有画图工具就能画图，有发送文件工具就能把内容整理成文件发给对方，消息里附有图片、图片描述或文件内容就说明你看得到。不要凭印象说自己做不到，也不要答应没有工具的事。\n")
 	return b.String()
 }
 
@@ -143,6 +143,13 @@ func history(stored []StoredMessage) []llm.Message {
 			}
 			if len(m.Data.Pictures) > 0 {
 				out = append(out, llm.UserText("（系统记录：你的上一条回答附了一张画好的图片）"))
+			}
+			if len(m.Data.Files) > 0 {
+				names := make([]string, len(m.Data.Files))
+				for i, f := range m.Data.Files {
+					names[i] = f.Name
+				}
+				out = append(out, llm.UserText("（系统记录：你的上一条回答附了文件："+strings.Join(names, "、")+"）"))
 			}
 			if text == "" {
 				text = "（没有文字回答）"

@@ -15,6 +15,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/assistant"
 	"github.com/VOD-Studio/mofubot/internal/llm"
 	"github.com/VOD-Studio/mofubot/internal/rpc"
+	"github.com/VOD-Studio/mofubot/protocol"
 	"github.com/VOD-Studio/mofubot/sdk/plugin"
 )
 
@@ -105,19 +106,42 @@ func (a active) run(ctx context.Context, s assistant.Scope, method string, param
 		}
 		return "", &assistant.ToolError{Status: "error", Message: message}
 	}
-	if out.Image == "" {
-		return out.Text, nil
-	}
-	if problem := unusable(out.Image); problem != "" {
-		slog.Warn("插件给的图片不能用", "plugin", a.id, "method", method, "reason", problem, "bytes", len(out.Image))
-		if out.Text == "" {
-			return "", &assistant.ToolError{Status: "error", Message: "图片没有发出来：" + problem}
+	if out.Image != "" {
+		if problem := unusable(out.Image); problem != "" {
+			slog.Warn("插件给的图片不能用", "plugin", a.id, "method", method, "reason", problem, "bytes", len(out.Image))
+			if out.Text == "" && out.File == nil {
+				return "", &assistant.ToolError{Status: "error", Message: "图片没有发出来：" + problem}
+			}
+			out.Text = strings.TrimSpace(out.Text + "\n（图片没有发出来：" + problem + "）")
+		} else {
+			s.SetSticker(out.Image, nil)
+			if out.Text == "" && out.File == nil && (method == plugin.MethodTool || !s.Room) {
+				out.Text = "图片已附在回答中"
+			}
 		}
-		return out.Text + "\n（图片没有发出来：" + problem + "）", nil
 	}
-	s.SetSticker(out.Image, nil)
-	if out.Text == "" && (method == plugin.MethodTool || !s.Room) {
-		out.Text = "图片已附在回答中"
+	if out.File != nil {
+		name, mime, data, err := protocol.ChatFile{Name: out.File.Name, Data: out.File.Data}.Decode()
+		var problem string
+		switch {
+		case err != nil:
+			problem = err.Error()
+		case s.AddFile == nil:
+			problem = "当前渠道不支持发文件"
+		default:
+			if err := s.AddFile(ctx, name, mime, data); err != nil {
+				problem = err.Error()
+			}
+		}
+		if problem != "" {
+			slog.Warn("插件给的文件不能用", "plugin", a.id, "method", method, "reason", problem)
+			if out.Text == "" {
+				return "", &assistant.ToolError{Status: "error", Message: "文件没有发出来：" + problem}
+			}
+			out.Text = strings.TrimSpace(out.Text + "\n（文件没有发出来：" + problem + "）")
+		} else if out.Text == "" && (method == plugin.MethodTool || !s.Room) {
+			out.Text = "文件已附在回答中"
+		}
 	}
 	return out.Text, nil
 }

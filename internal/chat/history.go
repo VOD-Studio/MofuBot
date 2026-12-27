@@ -62,7 +62,7 @@ func (s *Service) find(ctx context.Context, siteID, roomID string, blocked []str
 	}
 	var hits []hit
 	for _, m := range all {
-		text := strings.TrimSpace(m.Text + " " + m.Images)
+		text := strings.TrimSpace(m.Text + " " + m.Images + " " + m.Files)
 		if text == "" || (q.before > 0 && m.Seq >= q.before) || m.Seq <= forgotten[m.Sender.ID] || settings.Blocked(text, blocked) ||
 			(q.without != "" && strings.TrimSpace(m.Text) == q.without) ||
 			(!q.from.IsZero() && m.SentAt.Before(q.from)) || (!q.to.IsZero() && !m.SentAt.Before(q.to)) ||
@@ -111,6 +111,9 @@ func written(messages []Message, loc *time.Location) string {
 		fmt.Fprintf(&b, "%s %s：%s", m.SentAt.In(loc).Format("01-02 15:04"), who, clip(m.Text, lineLimit))
 		if m.Images != "" {
 			b.WriteString("［图片：" + m.Images + "］")
+		}
+		if m.Files != "" {
+			b.WriteString("［文件：" + clip(m.Files, lineLimit) + "］")
 		}
 		b.WriteByte('\n')
 	}

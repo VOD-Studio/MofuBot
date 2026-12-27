@@ -62,6 +62,8 @@ func main() {
 			return plugin.Result{Text: args, Image: "data:image/png;base64," + strings.Repeat("A", 4<<20)}, nil
 		}}, {CommandInfo: plugin.CommandInfo{Name: "card", Description: "画一张卡片"}, Run: func(ctx context.Context, args string, _ plugin.Scope) (plugin.Result, error) {
 			return host.Render(ctx, plugin.HostRenderParams{HTML: "<b>" + args + "</b>", Width: 300})
+		}}, {CommandInfo: plugin.CommandInfo{Name: "doc", Description: "返回一个文件"}, Run: func(_ context.Context, args string, _ plugin.Scope) (plugin.Result, error) {
+			return plugin.Result{Text: args, File: &plugin.File{Name: "probe.txt", Data: "data:text/plain;base64,aGVsbG8gcGx1Z2lu"}}, nil
 		}}},
 		Models: []plugin.Model{{ModelInfo: plugin.ModelInfo{ID: "echo", Label: "复读"},
 			Generate: func(_ context.Context, p plugin.ProviderConfig, r plugin.Request, emit func(plugin.Delta)) (*plugin.Response, error) {

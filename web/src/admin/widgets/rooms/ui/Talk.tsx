@@ -47,13 +47,13 @@ export function Talk({ base, site, room }: { base: string; site: Site; room: Cha
 						{list.map((m, i) => (
 							<div key={m.id} className="flex flex-col gap-3.5">
 								{m.self ? (
-									<Said mine texts={[m.text || m.images || "（发了图片）"]} why={m.why} />
+									<Said mine texts={[m.text || m.images || (m.files ? `（文件）${m.files}` : "（发了图片）")]} why={m.why} />
 								) : (
 									<div className="flex min-w-0 gap-2.5 pr-8">
 										<Die name={m.name} round size={38} className={cn(list[i - 1]?.name === m.name && "invisible")} />
 										<div className="min-w-0">
 											{list[i - 1]?.name !== m.name && <p className="text-[13px] text-mut">{m.name}</p>}
-											<p className="bubble">{m.text || `（图片）${m.images}`}</p>
+											<p className="bubble">{m.text || (m.files ? `（文件）${m.files}` : `（图片）${m.images}`)}</p>
 										</div>
 									</div>
 								)}

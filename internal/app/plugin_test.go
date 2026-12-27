@@ -444,3 +444,43 @@ func TestPluginPictureThatCannotBeSent(t *testing.T) {
 		t.Fatalf("文字应保留：%+v", m.Text)
 	}
 }
+
+func TestPluginFileResult(t *testing.T) {
+	r := newChatRoom(t)
+	r.installProbe()
+
+	// 未声明 files 能力时提示原因。
+	r.say("小明", "/doc 附上文档", nil)
+	if m := r.next(); m.Text != "附上文档\n（文件没有发出来：当前渠道不支持发文件）" || m.File != nil {
+		t.Fatalf("渠道不支持发文件时应说明原因：%+v", m)
+	}
+
+	// 声明 files 能力后，插件返回的文件应随回复发出。
+	r.site.Hello.Files = true
+	r.say("小明", "/doc 给你", nil)
+	fileMsg := r.next()
+	if fileMsg.File == nil {
+		t.Fatalf("未收到插件发出的文件：%+v", fileMsg)
+	}
+	name, _, data, err := fileMsg.File.Decode()
+	if err != nil || name != "probe.txt" || string(data) != "hello plugin" {
+		t.Fatalf("插件文件内容不符：name=%q data=%q err=%v", name, data, err)
+	}
+	if m := r.next(); m.Text != "给你" {
+		t.Fatalf("应收到附带文字：%+v", m)
+	}
+
+	// 网页窗口中也能收到插件返回的文件并按身份下载。
+	alice := r.user("alice")
+	done := last(t, alice.say("", "/doc", nil), assistant.EventDone)
+	if done.Data == nil || len(done.Data.Files) != 1 || done.Data.Files[0].Name != "probe.txt" {
+		t.Fatalf("窗口未收到插件文件：%+v", done.Data)
+	}
+	fileID := done.Data.Files[0].Path[strings.LastIndex(done.Data.Files[0].Path, "/")+1:]
+	resp := alice.request("GET", "/files/"+fileID, nil)
+	got, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(got) != "hello plugin" {
+		t.Fatalf("下载插件文件失败：status=%d body=%q", resp.StatusCode, got)
+	}
+}

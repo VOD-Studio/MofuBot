@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,6 +47,29 @@ func anthropicMessages(messages []Message) []map[string]any {
 			case p.Image != "":
 				if mime, data, ok := splitDataURL(p.Image); ok {
 					content = append(content, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": mime, "data": data}})
+				}
+			case p.File != nil:
+				if mime, data, ok := splitDataURL(p.File.Data); ok {
+					switch {
+					case mime == "application/pdf":
+						doc := map[string]any{"type": "document", "source": map[string]any{"type": "base64", "media_type": mime, "data": data}}
+						if p.File.Name != "" {
+							doc["title"] = p.File.Name
+						}
+						content = append(content, doc)
+					case strings.HasPrefix(mime, "image/"):
+						content = append(content, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": mime, "data": data}})
+					case strings.HasPrefix(mime, "text/"):
+						if raw, err := base64.StdEncoding.DecodeString(data); err == nil {
+							doc := map[string]any{"type": "document", "source": map[string]any{"type": "text", "media_type": "text/plain", "data": string(raw)}}
+							if p.File.Name != "" {
+								doc["title"] = p.File.Name
+							}
+							content = append(content, doc)
+						}
+					default:
+						content = append(content, map[string]any{"type": "text", "text": "［文件：" + p.File.Name + "（" + mime + "）］"})
+					}
 				}
 			case p.Text != "":
 				content = append(content, map[string]any{"type": "text", "text": p.Text})
