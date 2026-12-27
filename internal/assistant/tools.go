@@ -192,7 +192,7 @@ func (r *run) runTool(ctx context.Context, t *Tool, c llm.ToolCall) (string, boo
 	}
 	emit(status, "")
 	r.step(Step{Kind: "tool", Name: c.Name, Status: status, Input: string(c.Arguments), Output: content + cause, MS: time.Since(started).Milliseconds()})
-	r.Assistant.EmitEvent(HostEvent{
+	r.EmitEvent(HostEvent{
 		Name:  "tool.completed",
 		Scope: r.scope,
 		Data:  map[string]any{"tool": c.Name, "status": status, "duration_ms": time.Since(started).Milliseconds()},
