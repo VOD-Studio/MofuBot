@@ -363,7 +363,7 @@ func composeInstructions(in instructionInput) string {
 func composeZH(in instructionInput) string {
 	var parts []string
 	if in.BaseManner != "" && sameLangText(in.BaseManner, "zh") {
-		parts = append(parts, "保持原本声线特点（"+in.BaseManner+"）")
+		parts = append(parts, in.BaseManner)
 	}
 	if in.EmpathyMode == empathyComfort {
 		parts = append(parts, "对方此刻心情低落，请用轻柔、温暖、耐心安慰的语气说话，不要带嬉笑感")
@@ -418,7 +418,7 @@ func composeZH(in instructionInput) string {
 func composeEN(in instructionInput) string {
 	var parts []string
 	if in.BaseManner != "" && sameLangText(in.BaseManner, "en") {
-		parts = append(parts, "Keep the natural voice identity ("+in.BaseManner+")")
+		parts = append(parts, in.BaseManner)
 	}
 	if in.EmpathyMode == empathyComfort {
 		parts = append(parts, "Speak softly, gently, and reassuringly to comfort the listener; avoid playful laughter")
@@ -474,7 +474,7 @@ func composeEN(in instructionInput) string {
 func composeJA(in instructionInput) string {
 	var parts []string
 	if in.BaseManner != "" && sameLangText(in.BaseManner, "ja") {
-		parts = append(parts, "元の声質を保ちつつ（"+in.BaseManner+"）")
+		parts = append(parts, in.BaseManner)
 	}
 	if in.EmpathyMode == empathyComfort {
 		parts = append(parts, "相手を安心させるように、優しく落ち着いたトーンで寄り添って話す")
