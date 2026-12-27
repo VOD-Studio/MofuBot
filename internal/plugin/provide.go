@@ -61,9 +61,16 @@ func isAdmin(s assistant.Scope) bool {
 	return s.Admin || s.Identity != nil && s.Identity.Admin
 }
 
+var _ assistant.Advisor = (*Manager)(nil)
+
 func scope(s assistant.Scope) plugin.Scope {
-	out := plugin.Scope{SiteID: s.SiteID, ConversationID: s.ConversationID, Owner: s.Owner, Persona: s.Persona.Name, Text: s.Text}
-	out.Speaker, out.UserName, out.Room = s.Speaker.ID, s.Speaker.Name, s.Room
+	out := plugin.Scope{
+		SiteID: s.SiteID, ConversationID: s.ConversationID, Owner: s.Owner,
+		Persona: s.Persona.Name, PersonaID: s.Persona.ID,
+		Room: s.Room, RoomID: s.RoomID, Direct: s.Direct, Comments: s.Comments,
+		Scene: s.Scene, Text: s.Text, CleanText: cmp.Or(s.CleanText, assistant.CleanText(s.Text)), Lang: s.Lang,
+	}
+	out.Speaker, out.UserName = s.Speaker.ID, s.Speaker.Name
 	if !s.Room {
 		out.Speaker = s.Owner
 	}
@@ -82,7 +89,7 @@ func (a active) call(ctx context.Context, timeout time.Duration, method string, 
 
 // run 执行工具或命令，并把失败转换为可以展示的说明。
 func (a active) run(ctx context.Context, s assistant.Scope, method string, params func(plugin.Scope) any) (string, error) {
-	who, end := a.manager.begin(a.id, scope(s))
+	who, end := a.manager.beginCall(a.id, scope(s), s.MoodKey)
 	defer end()
 	var out plugin.Result
 	err := a.call(ctx, callTimeout, method, params(who), &out)
@@ -174,7 +181,7 @@ func (m *Manager) Commands(_ context.Context, s assistant.Scope) []assistant.Com
 func (m *Manager) hook(ctx context.Context, s *assistant.Scope, name string, call func(a active, who plugin.Scope) error) {
 	for _, a := range m.available(*s) {
 		if slices.Contains(a.caps.Hooks, name) {
-			who, end := m.begin(a.id, scope(*s))
+			who, end := m.beginCall(a.id, scope(*s), s.MoodKey)
 			err := call(a, who)
 			end()
 			if err != nil && ctx.Err() == nil {
