@@ -8,15 +8,12 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
-	"time"
 
 	"golang.org/x/net/html/charset"
 
@@ -33,59 +30,16 @@ const (
 )
 
 // fetcher 读取公开网页。
-//
-// 连接前检查解析出的地址，因此指向内网的域名、跳转和重新绑定都会被拒绝。
 type fetcher struct {
 	client *http.Client
 	// allow 判断能否连接某个地址。
 	allow func(netip.AddrPort) bool
 }
 
-var errPrivate = errors.New("地址不是公开网站")
-
 func newFetcher() *fetcher {
-	f := &fetcher{allow: public}
-	dialer := &net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
-		ip, err := netip.ParseAddrPort(address)
-		if err != nil || !f.allow(ip) {
-			return errPrivate
-		}
-		return nil
-	}}
-	f.client = &http.Client{
-		Timeout: 20 * time.Second,
-		// 不使用代理：代理会替我们解析域名，检查就失效了。
-		Transport: outbound.Retry(&http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: 10 * time.Second, MaxIdleConns: 10, IdleConnTimeout: 30 * time.Second, ForceAttemptHTTP2: true}),
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
-				return errors.New("跳转次数过多或协议不支持")
-			}
-			return nil
-		},
-	}
+	f := &fetcher{allow: outbound.Public}
+	f.client = outbound.PublicClient(func(a netip.AddrPort) bool { return f.allow(a) })
 	return f
-}
-
-// reserved 是标准库没有归为内网、但同样不对外的地址段。
-var reserved = func() (out []netip.Prefix) {
-	for _, s := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
-		"64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/32", "2001:db8::/32", "2002::/16", "fec0::/10"} {
-		out = append(out, netip.MustParsePrefix(s))
-	}
-	return out
-}()
-
-func public(a netip.AddrPort) bool {
-	ip := a.Addr().Unmap()
-	if (a.Port() != 80 && a.Port() != 443) || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
-		return false
-	}
-	for _, p := range reserved {
-		if p.Contains(ip) {
-			return false
-		}
-	}
-	return true
 }
 
 var link = regexp.MustCompile(`https?://[^\s<>"'）)\]】，。；]+`)
@@ -173,7 +127,7 @@ func (f *fetcher) tools(o online, scope assistant.Scope) []assistant.Tool {
 				p, err := o.read(ctx, f, target.String())
 				if err != nil {
 					slog.Info("读取网页失败", "host", target.Hostname(), "error", err)
-					if errors.Is(err, errPrivate) {
+					if errors.Is(err, outbound.ErrPrivate) {
 						return "", failure("这个地址不是公开网站，不能打开")
 					}
 					return "", failure("网页打不开，或者内容不是文字")
@@ -254,14 +208,14 @@ func (o online) render(ctx context.Context, target string) (*page, error) {
 // read 先自己读取，读不到时交给能联网的模型来源：有的网站从服务器所在的网络连不上，或需要运行脚本才有内容。
 func (o online) read(ctx context.Context, f *fetcher, target string) (*page, error) {
 	p, err := f.read(ctx, target)
-	if o.browser != nil && !errors.Is(err, errPrivate) && (err != nil || len([]rune(p.text)) < thin) {
+	if o.browser != nil && !errors.Is(err, outbound.ErrPrivate) && (err != nil || len([]rune(p.text)) < thin) {
 		if rendered, other := o.render(ctx, target); other != nil {
 			slog.Info("浏览器打不开网页", "error", other)
 		} else if err != nil || len(rendered.text) > len(p.text) {
 			p, err = rendered, nil
 		}
 	}
-	if (err == nil && strings.TrimSpace(p.text) != "") || errors.Is(err, errPrivate) || o.source == nil || o.source.SearchSource(ctx) == "" {
+	if (err == nil && strings.TrimSpace(p.text) != "") || errors.Is(err, outbound.ErrPrivate) || o.source == nil || o.source.SearchSource(ctx) == "" {
 		return p, err
 	}
 	title, text, other := o.source.ReadPage(ctx, o.siteID, target)
