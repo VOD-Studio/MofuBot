@@ -157,7 +157,7 @@ function Detail({ plugin }: { plugin: Plugin }) {
 				</div>
 				{error && <Problem>{error}</Problem>}
 				<Setback plugin={plugin} offer={offer} onInstall={install} />
-				<div className="-ml-1">
+				<div className="md:-ml-1">
 					<Tabs
 						label={name}
 						value={tab}
