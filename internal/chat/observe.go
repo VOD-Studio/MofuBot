@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"slices"
@@ -22,6 +23,13 @@ type Look struct {
 	Why     string                     `json:"why"`
 	Source  string                     `json:"source,omitempty"`
 	Reasons []assistant.DecisionReason `json:"reasons,omitempty"`
+}
+
+// RoomLook 带上公开聊天室标识，用于站点级诊断汇总（绝不含私聊房间）。
+type RoomLook struct {
+	RoomID   string `json:"room_id"`
+	RoomName string `json:"room_name,omitempty"`
+	Look
 }
 
 func (l *live) look(v Look) {
@@ -82,4 +90,68 @@ func (s *Service) Observe(ctx context.Context, siteID, roomID string) (*Observat
 	defer l.mu.Unlock()
 	out.Looks, out.Thinking = append(out.Looks, l.looks...), l.busy
 	return out, nil
+}
+
+// RecentLooks 返回站点下公开群聊最近的行为决策记录（新到旧），严格排除私聊房间。
+func (s *Service) RecentLooks(ctx context.Context, siteID string, limit int) ([]RoomLook, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	type pubRoom struct{ id, name string }
+	rooms, err := store.Query(ctx, s.DB.Read, func(r *sql.Rows) (v pubRoom, err error) {
+		err = r.Scan(&v.id, &v.name)
+		return v, err
+	}, `SELECT id, name FROM chat_rooms WHERE site_id = ? AND direct = 0`, siteID)
+	if err != nil {
+		return nil, err
+	}
+	out := []RoomLook{}
+	for _, rm := range rooms {
+		s.mu.Lock()
+		l := s.rooms[siteID+"|"+rm.id]
+		s.mu.Unlock()
+		if l == nil {
+			continue
+		}
+		l.mu.Lock()
+		for _, lk := range l.looks {
+			out = append(out, RoomLook{RoomID: rm.id, RoomName: rm.name, Look: lk})
+		}
+		l.mu.Unlock()
+	}
+	slices.SortFunc(out, func(a, b RoomLook) int {
+		return cmp.Compare(b.At.UnixNano(), a.At.UnixNano())
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// DirectRoomIDs 返回站点下全部私聊房间的 ID 集合，供诊断接口脱敏使用。
+func (s *Service) DirectRoomIDs(ctx context.Context, siteID string) (map[string]bool, error) {
+	ids, err := store.Query(ctx, s.DB.Read, func(r *sql.Rows) (id string, err error) {
+		err = r.Scan(&id)
+		return id, err
+	}, `SELECT id FROM chat_rooms WHERE site_id = ? AND direct = 1`, siteID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}
+
+// IsDirectRoom 判断某个房间是否为私聊，供跨站点插件诊断脱敏使用。
+func (s *Service) IsDirectRoom(ctx context.Context, siteID, roomID string) bool {
+	if siteID == "" || roomID == "" {
+		return false
+	}
+	var direct bool
+	if err := s.DB.Read.QueryRowContext(ctx, `SELECT direct FROM chat_rooms WHERE site_id = ? AND id = ?`, siteID, roomID).Scan(&direct); err != nil {
+		return false
+	}
+	return direct
 }

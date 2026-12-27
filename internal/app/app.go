@@ -60,6 +60,7 @@ type App struct {
 	Platforms   *platform.Service
 	Updates     *updates.Service
 	Covers      *cover.Service
+	Voice       *voice.Service
 
 	stickers *sticker.Service
 	coverURL string
@@ -138,8 +139,8 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	singer.Covers = covers
 	diary := &journal.Service{DB: db, Assistant: bot, Broker: calls, Chat: rooms}
 	return &App{
-		Sites: sites, Broker: calls, Assistant: bot, Plugins: plugins, Portal: apps, Memory: memories, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Updates: changes, Covers: covers, stickers: stickers, coverURL: cfg.CoverURL, db: db,
-		Handler: httpapi.New(httpapi.Deps{Sites: sites, Broker: calls, AdminToken: cfg.AdminToken, Assistant: bot, Plugins: plugins, Memory: memories, Stickers: stickers, Songs: songs, Covers: covers, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Portal: apps, Files: documents, Logs: cfg.Logs, DataDir: cfg.DataDir, Version: cfg.Version, Build: cfg.Build, Started: time.Now(), Assets: web.Files(), TrustProxy: cfg.TrustProxy}),
+		Sites: sites, Broker: calls, Assistant: bot, Plugins: plugins, Portal: apps, Memory: memories, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Updates: changes, Covers: covers, Voice: singer, stickers: stickers, coverURL: cfg.CoverURL, db: db,
+		Handler: httpapi.New(httpapi.Deps{Sites: sites, Broker: calls, AdminToken: cfg.AdminToken, Assistant: bot, Plugins: plugins, Memory: memories, Stickers: stickers, Songs: songs, Covers: covers, Voice: singer, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Portal: apps, Files: documents, Logs: cfg.Logs, DataDir: cfg.DataDir, Version: cfg.Version, Build: cfg.Build, Started: time.Now(), Assets: web.Files(), TrustProxy: cfg.TrustProxy}),
 	}, nil
 }
 

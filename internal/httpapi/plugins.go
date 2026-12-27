@@ -129,6 +129,15 @@ func (s *Server) pluginRoutes() {
 		lines, err := s.Plugins.Logs(r.PathValue("id"))
 		respond(w, r, map[string]any{"lines": lines}, err)
 	})
+	s.admin("GET /v1/admin/plugins/{id}/diagnostics", func(w http.ResponseWriter, r *http.Request) {
+		var isDirect func(siteID, roomID string) bool
+		if s.Chat != nil {
+			ctx := r.Context()
+			isDirect = func(siteID, roomID string) bool { return s.Chat.IsDirectRoom(ctx, siteID, roomID) }
+		}
+		v, err := s.Plugins.Diagnostics(r.Context(), r.PathValue("id"), isDirect)
+		respond(w, r, v, err)
+	})
 }
 
 // exportPlugin 把插件存的数据写成一个 JSON 文件，每行一条。
