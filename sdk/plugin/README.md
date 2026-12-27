@@ -389,7 +389,7 @@ raw, err := os.ReadFile(f.Path)
 | 方向 | 方法 | 作用 |
 | --- | --- | --- |
 | 到插件 | `initialize` | 第一个请求，携带配置、数据目录、`features`（MofuBot 有的能力）和 `granted`（可以用的权限），20 秒内返回提供的能力。有 `migrate_from` 时要先更新数据格式，时限是 5 分钟 |
-| 到插件 | `tool/call`、`command/run` | 返回 `{"text": "…", "image": "data:image/png;base64,…"}`，图片的 data URL 不超过 4 MB，太大或格式不对时使用者会看到没有发出来 |
+| 到插件 | `tool/call`、`command/run` | 返回 `{"text": "…", "image": "data:image/png;base64,…", "file": {"name": "report.csv", "data": "data:text/csv;base64,…"}}`，图片的 data URL 不超过 4 MB，文件的原始内容不超过 10 MB，太大、格式不对或当前渠道不支持发文件时使用者会看到没有发出来 |
 | 到插件 | `page/open`、`page/act` | 只发给声明了页面的插件，返回整个页面 |
 | 到插件 | `ui/open`、`ui/act` | 只发给声明了 `ui` 的插件，前者返回整棵组件树，后者返回要改的地方 |
 | 到插件 | `ui/close`（通知） | 界面关掉了 |
