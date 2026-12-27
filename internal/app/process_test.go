@@ -166,6 +166,20 @@ func TestRoomKeepsOrder(t *testing.T) {
 	}
 }
 
+// 中间只用了不展示的工具时，前后想的是同一步。
+func TestRoomJoinsThoughts(t *testing.T) {
+	r := newChatRoom(t)
+	r.site.Hello.ChatProcess = true
+	find := []toolUse{{"mofu_find_functions", `{"query":"收藏"}`}}
+	r.model.script(reply{ponder: 200 * time.Millisecond, think: "**先找找**", tools: find}, reply{ponder: 200 * time.Millisecond, reasoning: 64, tools: find}, reply{ponder: 200 * time.Millisecond, think: "够了", text: "在呢"})
+	r.say("小明", "在吗", mention)
+	m, _ := r.final()
+	if s := m.Process.Steps; len(s) != 1 || s[0].Text != "**先找找**\n\n够了" || s[0].Status != "ok" || s[0].MS < 600 || s[0].MS > 5000 {
+		t.Errorf("连续的思考应合成一步：%+v", s)
+	}
+	r.app.Chat.Wait(t.Context())
+}
+
 func TestThoughtsAreNotSaved(t *testing.T) {
 	h := newHarness(t)
 	h.model.script(reply{think: "先查一下", tools: []toolUse{{"mofu_search", `{"query":"虎尾兰"}`}}}, reply{text: "耐阴耐旱"})

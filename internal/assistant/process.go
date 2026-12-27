@@ -75,6 +75,14 @@ func (p *process) put(step protocol.Step) *protocol.Step {
 	return &p.steps[i]
 }
 
+// again 返回刚结束的思考。之后又想的接在它后面，不另起一步：中间可能只用了不展示的工具。
+func (p *process) again() *protocol.Step {
+	if n := len(p.steps); n > 0 && p.steps[n-1].Kind == protocol.StepThink && p.steps[n-1].Status == "ok" {
+		return &p.steps[n-1]
+	}
+	return nil
+}
+
 // pondering 返回正在进行的思考，没有时为 nil。
 func (p *process) pondering() *protocol.Step {
 	if n := len(p.steps); n > 0 && p.steps[n-1].Kind == protocol.StepThink && p.steps[n-1].Status == "running" {
@@ -90,7 +98,16 @@ func (r *run) think(text string) {
 	r.mu.Unlock()
 	if !begun {
 		r.show(func(p *process) *protocol.Step {
-			return p.put(protocol.Step{ID: newID(), Kind: protocol.StepThink, Status: "running"})
+			step := p.again()
+			if step == nil {
+				return p.put(protocol.Step{ID: newID(), Kind: protocol.StepThink, Status: "running"})
+			}
+			p.started[step.ID] = p.asked.Add(-time.Duration(step.MS) * time.Millisecond)
+			step.Status, step.MS = "running", 0
+			if step.Text != "" {
+				step.Text += "\n\n"
+			}
+			return step
 		})
 	}
 	if r.settings.Process != settings.ProcessFull {
@@ -120,6 +137,10 @@ func (r *run) think(text string) {
 // ponder 记下一段没有给出内容的思考，took 是用时。
 func (r *run) ponder(took time.Duration) {
 	r.show(func(p *process) *protocol.Step {
+		if step := p.again(); step != nil {
+			step.MS += max(took.Milliseconds(), 1)
+			return step
+		}
 		return p.put(protocol.Step{ID: newID(), Kind: protocol.StepThink, Status: "ok", MS: max(took.Milliseconds(), 1)})
 	})
 }
