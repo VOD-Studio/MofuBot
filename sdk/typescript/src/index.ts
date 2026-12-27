@@ -93,7 +93,9 @@ export class MofuBot {
 	readonly #key?: { id: string; privateKey: KeyObject; publicKey: KeyObject };
 
 	constructor(options: MofuBotOptions) {
-		this.#options = { ...options, endpoint: options.endpoint.replace(/\/+$/, "") };
+		let end = options.endpoint.length;
+		while (options.endpoint[end - 1] === "/") end--;
+		this.#options = { ...options, endpoint: options.endpoint.slice(0, end) };
 		if (options.identityKey) {
 			const privateKey = createPrivateKey(options.identityKey);
 			if (privateKey.asymmetricKeyType !== "ed25519") throw new Error("identityKey 必须是 Ed25519 私钥");
