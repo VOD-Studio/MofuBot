@@ -69,10 +69,23 @@ func (s storedSchedule) entry() plugin.ScheduleEntry {
 }
 
 func (m *Manager) now() time.Time {
-	if m != nil && m.Now != nil {
-		return m.Now()
+	if m == nil {
+		return time.Now()
+	}
+	m.mu.Lock()
+	fn := m.Now
+	m.mu.Unlock()
+	if fn != nil {
+		return fn()
 	}
 	return time.Now()
+}
+
+// SetNow 安全替换时钟函数，供测试在后台守护运行期间调整时间。
+func (m *Manager) SetNow(fn func() time.Time) {
+	m.mu.Lock()
+	m.Now = fn
+	m.mu.Unlock()
 }
 
 func (m *Manager) minScheduleInterval() time.Duration {
