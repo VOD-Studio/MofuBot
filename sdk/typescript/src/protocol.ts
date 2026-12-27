@@ -279,7 +279,8 @@ export interface GrantSite {
 	id: string;
 	name: string;
 	functions: GrantFunction[];
-	rooms?: { id: string; name: string }[];
+	/** `pending_until` 是本群申请的答复期限，没有待答复的申请或不确定时省略 */
+	rooms?: { id: string; name: string; pending_until?: string }[];
 	/** 指定时 functions 是群里有效的权限，request 是该群最近一次申请 */
 	room_id?: string;
 	/** 最近一次申请，没有申请过时省略 */
@@ -307,6 +308,12 @@ export interface GrantTicket {
 	reason?: string;
 	created_at: string;
 	expires_at: string;
+	/** 发起申请的人显示的名字 */
+	requested_by?: string;
+	/** 申请背后那件事的截止时间：此前获准会接着办，之后只对以后有效。不会接着办时省略 */
+	continue_until?: string;
+	/** 被拒绝后可以再次申请的时间 */
+	retry_at?: string;
 }
 
 /** 有人在聊天室里点的一首歌，MofuBot 想要它的原曲来翻唱 */
