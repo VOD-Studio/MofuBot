@@ -205,6 +205,28 @@ func (p *openAI) Speak(ctx context.Context, model, text, manner string, extra ma
 	return sound, Usage{}, err
 }
 
+// SpeakDirected 实现 ExpressiveSpeaker。OpenAI TTS 不支持内嵌声音事件标签，始终只发送干净正文。
+func (p *openAI) SpeakDirected(ctx context.Context, model, text string, dir SpeechDirection, extra map[string]any) (*Sound, Usage, error) {
+	manner := ""
+	if dir.Caps.AllowInstructions(true) {
+		manner = TruncateRunes(dir.Instructions, 1000)
+	}
+	if speed := ClampSpeed(dir.Speed); speed > 0 {
+		if _, has := extra["speed"]; !has {
+			directed := make(map[string]any, len(extra)+1)
+			for k, v := range extra {
+				directed[k] = v
+			}
+			directed["speed"] = speed
+			sound, usage, err := p.Speak(ctx, model, text, manner, directed)
+			if !isBadParam(err) {
+				return sound, usage, err
+			}
+		}
+	}
+	return p.Speak(ctx, model, text, manner, extra)
+}
+
 var soundNames = map[string]string{"audio/wav": "voice.wav", "audio/mpeg": "voice.mp3", "audio/ogg": "voice.ogg", "audio/mp4": "voice.m4a", "audio/webm": "voice.webm"}
 
 // Listen 实现 Listener。
@@ -339,6 +361,20 @@ func (p *gemini) Speak(ctx context.Context, model, text, manner string, extra ma
 	}
 	return nil, usage, errNoSound
 }
+
+// SpeakDirected 实现 ExpressiveSpeaker。Gemini 通过 speech_metadata.style 控制语气，正文始终保持干净无音频标签。
+func (p *gemini) SpeakDirected(ctx context.Context, model, text string, dir SpeechDirection, extra map[string]any) (*Sound, Usage, error) {
+	manner := ""
+	if dir.Caps.AllowInstructions(true) {
+		manner = TruncateRunes(dir.Instructions, 1000)
+	}
+	return p.Speak(ctx, model, text, manner, extra)
+}
+
+var (
+	_ ExpressiveSpeaker = (*openAI)(nil)
+	_ ExpressiveSpeaker = (*gemini)(nil)
+)
 
 // Listen 实现 Listener。
 func (p *gemini) Listen(ctx context.Context, model string, sound Sound) (string, Usage, error) {

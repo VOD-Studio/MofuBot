@@ -3,10 +3,13 @@ package llm
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -20,10 +23,11 @@ func init() {
 type breeze struct{ cfg ProviderConfig }
 
 var (
-	_ Speaker     = (*breeze)(nil)
-	_ VoiceLister = (*breeze)(nil)
-	_ Lister      = (*breeze)(nil)
-	_ VoiceMaker  = (*breeze)(nil)
+	_ Speaker           = (*breeze)(nil)
+	_ ExpressiveSpeaker = (*breeze)(nil)
+	_ VoiceLister       = (*breeze)(nil)
+	_ Lister            = (*breeze)(nil)
+	_ VoiceMaker        = (*breeze)(nil)
 )
 
 var errSpeechOnly = errors.New("这个来源只提供语音合成")
@@ -37,11 +41,12 @@ func (p *breeze) Generate(context.Context, Request, func(Delta)) (*Response, err
 	return nil, errSpeechOnly
 }
 
-// List 实现 Lister。
+// List 实现 Lister，同时解析每个模型声明的支持语言列表。
 func (p *breeze) List(ctx context.Context) ([]ModelInfo, error) {
 	var out []struct {
-		ID   string `json:"model_id"`
-		Name string `json:"name"`
+		ID        string          `json:"model_id"`
+		Name      string          `json:"name"`
+		Languages json.RawMessage `json:"languages"`
 	}
 	if err := getJSON(ctx, p.cfg.BaseURL+"/models", p.headers(), &out); err != nil {
 		return nil, err
@@ -52,9 +57,41 @@ func (p *breeze) List(ctx context.Context) ([]ModelInfo, error) {
 		if use != UseSpeech {
 			use = UseOther
 		}
-		list = append(list, ModelInfo{ID: m.ID, Name: m.Name, Use: use})
+		list = append(list, ModelInfo{ID: m.ID, Name: m.Name, Use: use, Languages: parseBreezeLanguages(m.Languages)})
 	}
 	return list, nil
+}
+
+func parseBreezeLanguages(raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var out []string
+	add := func(code string) {
+		code = NormalizeLang(code)
+		if code != "" && !slices.Contains(out, code) {
+			out = append(out, code)
+		}
+	}
+	var flat []string
+	if json.Unmarshal(raw, &flat) == nil {
+		for _, c := range flat {
+			add(c)
+		}
+		return out
+	}
+	var objs []struct {
+		LanguageID   string `json:"language_id"`
+		LanguageCode string `json:"language_code"`
+		ID           string `json:"id"`
+		Code         string `json:"code"`
+	}
+	if json.Unmarshal(raw, &objs) == nil {
+		for _, o := range objs {
+			add(cmp.Or(o.LanguageID, o.LanguageCode, o.ID, o.Code))
+		}
+	}
+	return out
 }
 
 // Voices 实现 Speaker。音色是编号，猜不出来，由 ListVoices 提供。
@@ -107,6 +144,99 @@ func (p *breeze) Speak(ctx context.Context, model, text, manner string, extra ma
 			return p.say(ctx, model, text, manner, extra)
 		})
 	})
+}
+
+// SpeakDirected 实现 ExpressiveSpeaker，将供应商无关的演绎方向编译为 Breeze Blue 同语言指令、voice_settings 与官方标签。
+func (p *breeze) SpeakDirected(ctx context.Context, model, text string, dir SpeechDirection, extra map[string]any) (*Sound, Usage, error) {
+	ctx, cancel := context.WithTimeout(ctx, voiceTimeout)
+	defer cancel()
+	lang := NormalizeLang(cmp.Or(dir.Language, DetectSpeechLanguage(text, "")))
+	instructions := ""
+	if dir.Caps.AllowInstructions(true) {
+		instructions = TruncateRunes(dir.Instructions, 1000)
+	}
+	sendText := text
+	dialect := strings.ToLower(strings.TrimSpace(dir.Caps.TagDialect))
+	if dir.Caps.AllowAudioTags(true) && (dialect == "" || dialect == "breeze") && langAllowed(dir.Caps.Languages, lang) {
+		sendText, _ = FormatBreezeTaggedText(text, lang, dir.Events, dir.Performance)
+	}
+	directedExtra := maps.Clone(extra)
+	if directedExtra == nil {
+		directedExtra = map[string]any{}
+	}
+	addedDirected := sendText != text
+	if lang != "" && langAllowed(dir.Caps.Languages, lang) {
+		if existing, _ := directedExtra["language_code"].(string); existing == "" {
+			directedExtra["language_code"] = lang
+			addedDirected = true
+		}
+	}
+	if vs, changed := breezeVoiceSettings(extra, instructions != "", dir); changed {
+		directedExtra["voice_settings"] = vs
+		addedDirected = true
+	}
+
+	billedText := sendText
+	sound, _, err := p.sound(text, func() (*http.Response, error) {
+		resp, err := p.say(ctx, model, sendText, instructions, directedExtra)
+		if !isBadParam(err) {
+			return resp, err
+		}
+		if addedDirected {
+			billedText = text
+			resp, err = p.say(ctx, model, text, instructions, extra)
+			if !isBadParam(err) {
+				return resp, err
+			}
+		}
+		if instructions != "" {
+			billedText = text
+			return p.say(ctx, model, text, "", extra)
+		}
+		return resp, err
+	})
+	if err != nil {
+		return nil, Usage{}, err
+	}
+	return sound, Usage{Chars: billedChars(billedText)}, nil
+}
+
+func isBadParam(err error) bool {
+	e, ok := errors.AsType[*APIError](err)
+	return ok && (e.Status == http.StatusBadRequest || e.Status == http.StatusUnprocessableEntity)
+}
+
+func breezeVoiceSettings(extra map[string]any, hasInstructions bool, dir SpeechDirection) (map[string]any, bool) {
+	vs := map[string]any{}
+	if existing, ok := extra["voice_settings"].(map[string]any); ok {
+		maps.Copy(vs, existing)
+	}
+	changed := false
+	if hasInstructions {
+		if strings.EqualFold(dir.Caps.Expressiveness, "vivid") {
+			if _, ok := vs["guidance_scale"]; !ok {
+				vs["guidance_scale"] = 1.6
+				changed = true
+			}
+		} else {
+			// Breeze Blue 传入 instructions 时若省略 use_speaker_boost 会默认关闭，显式开启以保持角色音色一致。
+			if _, ok := vs["use_speaker_boost"]; !ok {
+				vs["use_speaker_boost"] = true
+				changed = true
+			}
+			if _, ok := vs["guidance_scale"]; !ok {
+				vs["guidance_scale"] = 1.0
+				changed = true
+			}
+		}
+	}
+	if speed := ClampSpeed(dir.Speed); speed > 0 {
+		if _, ok := vs["speed"]; !ok {
+			vs["speed"] = speed
+			changed = true
+		}
+	}
+	return vs, changed
 }
 
 // say 请求合成。
