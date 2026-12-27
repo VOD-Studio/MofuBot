@@ -148,7 +148,7 @@ func TestQQ(t *testing.T) {
 
 	send := func(o protocol.ChatOutgoing) error {
 		o.RoomID = "group/G"
-		_, err := q.send(ctx, outgoing{o, map[string]string{"ABCD1234": "小明"}})
+		_, err := q.send(ctx, outgoing{ChatOutgoing: o, names: map[string]string{"ABCD1234": "小明"}})
 		return err
 	}
 	if err := send(protocol.ChatOutgoing{Text: "<@ABCD1234> 见 https://example.com/a 吧"}); err != nil {

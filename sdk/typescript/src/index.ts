@@ -14,6 +14,8 @@ import {
 	type GrantSite,
 	type GrantsRequest,
 	type Identity,
+	type LinkChannel,
+	type LinkStarted,
 	MAX_DOCUMENTS_PER_PUSH,
 	MAX_REVOCATIONS,
 	type ManifestEntry,
@@ -21,9 +23,11 @@ import {
 	PROTOCOL_VERSION,
 	type Profile,
 	type Release,
+	type RemoveLink,
 	type SiteEvent,
 	type SiteInfo,
 	type SongRequest,
+	type StartLink,
 	type VerifiedIdentity,
 } from "./protocol.ts";
 
@@ -232,6 +236,22 @@ export class MofuBot {
 	async chatCommands(request: ChatCommandsRequest): Promise<ChatCommand[]> {
 		const { commands } = (await this.#request("POST", "/v1/site/chat/commands", request)) as { commands: ChatCommand[] };
 		return commands;
+	}
+
+	/** 列出一个网站用户能绑定哪些平台上的账号，以及已经绑定的 */
+	async linkChannels(userId: string): Promise<LinkChannel[]> {
+		const { channels } = (await this.#request("POST", "/v1/site/links", { user_id: userId })) as { channels: LinkChannel[] };
+		return channels;
+	}
+
+	/** 为网站用户开始一次绑定，他在平台上确认以后才算绑好 */
+	async startLink(request: StartLink): Promise<LinkStarted> {
+		return (await this.#request("POST", "/v1/site/links/start", request)) as LinkStarted;
+	}
+
+	/** 解除网站用户的一个绑定 */
+	async removeLink(request: RemoveLink): Promise<void> {
+		await this.#request("POST", "/v1/site/links/remove", request);
 	}
 
 	/** 保持连接直到 signal 中止，断线后自动重试 */

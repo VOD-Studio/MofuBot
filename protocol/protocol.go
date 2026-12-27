@@ -59,6 +59,8 @@ type Hello struct {
 	// Emojis 是能直接写进聊天文字、由网站显示成图片的表情，例如 [doge]。常用的排在前面。
 	// 只登记所有人都能使用的，不要包含用户私有的表情。
 	Emojis []string `json:"emojis,omitempty"`
+	// LinkURL 是绑定其他平台账号的页面，可以是以 / 开头的站内路径。MofuBot 会加上参数 channel，见 LinkChannel。
+	LinkURL string `json:"link_url,omitempty"`
 }
 
 // 表情登记的上限。

@@ -440,6 +440,48 @@ MofuBot 把副歌换成人设的声音，录好后（通常几分钟到十几分
 
 使用 SDK 时设置 `OnGrants`（TypeScript 是 `onGrants`）即可，`grants` 会自动登记。
 
+### 绑定其他平台的账号
+
+网站用户可以把[其他聊天平台](../docs/platforms.md)上的账号绑到自己名下，私聊时 MofuBot 就会想起他在网站上说过的事。网站提供一个登录后才能用的绑定页，登记网站时写明地址：
+
+```json
+{ "link_url": "/settings/mofubot" }
+```
+
+可以是完整地址，也可以是以 `/` 开头的站内路径。平台上的人想绑定时，MofuBot 会把这个地址发给他，并加上参数 `channel`，说明他从哪个平台过来。没有登录时先登录，再回到带着参数的这一页。
+
+`POST /v1/site/links` 提交 `{ "user_id": "42" }`，列出能绑定的平台：
+
+```json
+{
+  "channels": [
+    {
+      "id": "pf_1",
+      "kind": "telegram",
+      "platform": "Telegram",
+      "name": "大肥鱼",
+      "avatar": "data:image/webp;base64,…",
+      "available": true,
+      "links": [{ "person": "5", "name": "小禾", "handle": "ahe", "created_at": "2026-01-01T00:00:00Z" }]
+    }
+  ]
+}
+```
+
+`name` 和 `avatar` 是在那里接待的机器人，各个平台可能不同，页面上要写清楚。`available` 为假时现在不能绑定。`links` 只有这个用户自己绑定的账号。
+
+用户挑好以后，`POST /v1/site/links/start` 提交 `{ "user_id": "42", "user_name": "阿禾", "channel": "pf_1" }`：
+
+```json
+{ "url": "https://t.me/example_bot?start=…", "text": "/bind …", "expires_at": "2026-01-01T00:10:00Z" }
+```
+
+有 `url` 时显示“打开 Telegram”这样的链接；没有时请用户复制 `text`，到平台上私聊发给机器人。两者只能用一次，10 分钟内有效，再次开始会使之前的失效。MofuBot 会把 `user_name` 念给他听，等他确认以后才绑定，防止有人把自己的链接发给别人。
+
+`POST /v1/site/links/remove` 提交 `{ "user_id": "42", "channel": "pf_1", "person": "5" }` 解除。
+
+`user_id` 必须由网站服务端按登录状态填写，与身份令牌的 `sub` 相同，不要使用页面传来的编号。使用 SDK 时对应 `LinkChannels`、`StartLink` 和 `RemoveLink`（TypeScript 是 `linkChannels`、`startLink` 和 `removeLink`）。
+
 ## 检查接入结果
 
 网站连接后运行 `mofubot check <站点名称>`。它会检查登记信息和内容，试调用没有必填参数的公开功能，并确认需要登录的功能会拒绝访客。它不会以任何用户的身份执行操作。

@@ -77,32 +77,38 @@ export function Recent({ id }: { id: string }) {
 
 /** 绑定了网站账号的人。还没有接上网站时没有账号可绑，不显示 */
 export function Links({ path, platform, place }: { path: string; platform: Platform; place: Place }) {
-	const site = place.site.hello.name;
+	const { name: site, link_url: page } = place.site.hello;
 	const { links } = platform;
 	if (!site && links.length === 0) return null;
+	const how = page
+		? `不用你操作，他们私聊它发 /bind，或在${site}的绑定页里挑 ${place.type} 就行。`
+		: `不用你操作，他们在${site}私聊它发 /bind 拿验证码，再到 ${place.type} 发给它。`;
 	return (
 		<Card
 			tone="off"
 			title={`绑定了${siteName(place.site)}`}
 			help={
-				<p>{`他们把 ${place.type} 绑到了自己的${siteName(place.site)}账号。私聊时，它会想起他们在网站上说过的事，跟网站上是哪个机器人接待无关；在群里不用。`}</p>
+				<>
+					<p>{`他们把 ${place.type} 绑到了自己的${siteName(place.site)}账号。私聊时，它会想起他们在网站上说过的事，跟网站上是哪个机器人接待无关；在群里不用。`}</p>
+					{platform.direct !== "none" && site && <p className="mt-2">{how}</p>}
+				</>
 			}
 		>
 			{links.length === 0 && <Hint>还没有人绑定。</Hint>}
 			<ul className="flex flex-col gap-3">
 				{links.map((l) => (
 					<li key={l.person} className="flex items-center gap-3">
-						<Die name={l.name || l.person} round size={40} />
+						<Die name={l.owner_name || l.name || l.person} round size={40} />
 						<span className="min-w-0 flex-1">
-							<span className="block truncate">{l.name || l.person}</span>
+							<span className="block truncate">{l.owner_name || `网站用户 ${l.owner.replace(/^user:/, "")}`}</span>
 							<span className="block truncate text-mut text-sm">
-								网站用户 {l.owner.replace(/^user:/, "")}，{when(l.created_at)}
+								{`${place.type} 上是 ${l.handle ? `@${l.handle}` : l.name || l.person}，${when(l.created_at)}`}
 							</span>
 						</span>
 						<Mini
 							icon="close"
-							label={`解除 ${l.name || l.person} 的绑定`}
-							confirm={`解除“${l.name || l.person}”的绑定？`}
+							label={`解除 ${l.owner_name || l.name || l.person} 的绑定`}
+							confirm={`解除“${l.owner_name || l.name || l.person}”的绑定？`}
 							onClick={() => change("DELETE", `${path}?person=${encodeURIComponent(l.person)}`)}
 						/>
 					</li>

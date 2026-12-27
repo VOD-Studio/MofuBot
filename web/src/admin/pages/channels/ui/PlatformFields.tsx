@@ -10,8 +10,8 @@ type Fields = Value<PlatformAccount> & { kind: PlatformKind };
 /** 选了谁可以私聊以后会怎样 */
 const DIRECT = {
 	all: () => "",
-	linked: (site: string) => `只回绑定了${site}账号的人。`,
-	none: () => "私聊一律不回。",
+	linked: (site: string) => `只回绑定了${site}账号的人。别人来说话，它会告诉他怎么绑定。`,
+	none: () => "私聊一律不回，绑定也停。",
 };
 
 /** 连接时要填的，和平台有关 */

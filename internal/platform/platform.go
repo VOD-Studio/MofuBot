@@ -242,6 +242,7 @@ type Service struct {
 	ctx       context.Context
 	running   map[string]*running
 	codes     map[string]code
+	asks      map[string]asked
 	logins    map[string]*login
 	births    map[string]*birth
 }
@@ -414,6 +415,9 @@ func (s *Service) connect(ctx context.Context, r *running, connected func()) (er
 			}
 		},
 		receive: func(ctx context.Context, in protocol.ChatIncoming) error { return s.receive(ctx, r, in) },
+		press: func(ctx context.Context, room, person, handle, data string) error {
+			return s.press(ctx, r, room, person, handle, data)
+		},
 		commands: func(ctx context.Context, direct bool) ([]protocol.ChatCommand, error) {
 			return s.commands(ctx, account, direct)
 		},
@@ -443,7 +447,16 @@ func (s *Service) connect(ctx context.Context, r *running, connected func()) (er
 }
 
 func (s *Service) commands(ctx context.Context, a Account, direct bool) ([]protocol.ChatCommand, error) {
-	return s.Chat.Menu(ctx, a.SiteID, protocol.ChatCommandsRequest{Room: protocol.ChatRoom{ID: roomID(a.ID, ""), Direct: direct}})
+	list, err := s.Chat.Menu(ctx, a.SiteID, protocol.ChatCommandsRequest{Room: protocol.ChatRoom{ID: roomID(a.ID, ""), Direct: direct}})
+	if err != nil || !direct || a.Direct == DirectNone {
+		return list, err
+	}
+	current, err := s.Sites.Get(ctx, a.SiteID)
+	if err != nil || current.Hello.Name == "" {
+		return list, err
+	}
+	return append(list, protocol.ChatCommand{Name: "bind", Description: "绑定" + current.Hello.Name + "的账号",
+		Locales: map[string]string{"en": "Link your " + current.Hello.Name + " account", "ja": current.Hello.Name + "のアカウントと連携します"}}), nil
 }
 
 // Menu 列出账号上能用的命令，私聊和群里的合在一起。只有网站管理员能用的不会出现在平台的菜单里，也不列出。
@@ -503,6 +516,9 @@ func (s *Service) receive(ctx context.Context, r *running, in protocol.ChatIncom
 	if room == "" || (person == "" && !in.Message.Deleted) {
 		return fmt.Errorf("%w: 需要聊天室和发言者的编号", ErrInvalid)
 	}
+	if in.Room.Direct && account.Direct == DirectNone {
+		return nil // 绑定也停
+	}
 	if !in.Message.Deleted && !in.Message.Sender.Automated {
 		if handled, err := s.command(ctx, r, account, in); handled || err != nil {
 			return err
@@ -511,16 +527,12 @@ func (s *Service) receive(ctx context.Context, r *running, in protocol.ChatIncom
 			return nil
 		}
 		if in.Room.Direct && account.Direct != DirectAll {
-			if account.Direct == DirectNone {
-				return nil
-			}
 			owner, err := s.owner(ctx, account.ID, person)
 			if err != nil {
 				return err
 			}
 			if owner == "" {
-				s.invite(ctx, r, room, person)
-				return nil
+				return s.invite(ctx, r, room, person)
 			}
 		}
 	}
@@ -607,11 +619,11 @@ func (s *Service) Send(ctx context.Context, siteID string, out protocol.ChatOutg
 		if i > 0 {
 			part = protocol.ChatOutgoing{ID: fmt.Sprintf("%s_%d", out.ID, i), RoomID: room, Text: text}
 		}
-		id, err := r.adapter.send(ctx, outgoing{part, names})
+		id, err := r.adapter.send(ctx, outgoing{ChatOutgoing: part, names: names})
 		if err != nil {
 			return err
 		}
-		if err := s.remember(ctx, siteID, full, id, outgoing{part, names}); err != nil {
+		if err := s.remember(ctx, siteID, full, id, outgoing{ChatOutgoing: part, names: names}); err != nil {
 			return err
 		}
 	}

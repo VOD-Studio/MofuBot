@@ -25,6 +25,8 @@ export interface SiteInfo {
 	grants?: boolean;
 	/** 能直接写进聊天文字的公开表情，例如 `[doge]`，常用的排在前面 */
 	emojis?: string[];
+	/** 绑定其他平台账号的页面，可以是以 / 开头的站内路径。MofuBot 会加上参数 `channel`，见 {@link LinkChannel} */
+	link_url?: string;
 }
 
 /** 网站已经上线的一个版本，会原样发到群里，只写所有人都能看的内容 */
@@ -354,4 +356,44 @@ export interface VerifiedIdentity extends Identity {
 	jti: string;
 	iat: number;
 	exp: number;
+}
+
+/** 其他聊天平台上的一个机器人，网站用户可以把那里的账号绑到自己名下 */
+export interface LinkChannel {
+	id: string;
+	/** 例如 telegram、qq */
+	kind: string;
+	/** 平台给人看的名称 */
+	platform: string;
+	/** 在那里接待的机器人，各个平台可能不同 */
+	name: string;
+	/** data URL 或 https 地址 */
+	avatar?: string;
+	/** 现在能绑定。没有连上或不回复私聊时为 false */
+	available: boolean;
+	/** 这个用户在这里已经绑定的账号。handle 不含 @ */
+	links: { person: string; name: string; handle?: string; created_at: string }[];
+}
+
+export interface StartLink {
+	/** 与身份令牌的 sub 相同，由网站按登录状态填写，不要使用页面传来的编号 */
+	user_id: string;
+	/** 会在平台上显示给用户核对 */
+	user_name: string;
+	/** LinkChannel 的 id */
+	channel: string;
+}
+
+export interface LinkStarted {
+	/** 打开平台上和机器人的私聊，不支持的平台没有，这时请用户复制 text，私聊发给机器人 */
+	url?: string;
+	/** 只能使用一次，不要显示给其他人 */
+	text: string;
+	expires_at: string;
+}
+
+export interface RemoveLink {
+	user_id: string;
+	channel: string;
+	person: string;
 }

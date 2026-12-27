@@ -1089,7 +1089,6 @@
 		"在这里的规矩": "Rules here",
 		"绑定的人": "Linked people",
 		"还没有人绑定。": "Nobody has linked yet.",
-		"网站用户 {0}，{1}": "Site user {0}, {1}",
 		"删除这个地方": "Delete this place",
 		"断开了": "Disconnected",
 		"换好了，下一句话就由它来说": "Switched. It says the next line",
@@ -1328,9 +1327,7 @@
 		"作者没有写明是否联网。": "The author does not say whether it goes online. ",
 		"关掉的只是不显示，命令照样能用。": "Turning one off only hides it. The command still works.",
 		"去 Telegram 点确认": "Confirm in Telegram",
-		"只回绑定了{0}账号的人。": "Only replies to people who linked their {0} account.",
 		"不回复": "Nobody",
-		"私聊一律不回。": "Never replies to private messages.",
 		"换一把令牌": "Get a new token",
 		"点了以后这里会自动接上，不用回来填什么。": "Once you confirm, it connects here by itself. Nothing to fill in.",
 		"别人在 Telegram 里用它找到机器人，不能和别人的重复，建好以后不能改。": "People find the bot in Telegram by this. It must be unique and cannot be changed later.",
@@ -1374,7 +1371,13 @@
 		"更换": "Replace",
 		"你在 BotFather 自己写过菜单，这里不去改它。": "You wrote your own menu in BotFather, so it is left alone here.",
 		"例如 my_mofu": "e.g. my_mofu",
-		"重新开始": "Start over"
+		"重新开始": "Start over",
+		"不用你操作，他们私聊它发 /bind，或在{0}的绑定页里挑 {1} 就行。": "Nothing for you to do: they message it /bind, or pick {1} on the linking page of {0}.",
+		"只回绑定了{0}账号的人。别人来说话，它会告诉他怎么绑定。": "Only replies to people who linked their {0} account. Anyone else is told how to link.",
+		"网站用户 {0}": "Site user {0}",
+		"{0} 上是 {1}，{2}": "{1} on {0}, {2}",
+		"不用你操作，他们在{0}私聊它发 /bind 拿验证码，再到 {1} 发给它。": "Nothing for you to do: they message it /bind on {0} to get a code, then send that code to it on {1}.",
+		"私聊一律不回，绑定也停。": "Never replies to direct messages, and linking stops too."
 	},
 	"server": {
 		"网站返回的权限与所选聊天室不符": "The site returned permissions for a different room.",
@@ -1890,6 +1893,10 @@
 		"图片格式不支持，或者太大": "The picture format is not supported, or it is too large",
 		"私聊和群都能用，不需要公网地址。": "Works in private chats and groups. No public address needed.",
 		"还没有连上的 Telegram 机器人，第一个要用 BotFather 建": "No Telegram bot is connected yet. Create the first one with BotFather",
-		"令牌": "Token"
+		"令牌": "Token",
+		"link_url 应为 http 或 https 地址，或以 / 开头的站内路径": "link_url must be an http or https address, or a path on the site starting with /",
+		"需要 user_id 和 user_name": "user_id and user_name are required",
+		"需要 user_id": "user_id is required",
+		"它在那里没有连上，现在不能绑定": "It is not connected there, so linking is not possible right now"
 	}
 }
