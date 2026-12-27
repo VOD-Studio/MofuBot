@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -61,10 +62,10 @@ type pending struct {
 	result chan protocol.CallResult
 }
 
-// order 是等着网站提供的一首歌。
+// order 是等着网站答复的一件事，例如提供一首歌。result 里是对应种类的结果。
 type order struct {
 	siteID string
-	result chan protocol.SongResult
+	result chan any
 }
 
 type mailbox struct {
@@ -78,18 +79,18 @@ type Broker struct {
 	// Decided 在聊天室里的人对确认卡片作出决定后调用，需要在开始服务之前设置。不能阻塞。
 	Decided func(Ask, protocol.CallResult)
 
-	db    *store.DB
-	mu    sync.Mutex
-	boxes map[string]*mailbox
-	calls map[string]*pending
-	songs map[string]*order
-	newID func() string
-	now   func() time.Time
+	db     *store.DB
+	mu     sync.Mutex
+	boxes  map[string]*mailbox
+	calls  map[string]*pending
+	orders map[string]*order
+	newID  func() string
+	now    func() time.Time
 }
 
 // New 创建调用队列。
 func New(db *store.DB, newID func() string) *Broker {
-	return &Broker{db: db, boxes: map[string]*mailbox{}, calls: map[string]*pending{}, songs: map[string]*order{}, newID: newID, now: time.Now}
+	return &Broker{db: db, boxes: map[string]*mailbox{}, calls: map[string]*pending{}, orders: map[string]*order{}, newID: newID, now: time.Now}
 }
 
 func (b *Broker) box(siteID string) *mailbox {
@@ -154,19 +155,46 @@ func (b *Broker) Introduce(siteID string, profile protocol.Profile) error {
 	return b.enqueue(siteID, protocol.Event{Type: protocol.EventProfile, Profile: &profile})
 }
 
+// 编号的前缀区分是哪一种答复。
+const (
+	songID   = "song_"
+	grantsID = "grants_"
+)
+
 // Song 向网站要一首歌的原曲，网站没有时结果里带着原因。
 func (b *Broker) Song(ctx context.Context, siteID string, want protocol.SongRequest) (*protocol.SongResult, error) {
-	want.ID, want.ExpiresAt = "song_"+b.newID(), b.now().Add(callTimeout).UTC()
-	o := &order{siteID, make(chan protocol.SongResult, 1)}
+	want.ID, want.ExpiresAt = songID+b.newID(), b.now().Add(callTimeout).UTC()
+	return await[protocol.SongResult](ctx, b, siteID, want.ID, protocol.Event{Type: protocol.EventSong, Song: &want})
+}
+
+// FinishSong 接收网站提供的原曲。
+func (b *Broker) FinishSong(siteID, id string, r protocol.SongResult) error {
+	return b.answer(siteID, id, songID, r)
+}
+
+// Grants 请网站查询或申请 MofuBot 在其他网站的权限，网站办不成时结果里带着原因。
+func (b *Broker) Grants(ctx context.Context, siteID string, want protocol.GrantsRequest) (*protocol.GrantsResult, error) {
+	want.ID, want.ExpiresAt = grantsID+b.newID(), b.now().Add(callTimeout).UTC()
+	return await[protocol.GrantsResult](ctx, b, siteID, want.ID, protocol.Event{Type: protocol.EventGrants, Grants: &want})
+}
+
+// FinishGrants 接收网站对权限的答复。
+func (b *Broker) FinishGrants(siteID, id string, r protocol.GrantsResult) error {
+	return b.answer(siteID, id, grantsID, r)
+}
+
+// await 把一件事交给网站，等到答复为止。
+func await[T any](ctx context.Context, b *Broker, siteID, id string, e protocol.Event) (*T, error) {
+	o := &order{siteID, make(chan any, 1)}
 	b.mu.Lock()
-	b.songs[want.ID] = o
+	b.orders[id] = o
 	b.mu.Unlock()
 	defer func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		delete(b.songs, want.ID)
+		delete(b.orders, id)
 	}()
-	if err := b.enqueue(siteID, protocol.Event{Type: protocol.EventSong, Song: &want}); err != nil {
+	if err := b.enqueue(siteID, e); err != nil {
 		return nil, err
 	}
 	timer := time.NewTimer(callTimeout)
@@ -177,19 +205,22 @@ func (b *Broker) Song(ctx context.Context, siteID string, want protocol.SongRequ
 	case <-timer.C:
 		return nil, ErrTimeout
 	case r := <-o.result:
-		return &r, nil
+		found, ok := r.(T)
+		if !ok {
+			return nil, ErrUnknownCall
+		}
+		return &found, nil
 	}
 }
 
-// FinishSong 接收网站提供的原曲。
-func (b *Broker) FinishSong(siteID, id string, r protocol.SongResult) error {
+func (b *Broker) answer(siteID, id, prefix string, r any) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	o := b.songs[id]
-	if o == nil || o.siteID != siteID {
+	o := b.orders[id]
+	if o == nil || o.siteID != siteID || !strings.HasPrefix(id, prefix) {
 		return ErrUnknownCall
 	}
-	delete(b.songs, id)
+	delete(b.orders, id)
 	o.result <- r
 	return nil
 }

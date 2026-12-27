@@ -377,6 +377,51 @@ MofuBot 分享时发出 `"card": { "type": "song", "id": "186016" }`，单独成
 
 MofuBot 把副歌换成人设的声音，录好后（通常几分钟到十几分钟）作为语音发到点歌的聊天室，之后再点直接发。只有部署了翻唱服务才会向网站要歌。使用 SDK 时设置 `OnSong`（TypeScript 是 `onSong`）即可，`songs` 会自动登记。
 
+### 在其他网站的权限
+
+和别的网站互通的网站，可以替 MofuBot 向对方站长申请权限。登记网站时写明 `"grants": true` 后，管理员打开后台的“权限”页时，网站会收到 `type` 为 `grants` 的事件：
+
+```json
+{ "type": "grants", "grants": { "id": "grants_1", "action": "list", "expires_at": "2026-01-01T00:01:00Z" } }
+```
+
+把结果提交到 `POST /v1/site/grants/{id}/result`：
+
+```json
+{
+  "sites": [
+    {
+      "id": "b.example",
+      "name": "小镇广播",
+      "functions": [
+        { "name": "member.kick", "title": "移出成员", "description": "把人移出聊天室", "granted": true },
+        { "name": "post.create", "title": "发公告", "confirm": true }
+      ],
+      "request": {
+        "status": "pending",
+        "functions": ["post.create"],
+        "reason": "想帮忙发新歌公告",
+        "created_at": "2026-01-01T00:00:00Z",
+        "expires_at": "2026-01-08T00:00:00Z"
+      }
+    }
+  ]
+}
+```
+
+| `action` | 要做的事 |
+| --- | --- |
+| `list` | 列出互通的网站、它们开放的功能，以及 MofuBot 现在有哪些 |
+| `request` | 向 `site` 的站长申请 `functions` 里的功能；`all` 为真时申请现在的全部功能。`reason` 给对方站长看 |
+| `withdraw` | 撤回向 `site` 提出、还没有答复的申请 |
+
+- 申请和撤回办好后提交 `{}`，后台会重新查询。办不成时提交 `{ "error": { "code": "…", "message": "…" } }`，`message` 会直接显示给管理员。
+- 某个网站查不到时仍然列出它，用 `problem` 说明原因，不影响其他网站。最多列出 200 个网站，每个最多 100 项功能。
+- `status` 是 `pending`、`approved`、`rejected`、`withdrawn` 或 `expired`，只有 `pending` 表示还在等答复。
+- 能不能用由对方网站决定，MofuBot 只负责显示和转达。获准的功能随聊天消息提供，见[聊天室功能](#聊天室功能)。
+
+使用 SDK 时设置 `OnGrants`（TypeScript 是 `onGrants`）即可，`grants` 会自动登记。
+
 ## 检查接入结果
 
 网站连接后运行 `mofubot check <站点名称>`。它会检查登记信息和内容，试调用没有必填参数的公开功能，并确认需要登录的功能会拒绝访客。它不会以任何用户的身份执行操作。

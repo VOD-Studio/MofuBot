@@ -54,6 +54,8 @@ type Hello struct {
 	ChatProcess bool `json:"chat_process,omitempty"`
 	// Songs 表示有人点歌时，网站能提供原曲供 MofuBot 翻唱，见 SongRequest。
 	Songs bool `json:"songs,omitempty"`
+	// Grants 表示网站能替 MofuBot 向互通的其他网站申请权限，见 GrantsRequest。
+	Grants bool `json:"grants,omitempty"`
 	// Emojis 是能直接写进聊天文字、由网站显示成图片的表情，例如 [doge]。常用的排在前面。
 	// 只登记所有人都能使用的，不要包含用户私有的表情。
 	Emojis []string `json:"emojis,omitempty"`
@@ -317,6 +319,8 @@ const (
 	EventProfile EventType = "profile"
 	// EventSong 请求网站提供一首歌的原曲，只发给 Hello.Songs 为真的网站。
 	EventSong EventType = "song"
+	// EventGrants 查询或申请 MofuBot 在其他网站的权限，只发给 Hello.Grants 为真的网站。
+	EventGrants EventType = "grants"
 )
 
 // PollRequest 领取事件。没有事件时最多等待 WaitSeconds 秒。
@@ -338,6 +342,120 @@ type Event struct {
 	// Profile 是 MofuBot 现在的样子。
 	Profile *Profile     `json:"profile,omitempty"`
 	Song    *SongRequest `json:"song,omitempty"`
+	// Grants 是管理员在后台查询或申请权限。
+	Grants *GrantsRequest `json:"grants,omitempty"`
+}
+
+// GrantsAction 是对其他网站的权限要做的事。
+type GrantsAction string
+
+const (
+	// GrantsList 列出互通的网站和 MofuBot 在那里的权限。
+	GrantsList GrantsAction = "list"
+	// GrantsAsk 向一个网站的站长申请，GrantsWithdraw 撤回还没有答复的申请。
+	GrantsAsk      GrantsAction = "request"
+	GrantsWithdraw GrantsAction = "withdraw"
+)
+
+// 权限申请的上限。
+const (
+	MaxGrantSites     = 200
+	MaxGrantFunctions = 100
+	MaxGrantReason    = 200
+)
+
+// GrantsRequest 请网站查询或申请 MofuBot 在其他网站的权限，由管理员在后台发起。
+type GrantsRequest struct {
+	ID     string       `json:"id"`
+	Action GrantsAction `json:"action"`
+	// Site 是对方网站的编号，来自 GrantSite.ID，GrantsList 时为空。
+	Site string `json:"site,omitempty"`
+	// Functions 是要申请的功能；All 为真时申请现在的全部功能，不含以后新增的。
+	Functions []string `json:"functions,omitempty"`
+	All       bool     `json:"all,omitempty"`
+	// Reason 会给对方站长看，最多 MaxGrantReason 个字。
+	Reason    string    `json:"reason,omitempty"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// Validate 检查申请是否完整。
+func (r GrantsRequest) Validate() error {
+	if r.Action == GrantsList {
+		return nil
+	}
+	if r.Site == "" || (r.Action != GrantsAsk && r.Action != GrantsWithdraw) {
+		return errors.New("需要 site，以及正确的 action")
+	}
+	if r.Action == GrantsAsk && (r.All == (len(r.Functions) > 0) || len(r.Functions) > MaxGrantFunctions) {
+		return fmt.Errorf("functions 与 all 选一个，一次最多申请 %d 项", MaxGrantFunctions)
+	}
+	if utf8.RuneCountInString(r.Reason) > MaxGrantReason {
+		return fmt.Errorf("理由最多 %d 个字", MaxGrantReason)
+	}
+	return nil
+}
+
+// GrantsResult 是网站对 GrantsRequest 的答复。申请和撤回时 Sites 可以为空，办不成时返回 Error。
+type GrantsResult struct {
+	Sites []GrantSite `json:"sites,omitempty"`
+	Error *Error      `json:"error,omitempty"`
+}
+
+// Validate 检查答复是否合法。
+func (r GrantsResult) Validate() error {
+	if len(r.Sites) > MaxGrantSites {
+		return fmt.Errorf("最多列出 %d 个网站", MaxGrantSites)
+	}
+	for _, s := range r.Sites {
+		if s.ID == "" || s.Name == "" {
+			return errors.New("每个网站都需要 id 和 name")
+		}
+		if len(s.Functions) > MaxGrantFunctions {
+			return fmt.Errorf("网站 %s 的功能超过 %d 项", s.ID, MaxGrantFunctions)
+		}
+	}
+	return nil
+}
+
+// GrantSite 是一个互通的网站，以及 MofuBot 在那里的权限。
+type GrantSite struct {
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Functions []GrantFunction `json:"functions"`
+	// Request 是最近一次申请，没有申请过时为空。
+	Request *GrantTicket `json:"request,omitempty"`
+	// Problem 说明为什么查不到，例如对方没有开放权限。
+	Problem string `json:"problem,omitempty"`
+}
+
+// GrantFunction 是对方网站开放的一项功能。
+type GrantFunction struct {
+	Name        string `json:"name"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+	// Confirm 表示每次执行前都要请人确认。
+	Confirm bool `json:"confirm,omitempty"`
+	Granted bool `json:"granted,omitempty"`
+}
+
+// GrantStatus 是一次申请的状态。
+type GrantStatus string
+
+const (
+	GrantPending   GrantStatus = "pending"
+	GrantApproved  GrantStatus = "approved"
+	GrantRejected  GrantStatus = "rejected"
+	GrantWithdrawn GrantStatus = "withdrawn"
+	GrantExpired   GrantStatus = "expired"
+)
+
+// GrantTicket 是一次申请。
+type GrantTicket struct {
+	Status    GrantStatus `json:"status"`
+	Functions []string    `json:"functions"`
+	Reason    string      `json:"reason,omitempty"`
+	CreatedAt time.Time   `json:"created_at"`
+	ExpiresAt time.Time   `json:"expires_at"`
 }
 
 // SongRequest 是有人在聊天室里点的一首歌，MofuBot 想要它的原曲来翻唱。

@@ -116,6 +116,8 @@ type Chat struct {
 	ShareLearned bool `json:"share_learned"`
 	// LearnExclude 是不作为学习来源的用户，填写用户 ID 或名称。
 	LearnExclude []string `json:"learn_exclude"`
+	// AdminsOnly 为真时，群里只有网站管理员能叫它做网站随消息提供的事，例如移出成员。其他人能不能叫由网站核对。
+	AdminsOnly bool `json:"admins_only"`
 }
 
 // Blocked 判断文本是否含有屏蔽词，不区分大小写。

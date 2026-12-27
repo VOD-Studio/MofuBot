@@ -82,6 +82,9 @@ type Options struct {
 	OnChatFunction func(context.Context, protocol.Call) (any, error)
 	// OnSong 在有人点歌时提供原曲，供 MofuBot 翻唱，留空表示不提供。只给有权使用的歌，没有时返回错误。
 	OnSong func(context.Context, protocol.SongRequest) (*protocol.SongResult, error)
+	// OnGrants 查询、申请或撤回 MofuBot 在其他网站的权限，留空表示网站不和别的网站互通。
+	// 查询时列出互通的网站，申请和撤回时返回空列表即可，办不成时返回错误。
+	OnGrants func(context.Context, protocol.GrantsRequest) ([]protocol.GrantSite, error)
 }
 
 // Client 维护网站与 MofuBot 的连接。
@@ -115,6 +118,7 @@ func New(opts Options) (*Client, error) {
 	}
 	c := &Client{opts: opts, handlers: map[string]Handler{}, resync: make(chan struct{}, 1)}
 	c.opts.Site.ProtocolVersion, c.opts.Site.ChatActions, c.opts.Site.Songs = protocol.Version, opts.OnAsk != nil, opts.OnSong != nil
+	c.opts.Site.Grants = opts.OnGrants != nil
 	if opts.IdentityKey != nil {
 		if len(opts.IdentityKey) != ed25519.PrivateKeySize {
 			return nil, errors.New("IdentityKey 不是有效的 Ed25519 私钥")
@@ -400,6 +404,13 @@ func (c *Client) dispatch(ctx context.Context, e protocol.Event) {
 		if err := c.do(sendCtx, http.MethodPost, "/v1/site/songs/"+e.Song.ID+"/result", result, nil); err != nil {
 			c.opts.Logger.Warn("提供原曲失败", "title", e.Song.Title, "error", err)
 		}
+	case e.Type == protocol.EventGrants && e.Grants != nil && c.opts.OnGrants != nil:
+		result := c.grants(ctx, *e.Grants)
+		sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		if err := c.do(sendCtx, http.MethodPost, "/v1/site/grants/"+e.Grants.ID+"/result", result, nil); err != nil {
+			c.opts.Logger.Warn("回传权限失败", "action", e.Grants.Action, "error", err)
+		}
 	case e.Type == protocol.EventProfile && e.Profile != nil && c.opts.OnProfile != nil:
 		if err := c.opts.OnProfile(ctx, *e.Profile); err != nil {
 			c.opts.Logger.Warn("更换聊天账号的资料失败", "error", err)
@@ -422,6 +433,16 @@ func (c *Client) song(ctx context.Context, want protocol.SongRequest) protocol.S
 		return protocol.SongResult{Error: resultOf(nil, err).Error}
 	}
 	return *found
+}
+
+func (c *Client) grants(ctx context.Context, want protocol.GrantsRequest) protocol.GrantsResult {
+	ctx, cancel := context.WithDeadline(ctx, want.ExpiresAt)
+	defer cancel()
+	sites, err := c.opts.OnGrants(ctx, want)
+	if err != nil {
+		return protocol.GrantsResult{Error: resultOf(nil, err).Error}
+	}
+	return protocol.GrantsResult{Sites: sites}
 }
 
 func (c *Client) execute(ctx context.Context, call protocol.Call) (result protocol.CallResult) {
