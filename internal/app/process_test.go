@@ -1,12 +1,14 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/VOD-Studio/mofubot/examples/plant-shop/shop"
 	"github.com/VOD-Studio/mofubot/internal/assistant"
 	"github.com/VOD-Studio/mofubot/internal/settings"
 	"github.com/VOD-Studio/mofubot/protocol"
@@ -143,6 +145,24 @@ func TestRoomShowsHowLongItThought(t *testing.T) {
 			t.Errorf("应写明想了多久：%+v", m)
 		}
 		r.app.Chat.Wait(t.Context())
+	}
+}
+
+// 网站处理得慢时，后一句也不能先到。
+func TestRoomKeepsOrder(t *testing.T) {
+	r := newChatRoom(t, func(s *shop.Shop) {
+		out := s.OnChat
+		s.OnChat = func(ctx context.Context, m protocol.ChatOutgoing) error {
+			if m.Text == "第一句" {
+				time.Sleep(100 * time.Millisecond)
+			}
+			return out(ctx, m)
+		}
+	})
+	r.model.script(reply{text: "第一句\n第二句"})
+	r.say("小明", "说两句", mention)
+	if a, b := r.next(), r.next(); a.Text != "第一句" || b.Text != "第二句" {
+		t.Errorf("顺序不对：%q %q", a.Text, b.Text)
 	}
 }
 
