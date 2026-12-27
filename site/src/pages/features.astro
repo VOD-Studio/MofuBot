@@ -1,150 +1,20 @@
 ---
-import Feature from "../components/Feature.astro";
 import PageHead from "../components/PageHead.astro";
 import Pic from "../components/Pic.astro";
-import Pile from "../components/Pile.astro";
 import Base from "../layouts/Base.astro";
 import { url } from "../lib/site.ts";
 
-const NAV = [
-	["ask", "ask", "回答站内问题"],
-	["act", "slip", "替用户办事"],
-	["rooms", "group", "在群里聊天"],
-	["voice", "mic", "说话、画图、唱歌"],
-	["memory", "heart", "性格、心情和记忆"],
-	["models", "server", "模型随便换"],
-	["platforms", "chat", "到哪里都是她"],
-	["extend", "puzzle", "需要什么，就给她装什么"],
-];
-const PLATFORMS = [
-	["Telegram", "可以", "可以", "可以"],
-	["QQ", "可以", "只在 @ 她时", "换成文字"],
-	["微信", "可以", "不支持", "换成文字"],
-];
+type Item = { default: (props: { flip: boolean }) => unknown; feature: { id: string; icon: string; title: string } };
+/** 每项功能一个文件，按文件名排序，左右和底色按顺序交替。新增功能只要加一个文件。 */
+const features = Object.values(import.meta.glob<Item>("../features/*.astro", { eager: true }));
 ---
 
 <Base title="功能" description="回答站内问题、替用户办事、群聊、语音画图、性格记忆、模型与扩展" active="features">
 	<PageHead image="head-features" side="right" title="她会的，都在这面墙上" lead="需要哪件拿哪件，用不上的都可以关掉。" />
 	<nav class="wrap chips" aria-label="功能">
-		{NAV.map(([id, icon, title]) => <a href={`#${id}`}><Pic name={`i-${icon}`} width={40} height={40} loading="eager" />{title}</a>)}
+		{features.map(({ feature }) => <a href={`#${feature.id}`}><Pic name={`i-${feature.icon}`} width={40} height={40} loading="eager" />{feature.title}</a>)}
 	</nav>
-	<Feature
-		id="ask"
-		title="回答站内问题"
-		text="网站把公开内容推送过来，她就能查。登录后才能看的东西不推送，改成登记的功能，由网站按当前用户的权限返回。"
-		points={[
-			"回答附上来源，点开就能核对",
-			"还可以补充常见问题、活动说明，导入文本和 Markdown",
-			"没有嵌入模型时按关键词检索，也能用",
-		]}
-		href="docs/integration"
-		more="推送哪些内容"
-	>
-		<Pic name="day-2" alt="莫芙站在资料室的梯子上，举着一张找到的卡片" class="shot from-left" width={1920} />
-	</Feature>
-	<Feature
-		id="act"
-		title="替用户办事"
-		text="网站登记愿意开放的功能，她按用户的话去调用。权限由网站在执行时校验，她只持有公钥，不能伪造用户。"
-		points={[
-			"会修改数据的功能，先请本人确认",
-			"确认由页面直接提交给网站，说“同意”不算数",
-			"读过外部网页之后，要改数据的操作也必须再确认一次",
-		]}
-		href="docs/integration#用-sdk-接入"
-		more="登记一个功能"
-		flip
-	>
-		<Pic name="chat" alt="聊天窗口里，下单前先请用户确认商品、数量和金额" class="shot phone" width={750} />
-	</Feature>
-	<Feature
-		id="rooms"
-		title="在群里聊天"
-		text="被叫到名字时带着前文回答，平时在一旁看着，话告一段落再判断要不要开口。每个群说多少、几点话多，都可以调。"
-		points={[
-			"没人接话就退回旁听，一个群聊得正热时少看别的群",
-			"可以学大家的说法，默认审核后才使用",
-			"发 /quiet 30 让她安静半小时，/forget 让她忘掉关于自己的事",
-		]}
-		href="docs/rooms"
-		more="聊天室的全部设置"
-	>
-		<Pic name="admin" alt="后台的聊天室页面，右侧按小时调整说多少" class="shot" width={1920} />
-	</Feature>
-	<Feature
-		id="voice"
-		title="说话、画图、唱歌"
-		text="接上对应的模型就会。打招呼、道晚安、安慰人的时候，她会主动发语音；让她画却只动嘴的，发言前会被要求真的画出来。"
-		points={[
-			"每个人设有自己的音色，也可以录一段来复刻",
-			"唱歌可以现编，也可以从你准备好的歌单里挑",
-			"每天最多画几张、说几条、唱几首，都有上限",
-		]}
-		href="docs/images"
-		more="需要哪些模型"
-		flip
-	>
-		<Pic name="day-5" alt="莫芙对着麦克风唱歌，手里还拿着画笔" class="shot from-right" width={1920} />
-	</Feature>
-	<Feature
-		id="memory"
-		title="性格、心情和记忆"
-		text="人设决定她是谁，心情随聊天变化，重要的事记进长期记忆。记忆按网站和用户隔离，访客没有长期记忆。"
-		points={[
-			"本人可以查看、删除或关闭记忆，也可以直接说“忘掉这件事”",
-			"日记只用公开内容，不含聊天室里说过的话",
-			"可以托她按时提醒，或者记一条待办",
-		]}
-		href="docs/personas"
-		more="性格与心情的全部设置"
-	>
-		<Pile names={["s-love", "s-angry", "s-cry", "s-nap", "s-eat", "s-look"]} />
-	</Feature>
-	<Feature
-		id="models"
-		title="模型随便换"
-		text="支持 OpenAI、Anthropic、Gemini 协议。粘贴密钥后，她会列出能用的模型，逐类试过再分配，哪个失败就换下一个。"
-		points={[
-			"对话、看图、画图、说话可以各用各的模型",
-			"每次调用估算费用，按天、按模型、按用途都能看",
-			"服务商下线了某个模型，会提前标出来",
-		]}
-		href="docs/models"
-		more="模型怎么选"
-		flip
-	>
-		<Pic name="models" alt="莫芙把一盘彩色卡带插进复古机器，换上另一个模型" class="shot" width={1100} />
-	</Feature>
-	<Feature
-		id="platforms"
-		title="到哪里都是她"
-		text="同一个人设、同样的说话方式，可以住进网站以外的地方。保存账号后马上连接，不需要公网地址。"
-		href="docs/platforms"
-		more="接入聊天平台"
-	>
-		<table slot="detail">
-			<thead><tr><th>平台</th><th>私聊</th><th>群聊</th><th>语音</th></tr></thead>
-			<tbody>
-				{PLATFORMS.map(([name, ...cells]) => <tr><th>{name}</th>{cells.map((cell) => <td>{cell}</td>)}</tr>)}
-			</tbody>
-		</table>
-		<Pile names={["f-blue", "f-pink", "f-yellow", "f-mint", "f-lilac", "f-peach"]} />
-	</Feature>
-	<Feature
-		id="extend"
-		title="需要什么，就给她装什么"
-		text="联网检索和读网页默认就有，不要密钥也能用。还能连接 MCP 服务和智能体，或者自己写插件。"
-		points={[
-			"每一项都可以限定给谁用、在哪些群里用",
-			"没有声明只读的工具，每次都要用户同意",
-			"插件是独立的进程，崩溃了不影响她",
-		]}
-		href="plugins"
-		more="看插件能做什么"
-		flip
-	>
-		<Pile names={["o-plug", "o-puzzle", "o-cards", "o-box", "o-mic", "o-brush"]} />
-	</Feature>
+	{features.map(({ default: Item }, i) => <Item flip={i % 2 === 1} />)}
 	<section class="wrap section split">
 		<div>
 			<h2>看完了，让她来试试？</h2>

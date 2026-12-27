@@ -1,0 +1,21 @@
+---
+import Feature from "../components/Feature.astro";
+import Pic from "../components/Pic.astro";
+
+export const feature = { id: "voice", icon: "mic", title: "说话、画图、唱歌" };
+---
+
+<Feature
+	{...feature}
+	{...Astro.props}
+	text="接上对应的模型就会。打招呼、道晚安、安慰人的时候，她会主动发语音；让她画却只动嘴的，发言前会被要求真的画出来。"
+	points={[
+		"每个人设有自己的音色，也可以录一段来复刻",
+		"唱歌可以现编，也可以从你准备好的歌单里挑",
+		"每天最多画几张、说几条、唱几首，都有上限",
+	]}
+	href="docs/images"
+	more="需要哪些模型"
+>
+	<Pic name="day-5" alt="莫芙对着麦克风唱歌，手里还拿着画笔" class="shot from-right" width={1920} />
+</Feature>

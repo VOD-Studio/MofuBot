@@ -1,0 +1,21 @@
+---
+import Feature from "../components/Feature.astro";
+import Pic from "../components/Pic.astro";
+
+export const feature = { id: "rooms", icon: "group", title: "在群里聊天" };
+---
+
+<Feature
+	{...feature}
+	{...Astro.props}
+	text="被叫到名字时带着前文回答，平时在一旁看着，话告一段落再判断要不要开口。每个群说多少、几点话多，都可以调。"
+	points={[
+		"没人接话就退回旁听，一个群聊得正热时少看别的群",
+		"可以学大家的说法，默认审核后才使用",
+		"发 /quiet 30 让她安静半小时，/forget 让她忘掉关于自己的事",
+	]}
+	href="docs/rooms"
+	more="聊天室的全部设置"
+>
+	<Pic name="admin" alt="后台的聊天室页面，右侧按小时调整说多少" class="shot" width={1920} />
+</Feature>

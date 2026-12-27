@@ -1,0 +1,28 @@
+---
+import Feature from "../components/Feature.astro";
+import Pile from "../components/Pile.astro";
+
+export const feature = { id: "platforms", icon: "chat", title: "到哪里都是她" };
+
+const PLATFORMS = [
+	["Telegram", "可以", "可以", "可以"],
+	["QQ", "可以", "只在 @ 她时", "换成文字"],
+	["微信", "可以", "不支持", "换成文字"],
+];
+---
+
+<Feature
+	{...feature}
+	{...Astro.props}
+	text="同一个人设、同样的说话方式，可以住进网站以外的地方。保存账号后马上连接，不需要公网地址。"
+	href="docs/platforms"
+	more="接入聊天平台"
+>
+	<table slot="detail">
+		<thead><tr><th>平台</th><th>私聊</th><th>群聊</th><th>语音</th></tr></thead>
+		<tbody>
+			{PLATFORMS.map(([name, ...cells]) => <tr><th>{name}</th>{cells.map((cell) => <td>{cell}</td>)}</tr>)}
+		</tbody>
+	</table>
+	<Pile names={["f-blue", "f-pink", "f-yellow", "f-mint", "f-lilac", "f-peach"]} />
+</Feature>

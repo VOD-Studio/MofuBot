@@ -1,0 +1,21 @@
+---
+import Feature from "../components/Feature.astro";
+import Pic from "../components/Pic.astro";
+
+export const feature = { id: "ask", icon: "ask", title: "回答站内问题" };
+---
+
+<Feature
+	{...feature}
+	{...Astro.props}
+	text="网站把公开内容推送过来，她就能查。登录后才能看的东西不推送，改成登记的功能，由网站按当前用户的权限返回。"
+	points={[
+		"回答附上来源，点开就能核对",
+		"还可以补充常见问题、活动说明，导入文本和 Markdown",
+		"没有嵌入模型时按关键词检索，也能用",
+	]}
+	href="docs/integration"
+	more="推送哪些内容"
+>
+	<Pic name="day-2" alt="莫芙站在资料室的梯子上，举着一张找到的卡片" class="shot from-left" width={1920} />
+</Feature>

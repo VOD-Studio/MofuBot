@@ -1,0 +1,21 @@
+---
+import Feature from "../components/Feature.astro";
+import Pile from "../components/Pile.astro";
+
+export const feature = { id: "memory", icon: "heart", title: "性格、心情和记忆" };
+---
+
+<Feature
+	{...feature}
+	{...Astro.props}
+	text="人设决定她是谁，心情随聊天变化，重要的事记进长期记忆。记忆按网站和用户隔离，访客没有长期记忆。"
+	points={[
+		"本人可以查看、删除或关闭记忆，也可以直接说“忘掉这件事”",
+		"日记只用公开内容，不含聊天室里说过的话",
+		"可以托她按时提醒，或者记一条待办",
+	]}
+	href="docs/personas"
+	more="性格与心情的全部设置"
+>
+	<Pile names={["s-love", "s-angry", "s-cry", "s-nap", "s-eat", "s-look"]} />
+</Feature>

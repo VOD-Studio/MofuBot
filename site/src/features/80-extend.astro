@@ -1,0 +1,21 @@
+---
+import Feature from "../components/Feature.astro";
+import Pile from "../components/Pile.astro";
+
+export const feature = { id: "extend", icon: "puzzle", title: "需要什么，就给她装什么" };
+---
+
+<Feature
+	{...feature}
+	{...Astro.props}
+	text="联网检索和读网页默认就有，不要密钥也能用。还能连接 MCP 服务和智能体，或者自己写插件。"
+	points={[
+		"每一项都可以限定给谁用、在哪些群里用",
+		"没有声明只读的工具，每次都要用户同意",
+		"插件是独立的进程，崩溃了不影响她",
+	]}
+	href="plugins"
+	more="看插件能做什么"
+>
+	<Pile names={["o-plug", "o-puzzle", "o-cards", "o-box", "o-mic", "o-brush"]} />
+</Feature>
