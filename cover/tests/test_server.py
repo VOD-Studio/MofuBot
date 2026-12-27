@@ -22,6 +22,25 @@ def form(**parts):
     return body + f"--{BOUNDARY}--\r\n".encode()
 
 
+class Multipart(unittest.TestCase):
+    def test_quoted_boundary_and_disposition_parameters(self):
+        kind = 'Multipart/Form-Data; charset=utf-8; boundary="xyz"'
+        body = b'--xyz\r\nContent-Disposition: form-data; filename="name=x"; name="song"\r\n\r\n\0\xff\r\n--xyz--\r\n'
+        self.assertEqual(dict(server.fields(kind, body)), {"song": b"\0\xff"})
+        audio = b"intro\r\n--xyz123\r\noutro"
+        self.assertEqual(dict(server.fields(kind, form(song=audio))), {"song": audio})
+        with self.assertRaises(server.Refused):
+            list(server.fields(kind, form(song=audio)[:-10]))
+
+    def test_rejects_invalid_or_oversize_headers(self):
+        for kind in ("text/plain; boundary=xyz", "multipart/form-data", "multipart/form-data; boundary=" + "a" * 71):
+            with self.subTest(kind=kind), self.assertRaises(server.Refused) as error:
+                list(server.fields(kind, form(song=b"a")))
+            self.assertEqual(error.exception.status, 415)
+        with self.assertRaises(server.Refused):
+            list(server.fields("multipart/form-data; boundary=xyz", b"--xyz\r\nX: " + b"x" * 8192 + b"\r\n\r\nx\r\n--xyz--\r\n"))
+
+
 class Http(unittest.TestCase):
     """制作流程换成一段小脚本，只检查接口。"""
 

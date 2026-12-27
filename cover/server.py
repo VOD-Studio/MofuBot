@@ -21,6 +21,8 @@ import sys
 import tempfile
 import threading
 import time
+from email.message import Message
+from email.parser import BytesHeaderParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -216,14 +218,28 @@ class Server(ThreadingHTTPServer):
 
 def fields(kind, body):
     """逐个给出 multipart/form-data 的字段名与内容。"""
-    boundary = re.search(r'multipart/form-data;.*boundary="?([^";]+)', kind, re.IGNORECASE)
-    if not boundary:
+    header = Message()
+    header["Content-Type"] = kind
+    boundary = header.get_boundary()
+    if header.get_content_type() != "multipart/form-data" or not boundary or not boundary.isascii() or len(boundary) > 70:
         raise Refused("请求必须是 multipart/form-data 表单", 415)
-    for part in (b"\r\n" + body).split(b"\r\n--" + boundary[1].encode())[1:]:
-        head, found, content = part.partition(b"\r\n\r\n")
-        name = re.search(rb'content-disposition:.*?\bname="([^"]*)"', head, re.IGNORECASE)
-        if found and name:
-            yield name[1].decode(errors="replace"), content
+    parser = BytesHeaderParser()
+    # 只解析每段开头的 MIME 头。逐段找边界，避免复制整个上传或拆开音频中碰巧同名前缀的行。
+    marker = rb"(?:\A|\r\n)--" + re.escape(boundary.encode()) + rb"(--)?(?=\r\n|\Z)"
+    start = None
+    for match in re.finditer(marker, body):
+        if start is not None:
+            end = body.find(b"\r\n\r\n", start, min(match.start(), start + 8192))
+            if end < 0:
+                raise Refused("表单字段头无效或过长")
+            headers = parser.parsebytes(body[start:end])
+            name = headers.get_param("name", header="Content-Disposition")
+            if headers.get_content_disposition() == "form-data" and isinstance(name, str) and name:
+                yield name, body[end + 4:match.start()]
+        if match[1]:
+            return
+        start = match.end() + 2
+    raise Refused("表单缺少结束边界")
 
 
 def main():
