@@ -2,10 +2,8 @@ package plugin
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +21,7 @@ import (
 
 	"github.com/VOD-Studio/mofubot/internal/outbound"
 	"github.com/VOD-Studio/mofubot/sdk/plugin"
+	"github.com/VOD-Studio/mofubot/sdk/plugin/ui"
 )
 
 const (
@@ -50,6 +49,8 @@ type Offer struct {
 	Homepage    string                         `json:"homepage"`
 	Network     []string                       `json:"network,omitzero"`
 	Pages       []plugin.PageInfo              `json:"pages,omitempty"`
+	UI          []plugin.UIInfo                `json:"ui,omitempty"`
+	Previews    []plugin.Preview               `json:"previews,omitempty"`
 	Permissions []plugin.Permission            `json:"permissions,omitzero"`
 	// Capabilities 是装上以后会有的工具和命令，目录没有写时为空。
 	Capabilities plugin.Capabilities `json:"capabilities"`
@@ -72,6 +73,8 @@ type Release struct {
 	Download string `json:"download,omitempty"`
 	// SHA256 是安装包的校验和，由目录给出，不符时不安装。
 	SHA256 string `json:"sha256,omitempty"`
+	// Size 是安装包有多少字节，不知道时为 0。
+	Size int64 `json:"size,omitempty"`
 	// MinMofuBot 是能运行它的最低 MofuBot 版本。
 	MinMofuBot string `json:"min_mofubot,omitempty"`
 	// Notes 是这一版改了什么，用英文，其他语言写在 NotesLocales 里。
@@ -175,6 +178,9 @@ func (m *Manager) Market(ctx context.Context) (*Market, error) {
 		for j := range o.Versions {
 			o.Versions[j].Blocked = newer(o.Versions[j].MinMofuBot, m.Version)
 		}
+		if o.Source != Bundled {
+			o.Previews = m.previews(mediaMarket, o.Previews)
+		}
 		o.Release = o.latest(false)
 		if v, err := m.Get(o.ID); err == nil {
 			o.Installed, o.InstalledFrom = v.Manifest.Version, v.Source
@@ -241,44 +247,34 @@ func (m *Manager) AutoUpdate(ctx context.Context) error {
 }
 
 // InstallOffer 安装 Market 列出的一个插件，已经装了的换成这一版。version 为空时装能装的最新一版。
-// restore 的意思见 Install。
-func (m *Manager) InstallOffer(ctx context.Context, source, id, version string, restore bool) (View, error) {
-	list, err := m.Market(ctx)
+func (m *Manager) InstallOffer(ctx context.Context, source, id, version string, c Consent) (View, error) {
+	o, err := m.offer(ctx, source, id)
 	if err != nil {
 		return View{}, err
 	}
-	i := slices.IndexFunc(list.Plugins, func(o Offer) bool { return o.Source == source && o.ID == id })
-	if i < 0 {
-		return View{}, fmt.Errorf("%w: 这个插件已经不在目录里了", ErrInvalid)
-	}
+	want := wanted{restore: c.Restore, granted: c.Granted}
 	if source == Bundled {
-		return m.installBundled(ctx, id)
+		return m.installBundled(ctx, id, want)
 	}
-	return m.installOffer(ctx, list.Plugins[i], cmp.Or(version, list.Plugins[i].Version), wanted{restore: restore})
+	return m.installOffer(ctx, o, version, want)
 }
 
 func (m *Manager) installOffer(ctx context.Context, o Offer, version string, want wanted) (View, error) {
-	i := slices.IndexFunc(o.Versions, func(r Release) bool { return r.Version == version })
-	if i < 0 {
-		return View{}, fmt.Errorf("%w: 目录里没有版本 %s", ErrInvalid, version)
-	}
-	r := o.Versions[i]
-	if r.Blocked {
-		return View{}, fmt.Errorf("%w: 这个版本需要 MofuBot %s 或更新的版本", ErrInvalid, r.MinMofuBot)
-	}
-	archive, err := download(ctx, r.Download, MaxArchive)
+	r, err := o.release(version)
 	if err != nil {
-		return View{}, fmt.Errorf("%w: 下载失败：%w", ErrInvalid, err)
+		return View{}, err
 	}
-	if sum := sha256.Sum256(archive); !strings.EqualFold(hex.EncodeToString(sum[:]), r.SHA256) {
-		return View{}, fmt.Errorf("%w: 安装包与目录里的校验和不符，没有安装", ErrInvalid)
+	archive, err := m.fetchRelease(ctx, r)
+	if err != nil {
+		return View{}, err
 	}
-	want.source, want.id, want.version = o.Source, o.ID, version
+	want.source, want.id, want.version = o.Source, o.ID, r.Version
 	return m.install(ctx, want, func(dir string) error { return unpack(archive, dir) })
 }
 
-func (m *Manager) installBundled(ctx context.Context, id string) (View, error) {
-	return m.install(ctx, wanted{source: Bundled, id: id}, func(dir string) error { return os.CopyFS(dir, os.DirFS(filepath.Join(m.Bundle, id))) })
+func (m *Manager) installBundled(ctx context.Context, id string, want wanted) (View, error) {
+	want.source, want.id = Bundled, id
+	return m.install(ctx, want, func(dir string) error { return os.CopyFS(dir, os.DirFS(filepath.Join(m.Bundle, id))) })
 }
 
 // UpgradeBundled 把装过的自带插件升级到随这个版本发布的那份，设置和数据保留。
@@ -289,7 +285,7 @@ func (m *Manager) UpgradeBundled(ctx context.Context) {
 		if err != nil || !sameOrigin(i, i.source, Bundled, o.Author) || !newer(o.Version, i.manifest.Version) {
 			continue
 		}
-		if _, err := m.installBundled(ctx, o.ID); err != nil {
+		if _, err := m.installBundled(ctx, o.ID, wanted{}); err != nil {
 			slog.Warn("升级自带的插件失败，继续使用原来的版本", "plugin", o.ID, "error", err)
 			continue
 		}
@@ -315,7 +311,7 @@ func (m *Manager) bundled() []Offer {
 			continue
 		}
 		out = append(out, Offer{Source: Bundled, ID: v.ID, Name: v.Name, Description: v.Description, Icon: v.Icon, Locales: v.Locales, Author: v.Author, Homepage: v.Homepage,
-			Network: v.Network, Pages: v.Pages, Permissions: v.Permissions, Capabilities: declared(filepath.Join(m.Bundle, v.ID)), Versions: []Release{{Version: v.Version}}, Release: Release{Version: v.Version}})
+			Network: v.Network, Pages: v.Pages, UI: v.UI, Previews: m.previews(mediaBundled+v.ID, v.Previews), Permissions: v.Permissions, Capabilities: declared(filepath.Join(m.Bundle, v.ID)), Versions: []Release{{Version: v.Version}}, Release: Release{Version: v.Version}})
 	}
 	return out
 }
@@ -346,10 +342,32 @@ func readIndex(ctx context.Context, source string) ([]Offer, error) {
 		if home, err := url.Parse(o.Homepage); err != nil || home.Scheme != "https" {
 			o.Homepage = ""
 		}
+		o.Previews = absolute(base, o.Previews)
 		seen[o.ID], o.Source, o.Installed, o.InstalledFrom, o.Update = true, source, "", "", ""
 		out = append(out, o)
 	}
 	return out, nil
+}
+
+// absolute 把预览图的网址补全，不是 https 的不要。
+func absolute(base *url.URL, list []plugin.Preview) []plugin.Preview {
+	var out []plugin.Preview
+	for _, p := range list[:min(len(list), maxPreviews)] {
+		if target, err := base.Parse(p.Src); err == nil && checkSource(target) == nil {
+			p.Src = "remote:" + target.String()
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// previews 把预览图换成浏览器能取的写法。
+func (m *Manager) previews(owner string, list []plugin.Preview) []plugin.Preview {
+	out := slices.Clone(list)
+	for i := range out {
+		out[i].Src = string(m.media.sign(owner, ui.Source(out[i].Src)))
+	}
+	return out
 }
 
 // releases 去掉不完整和重复的版本，从新到旧排好。

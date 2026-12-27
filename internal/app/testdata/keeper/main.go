@@ -41,6 +41,8 @@ func main() {
 				switch r.Route.Path {
 				case "/broken":
 					return ui.View{Children: ui.Nodes{ui.Button{Label: "没有 id"}}}, nil
+				case "/pictures":
+					return ui.View{Children: ui.Nodes{ui.Stack{Children: ui.Nodes{ui.Image{Src: "asset:art/cat.png"}, ui.Image{Src: "asset:plugin.json"}, ui.Markdown{Text: "看 ![猫](asset:art/cat.png)"}}}}}, nil
 				case "/slow":
 					_ = os.WriteFile("slow", nil, 0o600)
 					<-ctx.Done()
@@ -60,6 +62,13 @@ func main() {
 					}
 					err := notes.Update(ctx, host, "mine", func(v *string) error { *v += text; return nil })
 					return ui.Reply{Toast: &ui.Toast{Text: fmt.Sprint("第 ", n, " 次")}, Reload: true}, err
+				case "upload":
+					f := r.File("picture")
+					if f == nil {
+						return ui.Reply{}, errors.New("没有收到文件")
+					}
+					raw, err := os.ReadFile(f.Path)
+					return ui.Reply{Toast: &ui.Toast{Text: f.Name + " " + string(raw)}}, err
 				case "push":
 					who := plugin.UIPushParams{UI: "home", SiteID: r.Viewer.SiteID, UserID: r.Viewer.UserID, Ops: []ui.Op{{Op: ui.Remove, ID: "note"}}}
 					if r.Args["everyone"] == true {

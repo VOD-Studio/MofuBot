@@ -129,7 +129,9 @@ type screen struct {
 	events  chan ScreenEvent
 	// watching 停下正在推送的连接。
 	watching context.CancelFunc
-	watcher  *context.CancelFunc
+	// files 是在这个界面里传上来的文件。
+	files   []plugin.Upload
+	watcher *context.CancelFunc
 }
 
 // outcome 是带 Key 的操作的结果，finished 关闭后才能读。
@@ -146,7 +148,7 @@ func (m *Manager) visible(id, name string, v plugin.Viewer) (*instance, plugin.U
 		return nil, plugin.UIInfo{}, store.ErrNotFound
 	}
 	at := slices.IndexFunc(i.manifest.UI, func(u plugin.UIInfo) bool { return u.ID == name && u.Audience == v.Audience })
-	if at < 0 || !m.allows(i, v) {
+	if at < 0 || m.closed(id, i.manifest.UI[at]) || !m.allows(i, v) {
 		return nil, plugin.UIInfo{}, store.ErrNotFound
 	}
 	if i.process == nil {
@@ -163,7 +165,7 @@ func (m *Manager) allows(i *instance, v plugin.Viewer) bool {
 // recheck 在使用范围变化后收起不能再看的界面，由调用方持有 mu。
 func (m *Manager) recheck() {
 	for _, v := range m.screens {
-		if i := m.items[v.plugin]; i != nil && !m.allows(i, v.viewer) {
+		if i := m.items[v.plugin]; i != nil && (m.closed(v.plugin, v.ui) || !m.allows(i, v.viewer)) {
 			m.closeScreen(v, true)
 		}
 	}
@@ -187,7 +189,7 @@ func (m *Manager) Entries(v plugin.Viewer) []Entry {
 			continue
 		}
 		for _, u := range i.manifest.UI {
-			if u.Audience == v.Audience {
+			if u.Audience == v.Audience && !m.closed(id, u) {
 				out = append(out, Entry{Plugin: id, Name: i.manifest.Name, Locales: i.manifest.Locales, UIInfo: u})
 			}
 		}
@@ -232,6 +234,7 @@ func (m *Manager) OpenScreen(ctx context.Context, id, name string, v plugin.View
 	if err := view.Check(); err != nil {
 		return Opened{}, m.broken(i, name, err)
 	}
+	m.media.signed(id, &view)
 	return Opened{Instance: s.id, View: view}, nil
 }
 
@@ -283,6 +286,7 @@ func (m *Manager) ActScreen(ctx context.Context, instance string, v plugin.Viewe
 		if err := result.reply.Check(); err != nil {
 			result.reply, result.err = ui.Reply{}, m.broken(i, s.ui.ID, err)
 		}
+		m.media.signed(s.plugin, &result.reply)
 	}
 	m.mu.Lock()
 	if errors.Is(result.err, ErrInvalid) || errors.Is(result.err, ErrBusy) {
@@ -303,6 +307,7 @@ func (m *Manager) ask(ctx context.Context, a active, s *screen, method string, i
 	}
 	m.asking[a.id]++
 	m.asking[person]++
+	files := s.uploaded(in.Form)
 	m.mu.Unlock()
 	defer func() {
 		m.mu.Lock()
@@ -316,13 +321,13 @@ func (m *Manager) ask(ctx context.Context, a active, s *screen, method string, i
 	who, end := m.begin(a.id, plugin.Scope{SiteID: s.viewer.SiteID, Speaker: s.viewer.UserID, UserName: s.viewer.Name, Admin: s.viewer.Admin})
 	defer end()
 	err := a.call(ctx, uiTimeout, method, plugin.UIRequest{
-		UI: s.ui.ID, Instance: s.id, Viewer: s.viewer, Lang: in.Lang, Route: in.Route, Context: in.Context, Action: in.Action, Args: in.Args, Form: in.Form, Call: who.Call,
+		UI: s.ui.ID, Instance: s.id, Viewer: s.viewer, Lang: in.Lang, Route: in.Route, Context: in.Context, Action: in.Action, Args: in.Args, Form: in.Form, Files: files, Call: who.Call,
 	}, out)
 	if err == nil || ctx.Err() != nil {
 		return cmp.Or(err, ctx.Err())
 	}
 	if e, ok := errors.AsType[*rpc.Error](err); ok {
-		return fmt.Errorf("%w: %s", ErrInvalid, cmp.Or(e.Message, "没有说明原因"))
+		return refusal(cmp.Or(e.Message, "没有说明原因"))
 	}
 	slog.Warn("插件的界面没有回应", "plugin", a.id, "ui", s.ui.ID, "error", err)
 	return ErrSilent
@@ -470,6 +475,7 @@ func (m *Manager) pushUI(id string, raw json.RawMessage) (any, error) {
 	if err := ui.CheckOps(in.Ops); err != nil {
 		return nil, invalid(err.Error())
 	}
+	m.media.signed(id, &in.Ops)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out plugin.UIPushResult

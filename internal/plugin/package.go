@@ -25,6 +25,7 @@ const (
 	maxFiles         = 5000
 	maxUnpacked      = 512 << 20
 	maxPages         = 8
+	maxPreviews      = 8
 )
 
 // 插件与工具名称会拼成模型工具名，合计不能超过各家服务共同的 64 字符上限。
@@ -47,13 +48,17 @@ func readManifest(dir string) (*plugin.Manifest, error) {
 	return &m, validateManifest(&m)
 }
 
+func readJSON(file string, v any) error {
+	raw, err := os.ReadFile(file) // #nosec G304 -- 目录由本包管理
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, v)
+}
+
 // declared 读取安装包里记下的能力，没有时为空。
 func declared(dir string) (c plugin.Capabilities) {
-	raw, err := os.ReadFile(filepath.Join(dir, capabilitiesFile)) // #nosec G304 -- 目录由本包管理
-	if err == nil {
-		err = json.Unmarshal(raw, &c)
-	}
-	if err != nil {
+	if readJSON(filepath.Join(dir, capabilitiesFile), &c) != nil {
 		return plugin.Capabilities{}
 	}
 	return c
@@ -92,6 +97,9 @@ func validateManifest(m *plugin.Manifest) error {
 			return fmt.Errorf("%w: 页面的 id 不合法、重复，或没有标题：%q", ErrInvalid, p.ID)
 		}
 		pages[p.ID] = true
+	}
+	if len(m.Previews) > maxPreviews {
+		return fmt.Errorf("%w: 最多带 %d 张预览图", ErrInvalid, maxPreviews)
 	}
 	return validateUI(m)
 }
