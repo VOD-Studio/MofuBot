@@ -46,7 +46,7 @@ make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 
 ## 官网
 
-`main` 有相关改动时，会构建 `site/` 并发布到两处：GitHub Pages，以及镜像 `ghcr.io/vod-studio/mofubot-site:latest`。镜像里只有静态页面和 nginx，监听 80 端口，绑定什么域名都不用重新构建。在自己的服务器上直接运行时，由前面的反向代理提供 HTTPS：
+`main` 有相关改动时，会构建 `site/` 并发布成镜像 `ghcr.io/vod-studio/mofubot-site:latest`。镜像里只有静态页面和 nginx，监听 80 端口，绑定什么域名都不用重新构建。在自己的服务器上直接运行时，由前面的反向代理提供 HTTPS：
 
 ```bash
 docker run -d --name mofubot-site --restart always --pull always -p 8080:80 ghcr.io/vod-studio/mofubot-site:latest
@@ -60,7 +60,7 @@ gh variable set SITE_PROXY --body <代理地址>  # 服务器要走代理才能�
 gh workflow run site.yml --ref main
 ```
 
-将 `site` 和 `github-pages` 环境的部署分支限制为 `main`。组织的 Actions → Runner groups 只允许本仓库受保护分支的官网工作流使用该 runner。PR 只验证构建，不能推送镜像或使用部署任务。
+将 `site` 环境的部署分支限制为 `main`。组织的 Actions → Runner groups 只允许本仓库受保护分支的官网工作流使用该 runner。PR 只验证构建，不能推送镜像或使用部署任务。
 
 部署拉取本次推送的 `@sha256:…`，不重新解析 `latest`。切换后核对容器镜像、首页和文档；失败时有健康旧镜像就回滚。`main` 上已有更新的官网改动时，旧任务不会再部署。
 
