@@ -105,7 +105,7 @@ func (s *Service) Commands(ctx context.Context, t assistant.Scope) []assistant.C
 	if own, _ := s.scope(ctx, t); !own {
 		return nil
 	}
-	return []assistant.Command{{Name: "changelog", Aliases: []string{"更新日志"}, Description: "看看我最近更新了什么，后面可以写版本号", Run: func(_ context.Context, args string) (string, error) {
+	return []assistant.Command{{Name: "changelog", Aliases: []string{"更新日志"}, Description: "看看我最近更新了什么，后面可以写版本号", Locales: map[string]string{"en": "See what changed lately, add a version if you like", "ja": "最近の更新を見ます。後ろにバージョンを書けます"}, Run: func(_ context.Context, args string) (string, error) {
 		return s.own().latest(args)
 	}}}
 }

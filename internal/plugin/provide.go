@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -146,7 +147,13 @@ func (m *Manager) Commands(_ context.Context, s assistant.Scope) []assistant.Com
 			if c.Admin && !isAdmin(s) {
 				continue
 			}
-			out = append(out, assistant.Command{Name: c.Name, Aliases: c.Aliases, Description: cmp.Or(c.Locales["zh"], c.Description), Source: a.name, Admin: c.Admin, Run: func(ctx context.Context, args string) (string, error) {
+			// 对外的说明默认是中文，插件写的英文放进译文里。
+			locales := maps.Clone(c.Locales)
+			if zh := locales["zh"]; zh != "" {
+				delete(locales, "zh")
+				locales["en"] = c.Description
+			}
+			out = append(out, assistant.Command{Name: c.Name, Aliases: c.Aliases, Description: cmp.Or(c.Locales["zh"], c.Description), Locales: locales, Source: a.name, Admin: c.Admin, Run: func(ctx context.Context, args string) (string, error) {
 				return a.run(ctx, s, plugin.MethodCommand, plugin.CommandParams{Name: c.Name, Args: args, Scope: scope(s)})
 			}})
 		}

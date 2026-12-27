@@ -50,6 +50,12 @@ const (
 	DirectNone   = "none"
 )
 
+// Profile 的取值。
+const (
+	ProfileOn  = "on"
+	ProfileOff = "off"
+)
+
 // Field 是接入一个平台要填写的一项。
 type Field struct {
 	ID    string `json:"id"`
@@ -80,10 +86,10 @@ type Kind struct {
 }
 
 var kinds = []Kind{
-	{ID: "telegram", Label: "Telegram", Brief: "私聊和群", Help: "私聊和群聊都可以用，不需要公网地址。",
-		Steps: []string{"在 Telegram 里找 @BotFather，发送 /newbot 创建机器人", "把它给出的令牌填在下面"},
+	{ID: "telegram", Label: "Telegram", Brief: "私聊和群", Help: "私聊和群都能用，不需要公网地址。",
+		Steps: []string{"在 Telegram 里打开 @BotFather", "发送 /newbot，跟着取名字", "把它给的令牌贴到下面"},
 		Fields: []Field{
-			{ID: "token", Label: "机器人令牌", Help: "形如 123456:ABC-DEF", Secret: true},
+			{ID: "token", Label: "令牌", Help: "形如 123456:ABC-DEF", Secret: true},
 			{ID: "base_url", Label: "接口地址", Help: "服务器不能直接访问 Telegram 时，填写你的反向代理地址", Optional: true},
 		},
 		open: func(_ *Service, a Account) adapter { return newTelegram(a.Config) }},
@@ -136,10 +142,21 @@ type Account struct {
 	// PersonaID 为空时跟着网站，PersonaSince 是换成它的时间。
 	PersonaID    string    `json:"persona_id"`
 	PersonaSince time.Time `json:"-"`
+	// Profile 决定平台上的名字、头像和简介是否跟着机器人，为 ProfileOn 或 ProfileOff。
+	// 空表示新接入的账号还没有决定，连上后没有自己写过资料的才跟着。
+	Profile string `json:"profile"`
+	// Hidden 是不放进命令菜单的命令，照样能用。
+	Hidden []string `json:"hidden"`
 	// Config 的含义由平台决定，读取时密钥已经隐去。
 	Config    map[string]string `json:"config"`
 	CreatedAt time.Time         `json:"created_at"`
+
+	// manager 是代建它的账号，只在新增时使用。
+	manager string
 }
+
+// managerKey 是 Config 里代建它的账号，不显示在后台。
+const managerKey = "manager"
 
 // 连接情况。
 const (
@@ -157,6 +174,22 @@ type Status struct {
 	Hint string `json:"hint"`
 	// Error 是最近一次断开的原因，连上之后清空。
 	Error string `json:"error"`
+	// Bot 是它在平台上现在的资料，平台不提供时为空。
+	Bot *Bot `json:"bot,omitempty"`
+}
+
+// Bot 是机器人在平台上的资料。
+type Bot struct {
+	Username string `json:"username"`
+	Name     string `json:"name"`
+	About    string `json:"about"`
+	Avatar   string `json:"avatar"`
+	// ReadsAll 表示群里的话都看得到，不只是 @ 它和回复它的。
+	ReadsAll bool `json:"reads_all"`
+	// OwnMenu 表示管理员在平台上自己写过命令菜单，MofuBot 不去改它。
+	OwnMenu bool `json:"own_menu"`
+	// Problem 是资料没有换成功的原因。
+	Problem string `json:"problem"`
 }
 
 // View 是后台看到的平台账号。
@@ -164,6 +197,8 @@ type View struct {
 	Account
 	Status Status `json:"status"`
 	Links  []Link `json:"links"`
+	// Managed 表示由另一个机器人代建，令牌可以自动更换。
+	Managed bool `json:"managed"`
 }
 
 // running 是一个正在使用的账号。
@@ -208,6 +243,7 @@ type Service struct {
 	running   map[string]*running
 	codes     map[string]code
 	logins    map[string]*login
+	births    map[string]*birth
 }
 
 var _ chat.Outlet = (*Service)(nil)
@@ -250,6 +286,7 @@ func (s *Service) Reload(ctx context.Context) error {
 			r.mu.Lock()
 			r.account = a // 名称、权限和人设不影响连接
 			r.mu.Unlock()
+			r.refresh()
 			delete(wanted, id)
 			continue
 		}
@@ -279,6 +316,24 @@ func (s *Service) Reload(ctx context.Context) error {
 		}()
 	}
 	return nil
+}
+
+// refresher 是会把资料和菜单同步到平台上的账号。
+type refresher interface{ refresh() }
+
+func (r *running) refresh() {
+	if a, ok := r.adapter.(refresher); ok {
+		a.refresh()
+	}
+}
+
+// Refresh 在机器人的资料变化后调用，让各个平台马上跟着换。
+func (s *Service) Refresh() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.running {
+		r.refresh()
+	}
 }
 
 const (
@@ -360,9 +415,56 @@ func (s *Service) connect(ctx context.Context, r *running, connected func()) (er
 		},
 		receive: func(ctx context.Context, in protocol.ChatIncoming) error { return s.receive(ctx, r, in) },
 		commands: func(ctx context.Context, direct bool) ([]protocol.ChatCommand, error) {
-			return s.Chat.Menu(ctx, account.SiteID, protocol.ChatCommandsRequest{Room: protocol.ChatRoom{ID: roomID(account.ID, ""), Direct: direct}})
+			return s.commands(ctx, account, direct)
 		},
+		look: func(ctx context.Context) (look, error) {
+			now, _ := r.view()
+			p, err := s.Chat.Persona(ctx, now.SiteID, roomID(now.ID, ""))
+			return look{Profile: now.Profile, Name: p.Name, About: p.Greeting, Avatar: p.Avatar, Hidden: now.Hidden}, err
+		},
+		decide: func(ctx context.Context, profile string) error {
+			if _, err := s.DB.Write.ExecContext(ctx, `UPDATE platforms SET profile = ? WHERE id = ? AND profile = ''`, profile, account.ID); err != nil {
+				return err
+			}
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if r.account.Profile == "" {
+				r.account.Profile = profile
+			}
+			return nil
+		},
+		bot: func(b Bot) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.status.Bot = &b
+		},
+		managed: func(id int64, username string) { go s.born(ctx, r, id, username) },
 	})
+}
+
+func (s *Service) commands(ctx context.Context, a Account, direct bool) ([]protocol.ChatCommand, error) {
+	return s.Chat.Menu(ctx, a.SiteID, protocol.ChatCommandsRequest{Room: protocol.ChatRoom{ID: roomID(a.ID, ""), Direct: direct}})
+}
+
+// Menu 列出账号上能用的命令，私聊和群里的合在一起。只有网站管理员能用的不会出现在平台的菜单里，也不列出。
+func (s *Service) Menu(ctx context.Context, siteID, id string) ([]protocol.ChatCommand, error) {
+	a, err := s.account(ctx, siteID, id)
+	if err != nil {
+		return nil, err
+	}
+	out := []protocol.ChatCommand{}
+	for _, direct := range []bool{true, false} {
+		list, err := s.commands(ctx, *a, direct)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range list {
+			if !c.Admin && !slices.ContainsFunc(out, func(v protocol.ChatCommand) bool { return v.Name == c.Name }) {
+				out = append(out, c)
+			}
+		}
+	}
+	return out, nil
 }
 
 func (s *Service) state(ctx context.Context, id string) (json.RawMessage, error) {
@@ -576,21 +678,24 @@ func (s *Service) Owner(ctx context.Context, room, person string) string {
 // accounts 返回符合条件的账号，包含密钥。
 func (s *Service) accounts(ctx context.Context, where string, args ...any) ([]Account, error) {
 	return store.Query(ctx, s.DB.Read, func(rows *sql.Rows) (a Account, err error) {
-		var sealed string
+		var sealed, hidden string
 		var created, since int64
-		if err = rows.Scan(&a.ID, &a.SiteID, &a.Kind, &a.Name, &a.Enabled, &a.Direct, &a.Groups, &a.Stickers, &a.Remember, &a.DayMessages, &a.DayPictures, &a.PersonaID, &since, &sealed, &created); err != nil {
+		if err = rows.Scan(&a.ID, &a.SiteID, &a.Kind, &a.Name, &a.Enabled, &a.Direct, &a.Groups, &a.Stickers, &a.Remember, &a.DayMessages, &a.DayPictures, &a.PersonaID, &since, &a.Profile, &hidden, &sealed, &created); err != nil {
 			return a, err
 		}
 		if kind(a.Kind) == nil {
 			return a, fmt.Errorf("不认识的平台 %q", a.Kind)
 		}
 		a.CreatedAt, a.PersonaSince = time.Unix(created, 0).UTC(), moment(since)
+		if err = json.Unmarshal([]byte(hidden), &a.Hidden); err != nil {
+			return a, err
+		}
 		raw, err := s.Box.Open(sealed)
 		if err != nil {
 			return a, err
 		}
 		return a, json.Unmarshal([]byte(raw), &a.Config)
-	}, `SELECT p.id, p.site_id, p.kind, p.name, p.enabled, p.direct, p.groups, p.stickers, p.remember, p.day_messages, p.day_pictures, p.persona_id, p.persona_since, p.config, p.created_at FROM platforms p WHERE `+where+` ORDER BY p.created_at, p.id`, args...)
+	}, `SELECT p.id, p.site_id, p.kind, p.name, p.enabled, p.direct, p.groups, p.stickers, p.remember, p.day_messages, p.day_pictures, p.persona_id, p.persona_since, p.profile, p.hidden, p.config, p.created_at FROM platforms p WHERE `+where+` ORDER BY p.created_at, p.id`, args...)
 }
 
 func (s *Service) account(ctx context.Context, siteID, id string) (*Account, error) {
@@ -652,7 +757,7 @@ func (s *Service) view(ctx context.Context, a Account) (View, error) {
 			config[f.ID] = keep
 		}
 	}
-	v.Config = config
+	v.Config, v.Managed = config, a.Config[managerKey] != ""
 	var err error
 	v.Links, err = s.links(ctx, a.ID)
 	return v, err
@@ -671,9 +776,16 @@ func (s *Service) Save(ctx context.Context, siteID string, in Account) (v *View,
 		return nil, "", fmt.Errorf("%w: 私聊范围不正确", ErrInvalid)
 	case in.DayMessages < 0 || in.DayMessages > maxDaily || in.DayPictures < 0 || in.DayPictures > maxDaily:
 		return nil, "", fmt.Errorf("%w: 每人每天最多需为 0-%d", ErrInvalid, maxDaily)
+	case in.Profile != "" && in.Profile != ProfileOn && in.Profile != ProfileOff:
+		return nil, "", fmt.Errorf("%w: 资料的选项不正确", ErrInvalid)
+	case len(in.Hidden) > 200:
+		return nil, "", fmt.Errorf("%w: 最多隐藏 200 个命令", ErrInvalid)
 	}
 	in.SiteID = siteID
 	config := map[string]string{}
+	if in.manager != "" {
+		config[managerKey] = in.manager
+	}
 	if in.ID != "" {
 		old, err := s.account(ctx, siteID, in.ID)
 		if err != nil {
@@ -683,6 +795,7 @@ func (s *Service) Save(ctx context.Context, siteID string, in Account) (v *View,
 			return nil, "", fmt.Errorf("%w: 不能改成另一个平台", ErrInvalid)
 		}
 		config = old.Config
+		in.Profile = cmp.Or(in.Profile, old.Profile)
 		if in.PersonaSince, err = s.since(ctx, *old, in.PersonaID); err != nil {
 			return nil, "", err
 		}
@@ -762,9 +875,13 @@ func (s *Service) write(ctx context.Context, a Account, changed bool) (*View, er
 	if a.CreatedAt.IsZero() {
 		a.CreatedAt = time.Now()
 	}
-	if _, err := s.DB.Write.ExecContext(ctx, `INSERT INTO platforms (id, site_id, kind, name, enabled, direct, groups, stickers, remember, day_messages, day_pictures, persona_id, persona_since, config, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET name = excluded.name, enabled = excluded.enabled, direct = excluded.direct, groups = excluded.groups, stickers = excluded.stickers, remember = excluded.remember, day_messages = excluded.day_messages, day_pictures = excluded.day_pictures, persona_id = excluded.persona_id, persona_since = excluded.persona_since, config = excluded.config, state = CASE WHEN ? THEN '' ELSE state END`,
-		a.ID, a.SiteID, a.Kind, a.Name, a.Enabled, a.Direct, a.Groups, a.Stickers, a.Remember, a.DayMessages, a.DayPictures, a.PersonaID, max(a.PersonaSince.Unix(), 0), s.Box.Seal(string(raw)), a.CreatedAt.Unix(), changed); err != nil {
+	hidden, err := json.Marshal(append([]string{}, a.Hidden...))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.DB.Write.ExecContext(ctx, `INSERT INTO platforms (id, site_id, kind, name, enabled, direct, groups, stickers, remember, day_messages, day_pictures, persona_id, persona_since, profile, hidden, config, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET name = excluded.name, enabled = excluded.enabled, direct = excluded.direct, groups = excluded.groups, stickers = excluded.stickers, remember = excluded.remember, day_messages = excluded.day_messages, day_pictures = excluded.day_pictures, persona_id = excluded.persona_id, persona_since = excluded.persona_since, profile = excluded.profile, hidden = excluded.hidden, config = excluded.config, state = CASE WHEN ? THEN '' ELSE state END`,
+		a.ID, a.SiteID, a.Kind, a.Name, a.Enabled, a.Direct, a.Groups, a.Stickers, a.Remember, a.DayMessages, a.DayPictures, a.PersonaID, max(a.PersonaSince.Unix(), 0), a.Profile, string(hidden), s.Box.Seal(string(raw)), a.CreatedAt.Unix(), changed); err != nil {
 		return nil, err
 	}
 	if err := s.Reload(ctx); err != nil {

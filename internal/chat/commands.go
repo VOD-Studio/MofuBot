@@ -43,7 +43,7 @@ func (s *Service) Menu(ctx context.Context, siteID string, in protocol.ChatComma
 			return nil, err
 		}
 		if linkable {
-			list = append(list[:len(list):len(list)], assistant.Command{Name: "bind", Aliases: []string{"绑定"}, Description: "绑定你在其他聊天平台上的账号"})
+			list = append(list[:len(list):len(list)], assistant.Command{Name: "bind", Aliases: []string{"绑定"}, Description: "绑定你在其他聊天平台上的账号", Locales: map[string]string{"en": "Link your account on another chat app", "ja": "ほかのチャットアプリのアカウントと連携します"}})
 		}
 	}
 	// 同名时 controls 先执行，与 Receive 的顺序一致。
@@ -54,7 +54,7 @@ func (s *Service) Menu(ctx context.Context, siteID string, in protocol.ChatComma
 			continue
 		}
 		seen[c.Name] = true
-		out = append(out, protocol.ChatCommand{Name: c.Name, Aliases: c.Aliases, Description: c.Description, Source: c.Source, Admin: c.Admin, RequiresMention: c.Mention && !in.Room.Direct})
+		out = append(out, protocol.ChatCommand{Name: c.Name, Aliases: c.Aliases, Description: c.Description, Locales: c.Locales, Source: c.Source, Admin: c.Admin, RequiresMention: c.Mention && !in.Room.Direct})
 	}
 	return out, nil
 }

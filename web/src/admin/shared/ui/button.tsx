@@ -73,6 +73,13 @@ export const ButtonLink = createLink(({ kind = "", ...props }: ComponentProps<"a
 	</BaseButton>
 ));
 
+/** 样子是按钮、打开别处网页的链接 */
+export const ButtonAway = ({ kind = "", ...props }: ComponentProps<"a"> & Pick<ButtonProps, "kind">) => (
+	<BaseButton asChild variant={VARIANTS[kind]}>
+		<a target="_blank" rel="noreferrer" {...props} />
+	</BaseButton>
+);
+
 /** 选择文件的按钮 */
 export function FileButton({
 	accept,

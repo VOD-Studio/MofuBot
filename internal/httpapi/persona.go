@@ -72,6 +72,7 @@ func (s *Server) personaRoutes() {
 				return nil, err
 			}
 		}
+		s.Platforms.Refresh()
 		return saved, nil
 	})
 	save(s, "PUT /v1/admin/sites/{id}/persona", 1<<10, func(ctx context.Context, r *http.Request, in struct {
@@ -129,6 +130,7 @@ func (s *Server) appoint(ctx context.Context, siteID, personaID string) error {
 		return err
 	}
 	s.introduce(ctx, siteID)
+	s.Platforms.Refresh()
 	s.preparePersonaStickers(ctx, personaID)
 	return nil
 }

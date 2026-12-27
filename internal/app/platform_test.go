@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -36,10 +37,15 @@ type fakeTelegram struct {
 	// own 是管理员自己写的菜单，menus 是按范围设置的菜单
 	own   string
 	menus map[string]string
+	// profile 是换上的资料，settings 是改过的开关，children 是代建的机器人的令牌
+	profile  map[string]string
+	settings map[string]any
+	children map[int]string
+	about    string
 }
 
 func newFakeTelegram(t *testing.T) *fakeTelegram {
-	f := &fakeTelegram{t: t, sent: make(chan map[string]any, 20), last: 100, message: 1000, closed: make(chan struct{}), own: "[]", menus: map[string]string{}}
+	f := &fakeTelegram{t: t, sent: make(chan map[string]any, 20), last: 100, message: 1000, closed: make(chan struct{}), own: "[]", menus: map[string]string{}, profile: map[string]string{}, settings: map[string]any{}, children: map[int]string{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(func() { close(f.closed); f.Close() })
 	return f
@@ -73,9 +79,37 @@ func (f *fakeTelegram) serve(w http.ResponseWriter, r *http.Request) {
 	case "setMyCommands":
 		list, _ := json.Marshal(in["commands"])
 		f.mu.Lock()
-		f.menus[in["scope"].(map[string]any)["type"].(string)] = string(list)
+		language, _ := in["language_code"].(string)
+		f.menus[in["scope"].(map[string]any)["type"].(string)+language] = string(list)
 		f.mu.Unlock()
 		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
+	case "getMyShortDescription":
+		_, _ = fmt.Fprintf(w, `{"ok":true,"result":{"short_description":%q}}`, f.about)
+	case "getUserProfilePhotos":
+		_, _ = io.WriteString(w, `{"ok":true,"result":{"photos":[]}}`)
+	case "setMyName", "setMyShortDescription", "setMyDescription", "setMyProfilePhoto":
+		f.mu.Lock()
+		for k, v := range in {
+			f.profile[k] = v.(string)
+		}
+		f.mu.Unlock()
+		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
+	case "setMySettings":
+		f.mu.Lock()
+		maps.Copy(f.settings, in)
+		f.mu.Unlock()
+		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
+	case "deleteMyCommands":
+		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
+	case "getManagedBotToken", "replaceManagedBotToken":
+		id := int(in["user_id"].(float64))
+		f.mu.Lock()
+		if method == "replaceManagedBotToken" {
+			f.children[id] += "x"
+		}
+		token := f.children[id]
+		f.mu.Unlock()
+		_, _ = fmt.Fprintf(w, `{"ok":true,"result":%q}`, token)
 	case "getUpdates":
 		offset, _ := in["offset"].(float64)
 		timeout, _ := in["timeout"].(float64)
@@ -132,6 +166,21 @@ func (f *fakeTelegram) say(chatID, person int, text string, extra ...any) {
 		m[extra[i].(string)] = extra[i+1]
 	}
 	f.updates = append(f.updates, map[string]any{"update_id": f.last, "message": m})
+}
+
+// raise 让这个机器人代建一个机器人。
+func (f *fakeTelegram) raise(id int, username, token string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.last++
+	f.children[id] = token
+	f.updates = append(f.updates, map[string]any{"update_id": f.last, "managed_bot": map[string]any{"user": map[string]any{"id": 5}, "bot": map[string]any{"id": id, "is_bot": true, "username": username}}})
+}
+
+func (f *fakeTelegram) read(get func() string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return get()
 }
 
 func (f *fakeTelegram) next() map[string]any {
@@ -289,13 +338,28 @@ func TestTelegramCommands(t *testing.T) {
 	command("/help@other_bot")
 	tg.quiet()
 
-	tg.mu.Lock()
-	group, private := tg.menus["all_group_chats"], tg.menus["all_private_chats"]
-	tg.mu.Unlock()
+	menu := func(name string) string { return tg.read(func() string { return tg.menus[name] }) }
+	r.eventually("菜单设置好", func() bool { return menu("all_group_chatsja") != "" && menu("all_private_chatsja") != "" })
+	group, private := menu("all_group_chats"), menu("all_private_chats")
+	if en := menu("all_private_chatsen"); !strings.Contains(en, "See what I can do") {
+		t.Errorf("英文菜单不对：%s", en)
+	}
 	for _, menu := range []string{group, private} {
 		if !strings.Contains(menu, `"command":"help"`) || !strings.Contains(menu, `"command":"quiet"`) || strings.Contains(menu, "bind") {
 			t.Errorf("菜单不对：%s", menu)
 		}
+	}
+	hidden := v.Account
+	hidden.Hidden, hidden.Config = []string{"quiet"}, map[string]string{"token": "••••••", "base_url": tg.URL}
+	if _, _, err := r.app.Platforms.Save(t.Context(), r.siteID, hidden); err != nil {
+		t.Fatal(err)
+	}
+	r.eventually("藏起来的命令从菜单里去掉", func() bool {
+		return !strings.Contains(menu("all_private_chats"), "quiet") && strings.Contains(menu("all_private_chats"), "help")
+	})
+	list, err := r.app.Platforms.Menu(t.Context(), r.siteID, v.ID)
+	if err != nil || !slices.ContainsFunc(list, func(c protocol.ChatCommand) bool { return c.Name == "quiet" }) {
+		t.Errorf("后台仍应列出藏起来的命令：%v %v", list, err)
 	}
 	if err := r.app.Platforms.Delete(t.Context(), r.siteID, v.ID); err != nil {
 		t.Fatal(err)
@@ -303,13 +367,108 @@ func TestTelegramCommands(t *testing.T) {
 
 	written := newFakeTelegram(t)
 	written.own = `[{"command":"start","description":"开始"}]`
-	r.connect(written, nil)
+	w := r.connect(written, nil)
 	written.say(5, 5, "/help")
 	written.next()
-	written.mu.Lock()
-	defer written.mu.Unlock()
-	if len(written.menus) != 0 {
-		t.Errorf("不应改动管理员自己写的菜单：%v", written.menus)
+	own := func() string { return written.read(func() string { return written.menus["all_private_chats"] }) }
+	if menus := own(); menus != "" {
+		t.Errorf("不应改动管理员自己写的菜单：%v", menus)
+	}
+	r.eventually("知道有自己写的菜单", func() bool { b := r.status(w.ID).Status.Bot; return b != nil && b.OwnMenu })
+	if err := r.app.Platforms.TakeMenu(t.Context(), r.siteID, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.eventually("换成 MofuBot 的菜单", func() bool { return strings.Contains(own(), "help") })
+}
+
+func TestTelegramProfile(t *testing.T) {
+	r, tg := withPlatforms(t), newFakeTelegram(t)
+	v := r.connect(tg, nil)
+	get := func(k string) func() string { return func() string { return tg.profile[k] } }
+	whale := persona.Presets()[1]
+	r.eventually("新机器人换上名字和头像", func() bool {
+		return tg.read(get("photo")) != "" && strings.Contains(tg.read(get("description")), "/help")
+	})
+	if got := r.status(v.ID); got.Profile != platform.ProfileOn || got.Status.Bot.Avatar == "" {
+		t.Errorf("没有写过资料的应跟着机器人：%+v", got.Status.Bot)
+	}
+	a := v.Account
+	a.Profile, a.PersonaID, a.Config = "", whale.ID, map[string]string{"token": "••••••", "base_url": tg.URL}
+	if _, _, err := r.app.Platforms.Save(t.Context(), r.siteID, a); err != nil {
+		t.Fatal(err)
+	}
+	r.eventually("换人以后马上换名字", func() bool { return tg.read(get("name")) == whale.Name })
+
+	if err := r.app.Platforms.SetReadsAll(t.Context(), r.siteID, v.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if tg.settings["can_read_all_group_messages"] != false || r.status(v.ID).Status.Bot.ReadsAll {
+		t.Errorf("没有关掉群里的话：%v", tg.settings)
+	}
+
+	written := newFakeTelegram(t)
+	written.about = "自己写的简介"
+	w := r.connect(written, nil)
+	r.eventually("自己写过资料的不去改", func() bool { return r.status(w.ID).Profile == platform.ProfileOff })
+	if len(written.profile) != 0 {
+		t.Errorf("不应改动：%v", written.profile)
+	}
+}
+
+func TestTelegramBirth(t *testing.T) {
+	r, tg := withPlatforms(t), newFakeTelegram(t)
+	want := platform.Account{Name: "小花 花", Direct: platform.DirectAll, Groups: true, Stickers: true, Remember: true}
+	if _, err := r.app.Platforms.StartBirth(t.Context(), r.siteID, "flower_bot", want); err == nil {
+		t.Error("没有连上的机器人时不能代建")
+	}
+	r.connect(tg, nil)
+	if _, err := r.app.Platforms.StartBirth(t.Context(), r.siteID, "flower", want); err == nil {
+		t.Error("用户名要以 _bot 结尾")
+	}
+	poll := func(id string, accept bool) *platform.Birth {
+		b, err := r.app.Platforms.PollBirth(t.Context(), r.siteID, id, accept)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	b, err := r.app.Platforms.StartBirth(t.Context(), r.siteID, "@flower_bot", want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Link != "https://t.me/newbot/mofu_bot/flower_bot?name=%E5%B0%8F%E8%8A%B1+%E8%8A%B1" || tg.settings["can_manage_bots"] != true {
+		t.Errorf("链接不对：%s %v", b.Link, tg.settings)
+	}
+	tg.raise(41, "stranger_bot", "41:other")
+	r.eventually("别的机器人要先问过管理员", func() bool { v := poll(b.ID, false); return v.State == "other" && v.Other == "stranger_bot" })
+	tg.raise(42, "Flower_bot", "42:mine")
+	r.eventually("自动接上", func() bool { return poll(b.ID, false).State == "done" })
+	v := poll(b.ID, false).Platform
+	r.online(v.ID)
+	if v.Name != want.Name || !v.Managed || tg.settings["can_read_all_group_messages"] != true {
+		t.Errorf("接入的账号不对：%+v %v", v, tg.settings)
+	}
+
+	if _, err := r.app.Platforms.RotateToken(t.Context(), r.siteID, v.ID); err != nil {
+		t.Fatal(err)
+	}
+	var sealed string
+	if err := r.app.db.Read.QueryRowContext(t.Context(), `SELECT config FROM platforms WHERE id = ?`, v.ID).Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := r.app.Platforms.Box.Open(sealed); err != nil || !strings.Contains(raw, "42:minex") {
+		t.Error("没有换成新的令牌", err)
+	}
+	r.online(v.ID)
+
+	c, err := r.app.Platforms.StartBirth(t.Context(), r.siteID, "tree_bot", want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg.raise(43, "tree2_bot", "43:tree")
+	r.eventually("改过用户名的等认领", func() bool { return poll(c.ID, false).State == "other" })
+	if v := poll(c.ID, true); v.State != "done" || v.Platform == nil {
+		t.Errorf("认领后应接上：%+v", v)
 	}
 }
 
