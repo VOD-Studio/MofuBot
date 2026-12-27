@@ -517,6 +517,7 @@ raw, err := os.ReadFile(f.Path)
 | 到插件 | `ui/close`（通知） | 界面关掉了 |
 | 到插件 | `hook/before`、`hook/context`、`hook/after` | 只发给声明了对应钩子的插件 |
 | 到插件 | `state/snapshot`、`hook/decide`、`hook/voice` | 角色状态快照、发言前行为建议与语音合成前演绎建议（300ms 超时） |
+| 到插件 | `event/deliver`、`schedule/fire`、`service/call` | 异步事件投递（不阻塞对话）、宿主持久化定时任务触发与跨插件服务调用 |
 | 到插件 | `model/generate`、`model/embed` | 只发给提供模型来源的插件 |
 | 到 MofuBot | `model/delta`（通知） | `model/generate` 期间的流式增量，用 `stream` 对应到请求 |
 | 到 MofuBot | `host/generate` | 用后台配置的“判断与整理”模型完成一次调用 |
@@ -524,7 +525,11 @@ raw, err := os.ReadFile(f.Path)
 | 到 MofuBot | `host/render` | 把 HTML 渲染成图片，返回 `{"image": "data:image/jpeg;base64,…"}`，后台没有配置浏览器时返回错误 |
 | 到 MofuBot | `host/state.publish`、`host/state.query` | 发布自己的角色状态快照，或凭 `state.read` 只读查询其他插件的状态 |
 | 到 MofuBot | `host/mood.get`、`host/mood.nudge` | 凭 `mood.read` 读取动态心情，或凭 `mood.nudge` 提交温和的心情影响建议 |
-| 到 MofuBot | `storage/get`、`storage/list`、`storage/write` | 读写数据。`scope` 是 `plugin`、`site`、`room` 或 `user`，后三种要带上收到的 `scope.call`。`storage/write` 一次最多写 100 条，要么全部写入要么都不写；没有 `value` 表示删除；带 `rev` 时只在没有被改过时才写，否则返回错误码 `-32010` |
+| 到 MofuBot | `host/event.emit` | 发出插件命名空间事件（`plugin.<自身ID>.<名称>`），宿主按权限异步派发并防止循环触发 |
+| 到 MofuBot | `host/schedule.set`、`host/schedule.delete`、`host/schedule.list` | 凭 `schedule` 权限管理持久化定时任务（支持 `once`/`cron`/`interval`、时区、`misfire` 与宿主绑定作用域） |
+| 到 MofuBot | `host/notify.send`、`host/notify.subscribe`、`host/notify.unsubscribe`、`host/notify.publish`、`host/notify.optout` | 凭 `notify` 权限向已绑定目标发送定向通知或按主题扇出，统一受安静时段、退订、每日配额与持久化幂等账本约束 |
+| 到 MofuBot | `host/service.call` | 凭 `service.call` 或 `service.call:<目标ID>` 调用其他插件公开的服务方法，支持环路检测并在目标停用时返回 `-32020` |
+| 到 MofuBot | `storage/get`、`storage/list`、`storage/write` | 读写数据。`scope` 是 `plugin`、`site`、`room`、`user` 或 `persona`，除 `plugin` 外要带上收到的 `scope.call`。`storage/write` 一次最多写 100 条，要么全部写入要么都不写；没有 `value` 表示删除；带 `rev` 时只在没有被改过时才写，否则返回错误码 `-32010` |
 | 到 MofuBot | `ui/push` | 更新开着的界面，返回 `{"reached": 2}`。`event` 和 `data` 发给独立前端 |
 | 到 MofuBot | `host/link` | 要一个能打开应用的网址，带上 `ui`、`route` 和收到的 `call`，返回 `{"url": "…"}` |
 | 双向 | `$/cancel`（通知） | 参数 `{"id": …}`，对方不再需要该请求的结果，仍须应答 |

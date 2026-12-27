@@ -177,6 +177,7 @@ func (m *Manager) Tools(_ context.Context, s assistant.Scope) []assistant.Tool {
 			})
 		}
 	}
+	out = append(out, m.notifyManageTool(s)...)
 	return out
 }
 

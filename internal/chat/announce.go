@@ -7,7 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/VOD-Studio/mofubot/internal/assistant"
 	"github.com/VOD-Studio/mofubot/internal/llm"
+	"github.com/VOD-Studio/mofubot/internal/models"
 	"github.com/VOD-Studio/mofubot/internal/settings"
 	"github.com/VOD-Studio/mofubot/internal/site"
 	"github.com/VOD-Studio/mofubot/internal/store"
@@ -71,4 +73,50 @@ func (s *Service) Tell(ctx context.Context, current *site.Site, roomID, replyTo,
 		return ErrAway
 	}
 	return nil
+}
+
+// DeliverProactive 执行受控主动通知投递，严格校验聊天开关、暂停、安静时段、在线与屏蔽词；
+// mode 为 in_character 时会结合当前人设与心情自然转述，失败时安全回退原文。
+func (s *Service) DeliverProactive(ctx context.Context, current *site.Site, roomID, mode, text string, now time.Time) (string, error) {
+	config, p, err := s.profile(ctx, current.ID, roomID)
+	if err != nil {
+		return "", err
+	}
+	room, err := s.room(ctx, current.ID, roomID)
+	if err != nil {
+		return "", err
+	}
+	if !config.Chat.Enabled {
+		return "room_disabled", nil
+	}
+	if now.Before(room.PausedUntil) {
+		return "room_paused", nil
+	}
+	if config.Chat.FrequencyAt(1.0, now.In(config.Location())) <= 0 {
+		return "quiet_hours", nil
+	}
+	if !s.reach(current, roomID).Online {
+		return "offline", nil
+	}
+	if settings.Blocked(text, config.Chat.BlockedWords) {
+		return "blocked", nil
+	}
+	finalText := strings.TrimSpace(text)
+	if mode == "in_character" && s.Assistant.Models.Ready(ctx, models.TaskChat) {
+		moodKey := s.moodKey(ctx, current.ID, *room, p)
+		spoken, err := s.Assistant.Speak(ctx, assistant.Speech{
+			Site: current, RoomID: roomID, Persona: &p, Mood: moodKey,
+			Direct: room.Direct, Scene: "proactive",
+			Rules:     "你正在主动向大家发一条简短自然的通知或问候。请用你平时说话的口吻把给定内容自然说出来，不要编造未给出的事实，不超过两句话。",
+			Situation: "主动通知要点：" + finalText,
+			Text:      finalText,
+		})
+		if err == nil && strings.TrimSpace(spoken.Text) != "" && !settings.Blocked(spoken.Text, config.Chat.BlockedWords) {
+			finalText = strings.TrimSpace(spoken.Text)
+		}
+	}
+	if !s.send(current.ID, protocol.ChatOutgoing{RoomID: roomID, Text: clip(finalText, maxText)}) {
+		return "offline", nil
+	}
+	return "", nil
 }

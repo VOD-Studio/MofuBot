@@ -68,6 +68,8 @@ export interface Capabilities {
 	commands?: { name: string; description: string; locales?: Texts; admin?: boolean }[];
 	hooks?: string[];
 	models?: { id: string; label: string }[];
+	events?: string[];
+	services?: { name: string; description?: string }[];
 }
 /** 名称和说明以英文为准，其他语言在 locales 里 */
 export interface Described {

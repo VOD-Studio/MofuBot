@@ -151,6 +151,21 @@ type Manager struct {
 	// states 保存各插件命名空间下的活跃角色状态缓存；breakers 记录快路径钩子熔断状态。
 	states   map[stateKey]cachedState
 	breakers map[string]breaker
+	// Delivery 负责将插件主动通知送达聊天室或窗口。
+	Delivery Delivery
+	// Now 供测试固定时钟，留空时使用 time.Now。
+	Now func() time.Time
+	// MinScheduleInterval 限制 interval 定时任务的最小间隔，0 表示默认 60 秒。
+	MinScheduleInterval time.Duration
+	// NotifyPerTargetLimit、NotifyTargetTotalLimit、NotifyPluginLimit 分别是主动通知每日配额，0 使用默认值。
+	NotifyPerTargetLimit   int
+	NotifyTargetTotalLimit int
+	NotifyPluginLimit      int
+
+	eventCh   chan queuedEvent
+	eventStop chan struct{}
+	eventDone chan struct{}
+	eventOnce sync.Once
 }
 
 // NewManager 创建插件管理器，插件程序与数据都放在 dataDir 下。
@@ -159,8 +174,10 @@ func NewManager(db *store.DB, box *secret.Box, dataDir string, m *models.Service
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"), Data: pluginstore.New(filepath.Join(base, "plugin-store")), calls: map[string]activeCall{}, screens: map[string]*screen{}, asking: map[string]int{},
-		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}, off: map[string]map[string]bool{}, media: newMedia(filepath.Join(base, "plugin-media")), fetched: map[string]fetched{}, states: map[stateKey]cachedState{}, breakers: map[string]breaker{}}, nil
+	mgr := &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"), Data: pluginstore.New(filepath.Join(base, "plugin-store")), calls: map[string]activeCall{}, screens: map[string]*screen{}, asking: map[string]int{},
+		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}, off: map[string]map[string]bool{}, media: newMedia(filepath.Join(base, "plugin-media")), fetched: map[string]fetched{}, states: map[stateKey]cachedState{}, breakers: map[string]breaker{}}
+	mgr.startEvents()
+	return mgr, nil
 }
 
 // Open 读取已安装的插件并在后台启动已启用的。单个插件损坏不影响其他插件。
@@ -197,6 +214,7 @@ func (m *Manager) Open(ctx context.Context) error {
 
 // Close 停止全部插件。
 func (m *Manager) Close() {
+	m.stopEvents()
 	m.change.Lock()
 	defer m.change.Unlock()
 	m.mu.Lock()
@@ -319,6 +337,7 @@ func (m *Manager) supervise(ctx context.Context, i *instance) {
 			m.set(i, StateRunning, "", p)
 			report(i, nil)
 			m.register(i.manifest, p.caps.Models)
+			m.emitPluginStarted(id, i.manifest.Version)
 			i.logs.Note("已启动，版本 %s", i.manifest.Version)
 			select {
 			case <-ctx.Done():
@@ -780,7 +799,7 @@ func (m *Manager) Remove(ctx context.Context, id string) error {
 	shelf := m.shelf
 	m.mu.Unlock()
 	_, err = m.arrange(ctx, shelf)
-	return errors.Join(err, m.Data.Remove(id), os.RemoveAll(filepath.Join(m.dir, id)), os.RemoveAll(filepath.Join(m.data, id)))
+	return errors.Join(err, m.cleanupAutomation(ctx, id), m.Data.Remove(id), os.RemoveAll(filepath.Join(m.dir, id)), os.RemoveAll(filepath.Join(m.data, id)))
 }
 
 // serve 处理插件发来的请求。
@@ -857,6 +876,26 @@ func (m *Manager) serve(ctx context.Context, i *instance, method string, raw jso
 		return m.handleMoodGet(ctx, i, raw)
 	case plugin.MethodHostMoodNudge:
 		return m.handleMoodNudge(ctx, i, raw)
+	case plugin.MethodHostEventEmit:
+		return m.handleEventEmit(i, raw)
+	case plugin.MethodHostScheduleSet:
+		return m.handleScheduleSet(ctx, i, raw)
+	case plugin.MethodHostScheduleDelete:
+		return m.handleScheduleDelete(ctx, i, raw)
+	case plugin.MethodHostScheduleList:
+		return m.handleScheduleList(ctx, i, raw)
+	case plugin.MethodHostNotifySend:
+		return m.handleNotifySend(ctx, i, raw)
+	case plugin.MethodHostNotifySubscribe:
+		return m.handleNotifySubscribe(ctx, i, raw)
+	case plugin.MethodHostNotifyUnsubscribe:
+		return m.handleNotifyUnsubscribe(ctx, i, raw)
+	case plugin.MethodHostNotifyPublish:
+		return m.handleNotifyPublish(ctx, i, raw)
+	case plugin.MethodHostNotifyOptOut:
+		return m.handleNotifyOptOut(ctx, i, raw)
+	case plugin.MethodHostServiceCall:
+		return m.handleServiceCall(ctx, i, raw)
 	}
 	return nil, &rpc.Error{Code: rpc.CodeMethodNotFound, Message: "不支持的方法 " + method}
 }

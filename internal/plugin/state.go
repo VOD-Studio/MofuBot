@@ -338,6 +338,13 @@ func (m *Manager) handleMoodNudge(ctx context.Context, i *instance, raw json.Raw
 		return nil, &rpc.Error{Code: rpc.CodeInvalidParams, Message: "找不到指定的人设"}
 	}
 	m.Moods.Nudge(ctx, key, p, in.DeltaValence, in.DeltaArousal, in.Summary, i.manifest.ID)
+	m.EmitEvent(assistant.HostEvent{
+		Name: plugin.EventMoodChanged,
+		Scope: assistant.Scope{
+			SiteID: in.SiteID, RoomID: in.RoomID, Room: in.RoomID != "", Direct: in.Direct, Persona: p, MoodKey: key,
+		},
+		Data: map[string]any{"source": "plugin:" + i.manifest.ID, "summary": in.Summary},
+	})
 	return struct{}{}, nil
 }
 
