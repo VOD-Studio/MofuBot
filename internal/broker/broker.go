@@ -5,9 +5,11 @@
 package broker
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -255,6 +257,11 @@ func (b *Broker) Do(ctx context.Context, req Request) (*protocol.CallResult, err
 				return &r, b.logAsk(id, req.SiteID, p, *r.Confirmation)
 			}
 			b.logFinish(id, string(r.Status), reason(r))
+			if r.Status == protocol.ResultOK {
+				slog.Info(fmt.Sprintf("用了“%s”", cmp.Or(req.Function.Title, req.Function.Name)), "site", req.SiteID)
+			} else {
+				slog.Warn(fmt.Sprintf("没能用“%s”", cmp.Or(req.Function.Title, req.Function.Name)), "site", req.SiteID, "error", reason(r))
+			}
 			return &r, nil
 		}
 	}

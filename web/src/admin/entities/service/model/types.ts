@@ -6,3 +6,12 @@ export interface ServiceStatus {
 	bytes: number;
 	backup_at: string | null;
 }
+export interface LogEntry {
+	at: string;
+	level: "info" | "warn" | "error";
+	/** 写下它的部分，是服务端的包名 */
+	source: string;
+	text: string;
+	/** 有关的对象，例如 site、plugin、model */
+	about?: Record<string, string>;
+}

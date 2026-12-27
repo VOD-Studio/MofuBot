@@ -275,9 +275,8 @@ func (s *Server) assistantAdminRoutes() {
 		respondModel(w, r, out, err)
 	})
 
-	s.admin("GET /v1/admin/logs", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, r, map[string]any{"lines": s.Logs.Lines()}, nil)
-	})
+	s.admin("GET /v1/admin/logs", s.recentLogs)
+	s.admin("GET /v1/admin/logs/file", s.downloadLogs)
 	s.admin("GET /v1/admin/backup", s.backup)
 	s.admin("GET /v1/admin/sites/{id}/export", s.exportSite)
 	s.admin("POST /v1/admin/sites/{id}/import", s.importSite)
