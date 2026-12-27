@@ -55,15 +55,19 @@ export function PluginsTab() {
 				/>
 			)}
 			<Columns className="lg:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_28rem]">
-				<Column className="gap-4">
-					<Bar>
-						<Button kind="primary" icon="plugin" onClick={() => setMarket(true)}>
-							插件市场
-						</Button>
-						<FileButton icon="upload" accept=".zip" onFiles={install}>
-							上传
-						</FileButton>
-					</Bar>
+				<Column
+					className="gap-4"
+					tools={
+						<Bar>
+							<Button kind="primary" icon="plugin" onClick={() => setMarket(true)}>
+								插件市场
+							</Button>
+							<FileButton icon="upload" accept=".zip" onFiles={install}>
+								上传
+							</FileButton>
+						</Bar>
+					}
+				>
 					<ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3.5 pt-2">
 						{plugins.map((p, i) => {
 							const on = p === plugin;
@@ -107,7 +111,12 @@ export function PluginsTab() {
 					</ul>
 				</Column>
 				{plugin && (
-					<Detail title={plugin.manifest.name} open={plugin.manifest.id === chosen} onClose={() => setChosen("")}>
+					<Detail
+						title={plugin.manifest.name}
+						view={plugin.manifest.id}
+						open={plugin.manifest.id === chosen}
+						onClose={() => setChosen("")}
+					>
 						<div className="flex flex-col gap-4">
 							<Config key={plugin.manifest.id} plugin={plugin} sites={sites} />
 							<Suspense fallback={<Skeleton className="h-60 w-full rounded-4xl" />}>

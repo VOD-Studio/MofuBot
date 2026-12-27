@@ -46,18 +46,21 @@ export function JournalTab({ base }: { base: string }) {
 			at="xl"
 			className="lg:max-xl:grid-cols-2 xl:grid-cols-[18rem_minmax(0,1fr)_24rem] 2xl:grid-cols-[20rem_minmax(0,1fr)_minmax(0,1fr)]"
 		>
-			<Column>
-				<JournalForm base={base} settings={settings} functions={data.functions} />
-			</Column>
-			<Column label="写过的" className="gap-3">
-				<div className="grid grid-cols-2 gap-2.5">
-					<Button kind="primary" onClick={() => write("diary")}>
-						写一篇日记
-					</Button>
-					<Button kind="primary" onClick={() => write("moment")}>
-						发一条动态
-					</Button>
-				</div>
+			<JournalForm base={base} settings={settings} functions={data.functions} />
+			<Column
+				label="写过的"
+				className="gap-3"
+				tools={
+					<div className="grid grid-cols-2 gap-2.5">
+						<Button kind="primary" onClick={() => write("diary")}>
+							写一篇日记
+						</Button>
+						<Button kind="primary" onClick={() => write("moment")}>
+							发一条动态
+						</Button>
+					</div>
+				}
+			>
 				{data.entries.length === 0 && <Empty>还没有写过。</Empty>}
 				<List label="写过的">
 					{data.entries.map((e) => (
@@ -76,6 +79,7 @@ export function JournalTab({ base }: { base: string }) {
 			{entry && (
 				<Detail
 					title={KIND[entry.kind].label}
+					view={entry.slot}
 					open={entry.slot === chosen}
 					onClose={() => setChosen("")}
 					className="lg:max-xl:col-span-2"

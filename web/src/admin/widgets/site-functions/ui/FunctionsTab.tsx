@@ -60,14 +60,19 @@ export function FunctionsTab({ base }: { base: string }) {
 					</List>
 				</Scroll>
 			</Column>
-			<Column className="gap-4">
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<div className="relative min-w-0 flex-1 sm:max-w-md">
-						<Icon name="search" size={30} className="pointer-events-none absolute top-2.25 left-3.5" />
-						<Text type="search" aria-label="找功能" placeholder="找功能" value={query} onChange={setQuery} className="pl-13" />
+			<Column
+				className="gap-4"
+				view={words ? "" : group}
+				pin={
+					<div className="flex flex-wrap items-center justify-between gap-3">
+						<div className="relative min-w-0 flex-1 sm:max-w-md">
+							<Icon name="search" size={30} className="pointer-events-none absolute top-2.25 left-3.5" />
+							<Text type="search" aria-label="找功能" placeholder="找功能" value={query} onChange={setQuery} className="pl-13" />
+						</div>
+						{shown.length > 0 && <Button onClick={() => toggle(shown, off)}>{off ? "全部启用" : "全部停用"}</Button>}
 					</div>
-					{shown.length > 0 && <Button onClick={() => toggle(shown, off)}>{off ? "全部启用" : "全部停用"}</Button>}
-				</div>
+				}
+			>
 				{shown.length === 0 && <Empty>没有符合的功能。</Empty>}
 				<ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3">
 					{shown.map((f) => {

@@ -39,21 +39,27 @@ export function CallsTab({ base }: { base: string }) {
 	const status = (c: CallEntry) => STATUS[c.status] ?? { label: c.status, tone: "off" as const };
 	return (
 		<Columns className="lg:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_28rem]">
-			<Column label="调用记录" className="gap-4">
-				<div className="flex items-center justify-between gap-3">
-					<Seg
-						label="结果"
-						value={filter}
-						onChange={setFilter}
-						items={[
-							["all", "全部"],
-							["ok", "成功"],
-							["confirmation_required", "等本人"],
-							["error", "失败"],
-						]}
-					/>
-					<Button kind="plain" icon="refresh" label="刷新" onClick={() => refresh(`${base}/calls`)} />
-				</div>
+			<Column
+				label="调用记录"
+				className="gap-4"
+				view={filter}
+				pin={
+					<div className="flex items-center justify-between gap-3">
+						<Seg
+							label="结果"
+							value={filter}
+							onChange={setFilter}
+							items={[
+								["all", "全部"],
+								["ok", "成功"],
+								["confirmation_required", "等本人"],
+								["error", "失败"],
+							]}
+						/>
+						<Button kind="plain" icon="refresh" label="刷新" onClick={() => refresh(`${base}/calls`)} />
+					</div>
+				}
+			>
 				{shown.length === 0 && <Empty>{calls.length === 0 ? "还没有调用过网站的功能。" : "没有这一类记录。"}</Empty>}
 				<List label="最近 200 次调用">
 					{shown.map((c) => (
@@ -75,7 +81,7 @@ export function CallsTab({ base }: { base: string }) {
 				</List>
 			</Column>
 			{call && (
-				<Detail title={call.function} open={call.id === chosen} onClose={() => setChosen("")}>
+				<Detail title={call.function} view={call.id} open={call.id === chosen} onClose={() => setChosen("")}>
 					<Card dotted tape title={call.function} hint={`${call.user_id}，${moment(call.created_at)}`}>
 						<h3 className="font-cute text-lg/6.5">交给网站的</h3>
 						<Code>{pretty(call.arguments) || "没有参数"}</Code>

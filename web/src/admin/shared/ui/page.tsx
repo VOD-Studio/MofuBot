@@ -99,23 +99,30 @@ export function Card({
 	);
 }
 
-/** 详情。屏幕够宽时是 Columns 里的一栏，手机上从底部升起，open 只影响手机 */
+/**
+ * 详情。屏幕够宽时是 Columns 里的一栏，手机上从底部升起，open 只影响手机。view 是正在看的那一个，换了从头显示。
+ * pin 是固定在上面的标题，手机上已经有 title，不再显示
+ */
 export function Detail({
 	title,
 	open,
+	view,
+	pin,
 	onClose,
 	className,
 	children,
 }: {
 	title: string;
 	open: boolean;
+	view: string;
+	pin?: ReactNode;
 	onClose: () => void;
 	className?: string;
 	children: ReactNode;
 }) {
 	if (useWide())
 		return (
-			<Column label={title} className={className}>
+			<Column label={title} view={view} pin={pin} className={className}>
 				{children}
 			</Column>
 		);
