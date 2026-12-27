@@ -3,34 +3,44 @@ import { personaOf } from "#admin/entities/persona/lib/library.ts";
 import type { PersonaLibrary } from "#admin/entities/persona/model/types.ts";
 import { type Settings, type Site, siteName } from "#admin/entities/site/model/types.ts";
 import { amend, useData } from "#admin/shared/api/query.ts";
+import { cn } from "#admin/shared/lib/utils.ts";
 import { ButtonLink } from "#admin/shared/ui/button.tsx";
-import { Hint, Skeleton } from "#admin/shared/ui/display.tsx";
+import { Hint, Skeleton, Tag } from "#admin/shared/ui/display.tsx";
 import { Check } from "#admin/shared/ui/field.tsx";
-import { Die } from "#admin/shared/ui/icon.tsx";
+import { Die, Icon } from "#admin/shared/ui/icon.tsx";
 import { Item, List } from "#admin/shared/ui/list.tsx";
 import { Card } from "#admin/shared/ui/page.tsx";
-import { Column, Columns, Scroll } from "#admin/shared/ui/scroll.tsx";
+import { Column, Columns, useWide } from "#admin/shared/ui/scroll.tsx";
 import { useGrants } from "../api/query.ts";
-import { hasGrant, ticketStatus } from "../model/permissions.ts";
+import { countGrants, roomPending, ticketStatus } from "../model/permissions.ts";
 import type { GrantSite, SiteFunction } from "../model/types.ts";
-import { Abilities, QueryProblem } from "./Abilities.tsx";
+import { Abilities, Unknown } from "./Abilities.tsx";
 import { PeerGrants } from "./PeerGrants.tsx";
+
+const HOME = "";
+const every = ({ sites }: { sites: GrantSite[] }) => sites;
 
 export function GrantsTab({ base, site }: { base: string; site: Site }) {
 	const path = `${base}/grants`;
-	const query = useGrants<{ sites: GrantSite[] }>(path, ({ sites }) => sites);
+	const { query, sites: peers = [], stale } = useGrants<{ sites: GrantSite[] }>(path, every);
 	const settings = useData<Settings>(`${base}/settings`);
 	const { functions: own } = useData<{ functions: SiteFunction[] }>(`${base}/functions`);
 	const library = useData<PersonaLibrary>("personas");
 	const robot = personaOf(library, library.on_duty[site.id]?.persona).name;
+	const now = Date.now();
+	const wide = useWide();
 	const [chosen, setChosen] = useState<string>();
+	const [open, setOpen] = useState(false);
 	const name = siteName(site);
-	const peers = query.data?.sites ?? [];
-	const viewed = chosen ?? peers[0]?.id ?? "";
+	// 先看有群在等答复的网站
+	const viewed = chosen ?? (peers.find((s) => pendingRooms(s, now) > 0) ?? peers[0])?.id ?? HOME;
 	// 刷新时列表顺序可能变化，不能因此换掉正在看的站点。
 	if (chosen === undefined && query.data) setChosen(viewed);
 	const peer = peers.find((s) => s.id === viewed);
-	const now = Date.now();
+	const pick = (id: string) => {
+		setChosen(id);
+		setOpen(false);
+	};
 	const askers = (
 		<Card tone="off" title="谁能叫它做" className="gap-1.5">
 			<Check
@@ -43,53 +53,84 @@ export function GrantsTab({ base, site }: { base: string; site: Site }) {
 			/>
 		</Card>
 	);
+	const list = (
+		<List label="在哪里">
+			<Item
+				media={<Die name={name} size={42} />}
+				title={name}
+				hint="本站"
+				selected={viewed === HOME}
+				onClick={() => pick(HOME)}
+			/>
+			{peers.map((s) => {
+				const waiting = pendingRooms(s, now);
+				return (
+					<Item
+						key={s.id}
+						media={<Die name={s.name} size={42} />}
+						title={s.name}
+						hint={standing(s, now)}
+						tag={waiting > 0 && <Tag tone="lemon">{`${waiting} 个群待答复`}</Tag>}
+						selected={viewed === s.id}
+						onClick={() => pick(s.id)}
+					/>
+				);
+			})}
+			{query.isPending && (
+				<li aria-label="正在读取" className="px-3.5">
+					<Skeleton className="h-12 rounded-2xl" />
+				</li>
+			)}
+			{!query.isPending && !query.isError && peers.length === 0 && (
+				<li className="px-3.5">
+					<Hint>还没有和别的网站互通。</Hint>
+				</li>
+			)}
+		</List>
+	);
 
 	return (
-		<Columns className="lg:grid-cols-[14.5rem_minmax(0,1fr)]">
-			<Column className="gap-3" pin={<h2 className="px-3.5 font-cute text-lg">在哪里</h2>}>
-				<Scroll className="max-lg:max-h-52">
-					<List label="在哪里">
-						<Item
-							media={<Die name={name} size={42} />}
-							title={name}
-							hint="本站"
-							selected={viewed === ""}
-							onClick={() => setChosen("")}
-						/>
-						<li className="px-3.5 pt-3 pb-1 font-cute text-mut">跨站的网站</li>
-						{peers.map((s) => (
-							<Item
-								key={s.id}
-								media={<Die name={s.name} size={42} />}
-								title={s.name}
-								hint={query.isError ? "现在查不到" : standing(s, now)}
-								selected={viewed === s.id}
-								onClick={() => setChosen(s.id)}
+		<Columns className="max-lg:gap-y-2 lg:grid-cols-[15.25rem_minmax(0,1fr)]">
+			<Column className="gap-3">
+				{wide ? (
+					list
+				) : (
+					<>
+						<button
+							type="button"
+							aria-expanded={open}
+							onClick={() => setOpen(!open)}
+							className="flex min-h-11 w-full items-center gap-2 rounded-2xl px-1.5 text-left"
+						>
+							<span className="wrap-anywhere min-w-0 flex-1 font-cute text-lg/6.5">{peer?.name ?? name}</span>
+							{open ? "收起" : "切换"}
+							<Icon
+								name="next"
+								size={18}
+								className={cn("transition-transform duration-300 ease-spring", open ? "-rotate-90" : "rotate-90")}
 							/>
-						))}
-						{query.isPending && (
-							<li aria-label="正在读取" className="px-3.5">
-								<Skeleton className="h-12 rounded-2xl" />
-							</li>
-						)}
-						{!query.isPending && !query.isError && peers.length === 0 && (
-							<li className="px-3.5">
-								<Hint>还没有和别的网站互通。</Hint>
-							</li>
-						)}
-					</List>
-				</Scroll>
-				{query.isError && viewed === "" && <QueryProblem title="查不到跨站的网站" problem={query.error.message} lookup={query} />}
+						</button>
+						{open && list}
+					</>
+				)}
+				{query.isError && !query.data && viewed === HOME && (
+					<Unknown title="暂时查不到跨站的网站" problem={query.error?.message} lookup={query} />
+				)}
 			</Column>
 			{peer ? (
-				<PeerGrants key={JSON.stringify([base, peer.id])} peer={peer} path={path} lookup={query} askers={askers} />
-			) : viewed !== "" ? (
+				<PeerGrants
+					key={JSON.stringify([base, peer.id])}
+					peer={peer}
+					path={path}
+					robot={robot}
+					lookup={query}
+					stale={peer.stale ?? stale}
+					problem={peer.problem || query.error?.message}
+					askers={askers}
+				/>
+			) : viewed !== HOME ? (
 				<Column className="gap-4">
-					<QueryProblem
-						title={query.isError ? "查不到跨站的网站" : "此网站已不在跨站列表里"}
-						problem={query.error?.message}
-						lookup={query}
-					/>
+					<Unknown title="此网站已不在跨站列表里" problem={query.error?.message} lookup={query} />
 					{askers}
 				</Column>
 			) : (
@@ -122,10 +163,12 @@ export function GrantsTab({ base, site }: { base: string; site: Site }) {
 	);
 }
 
-function standing(site: GrantSite, now: number) {
-	if (site.problem) return "现在查不到";
+const pendingRooms = (site: GrantSite, now: number) => (site.rooms ?? []).filter((r) => roomPending(r, now)).length;
+
+function standing(site: GrantSite & { stale?: number }, now: number) {
+	if (site.problem !== undefined && site.stale === undefined) return "现在查不到";
 	if (ticketStatus(site.request, now) === "pending") return "全站申请中";
 	if (!site.functions?.length) return "没有列出功能";
-	const count = site.functions.filter((f) => hasGrant(f, now)).length;
-	return count === 0 ? "未获全站授权" : `全站可用 ${count} 项`;
+	const count = countGrants(site, now);
+	return count === 0 ? "未获全站授权" : `全站能用 ${count} 项`;
 }

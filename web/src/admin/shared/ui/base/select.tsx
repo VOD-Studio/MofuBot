@@ -69,7 +69,7 @@ function SelectContent({
 						// 不用 Radix 的上下箭头：它们出现和消失会改变列表高度，还会把高亮的一项拉回来，滑到头时跳一下
 						"scroll-edges",
 						// 按容器宽度排说明时，内容不再撑开宽度，所以只在有说明时使用
-						"p-1.5 has-data-note:@container has-data-note:min-w-[min(18rem,calc(100vw-2rem))]",
+						"p-1.5 has-data-note:@container has-data-note:min-w-[max(var(--radix-select-trigger-width),min(18rem,calc(100vw-2rem)))]",
 						position === "popper" &&
 							"h-[var(--radix-select-trigger-height)] w-full min-w-[var(--radix-select-trigger-width)] scroll-my-1",
 					)}
@@ -93,7 +93,10 @@ function SelectLabel({ className, ...props }: React.ComponentProps<typeof Select
 
 /** 选项的名称和说明。放得下时说明在右边，窄的地方名称独占一行 */
 const Labelled = ({ note, children }: { note?: React.ReactNode; children: React.ReactNode }) => (
-	<span data-note={note ? "" : undefined} className="flex min-w-0 flex-1 flex-col gap-x-4 gap-y-1 @md:flex-row @md:items-center">
+	<span
+		data-note={note ? "" : undefined}
+		className="flex min-w-0 flex-1 flex-col items-start gap-x-4 gap-y-1 @md:flex-row @md:items-center"
+	>
 		<span className="wrap-anywhere min-w-0 flex-1">{children}</span>
 		{note}
 	</span>

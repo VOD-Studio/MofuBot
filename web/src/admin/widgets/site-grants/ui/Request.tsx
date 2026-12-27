@@ -3,55 +3,127 @@ import { change } from "#admin/shared/api/query.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
 import { Hint } from "#admin/shared/ui/display.tsx";
 import { toast } from "#admin/shared/ui/feedback.tsx";
-import { Area, Field } from "#admin/shared/ui/field.tsx";
+import { Advanced, Area, Field } from "#admin/shared/ui/field.tsx";
 import { Card } from "#admin/shared/ui/page.tsx";
 import { Picks } from "#admin/shared/ui/picks.tsx";
-import { siteRequest, siteRequestOptions, ticketStatus } from "../model/permissions.ts";
+import { moment, when } from "#common/format.ts";
+import { hasGrant, siteRequest, siteRequestOptions, ticketStatus } from "../model/permissions.ts";
 import type { GrantSite } from "../model/types.ts";
-import { grantDate } from "./Abilities.tsx";
 
 const MAX_REASON = 200;
-const TICKET = {
-	pending: { title: "申请中，等站长答复", tone: "lemon" },
-	approved: { title: "申请已批准", tone: "mint" },
-	rejected: { title: "申请已驳回", tone: "peach" },
-	withdrawn: { title: "申请已撤回", tone: "off" },
-	expired: { title: "申请已过期", tone: "off" },
-} as const;
 
-export function Request({ site, withdrawPath }: { site: GrantSite; withdrawPath: string }) {
+/** 最近一次申请的结果。只说权限，不说事情办完没有 */
+export function Request({
+	site,
+	place,
+	robot,
+	withdrawPath,
+}: {
+	site: GrantSite;
+	/** 申请用在哪里：群名或网站名 */
+	place: string;
+	robot: string;
+	withdrawPath: string;
+}) {
 	const { request } = site;
-	const status = ticketStatus(request, Date.now());
+	const now = Date.now();
+	const status = ticketStatus(request, now);
 	if (!request || !status) return null;
-	const { title, tone } = TICKET[status];
-	const heading = status === "pending" && site.room_id ? "申请中，等群主或对方站长答复" : title;
-	const names = (request.functions ?? []).map((name) => site.functions?.find((f) => f.name === name)?.title || name);
-	const created = grantDate(request.created_at);
-	const expiry = grantDate(request.expires_at);
+	const inRoom = site.room_id !== undefined;
+	const title = (name: string) => site.functions?.find((f) => f.name === name)?.title || name;
+	const names = (request.functions ?? []).map(title).join("、");
+	// 有人叫它做事才来申请的，要说清那件事没有做
+	const undone = request.continue_until && request.functions?.length === 1 ? names : "";
+	const nothing = undone ? `没有新增权限，也没有${undone}。` : "没有新增权限。";
+	const again = inRoom ? `还需要的话，在群里重新 @${robot}。` : "需要时可以再申请。";
+	const where = names ? `${place} · ${names}` : place;
+
+	if (status === "pending")
+		return (
+			<Card tone="lemon" tape title={inRoom ? "等群主或对方站长授权" : "等对方站长授权"} className="gap-3.5">
+				<p className="wrap-anywhere -mt-2.5 text-lg">{where}</p>
+				<Facts
+					items={[
+						["答复期限", moment(request.expires_at)],
+						["发起的人", request.requested_by],
+					]}
+				/>
+				<div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+					<Button
+						onClick={() => {
+							if (ticketStatus(request, Date.now()) === "pending") return change("DELETE", withdrawPath);
+						}}
+					>
+						撤回申请
+					</Button>
+					<Hint>{inRoom ? "只撤回本群这份申请，已有权限不受影响" : "只撤回这份全站申请，已有权限不受影响"}</Hint>
+				</div>
+				{(request.reason || request.continue_until) && (
+					<p className="wrap-anywhere">
+						{request.reason}
+						{request.continue_until &&
+							(Date.parse(request.continue_until) > now
+								? `${when(request.continue_until)} 前授权会接着办，之后授权只对以后有效。`
+								: "原来的要求已过期，现在授权只对以后有效。")}
+					</p>
+				)}
+			</Card>
+		);
+
+	if (status === "approved") {
+		const given = (site.functions ?? []).filter((f) => request.functions?.includes(f.name) && hasGrant(f, now));
+		if (given.length === 0)
+			return (
+				<Card tone="off" title="获准的权限已经失效" hint={where}>
+					<p>{`到期或被收回了。${again}`}</p>
+				</Card>
+			);
+		const ends = [
+			...new Set(given.map((f) => (f.expires_at ? moment(f.expires_at) : f.permanent ? "长期有效" : "对方没有说明"))),
+		];
+		return (
+			<Card tone="mint" title={inRoom ? "已授予本群权限" : "已授予全站权限"} className="gap-3.5">
+				<p className="wrap-anywhere -mt-2.5 text-lg">{`${place} · ${given.map((f) => f.title || f.name).join("、")}`}</p>
+				<Facts items={[["权限有效至", ends.join("、")]]} />
+				{inRoom && <Hint>这里只看得到权限。那件事办完没有，看群里的消息。</Hint>}
+			</Card>
+		);
+	}
+
+	const waiting = status === "rejected" && request.retry_at && Date.parse(request.retry_at) > now;
+	const { heading, tone } = ENDED[status];
 	return (
-		<Card tone={tone} title={heading} hint={site.room_id === undefined ? "全站申请" : "当前群的申请"}>
-			{names.length > 0 && <p className="wrap-anywhere">{names.join("、")}</p>}
-			{request.reason && <p className="wrap-anywhere rounded-[18px] bg-paper px-4 py-3">{request.reason}</p>}
-			{site.room_id !== undefined && <Hint>这里只显示权限申请进度。请到群里查看操作确认和执行结果。</Hint>}
-			<div className="flex flex-wrap gap-x-4 gap-y-1">
-				{created && <Hint>{`提交于 ${created}`}</Hint>}
-				{expiry && (status === "pending" || status === "expired") && <Hint>{`答复期限：${expiry}`}</Hint>}
-			</div>
-			{status === "pending" && (
-				<Button
-					className="self-start"
-					onClick={() => {
-						if (ticketStatus(request, Date.now()) === "pending") return change("DELETE", withdrawPath);
-					}}
-				>
-					撤回申请
-				</Button>
-			)}
+		<Card tone={tone} title={heading} hint={where}>
+			<p className="wrap-anywhere">
+				{status === "rejected"
+					? `${waiting ? `${moment(request.retry_at as string)} 后可以再申请。` : ""}没有新增权限，已有权限不变。`
+					: `${nothing}${again}`}
+			</p>
 		</Card>
 	);
 }
 
-export function AdvanceRequest({ path, site }: { path: string; site: GrantSite }) {
+const ENDED = {
+	rejected: { heading: "没有授权", tone: "peach" },
+	withdrawn: { heading: "申请已撤回", tone: "off" },
+	expired: { heading: "申请无人答复，已过期", tone: "off" },
+} as const;
+
+const Facts = ({ items }: { items: [string, string | undefined][] }) => (
+	<dl className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-x-4 gap-y-2.5">
+		{items.map(
+			([name, value]) =>
+				value && (
+					<div key={name}>
+						<dt className="text-mut text-sm">{name}</dt>
+						<dd className="wrap-anywhere">{value}</dd>
+					</div>
+				),
+		)}
+	</dl>
+);
+
+export function AdvanceRequest({ path, site, robot }: { path: string; site: GrantSite; robot: string }) {
 	const [open, setOpen] = useState(false);
 	const [picks, setPicks] = useState<string[]>([]);
 	const [reason, setReason] = useState("");
@@ -80,8 +152,8 @@ export function AdvanceRequest({ path, site }: { path: string; site: GrantSite }
 		}
 	};
 	return (
-		<Card tone="off" title="提前申请全站权限" hint={`${site.name} · 全站`}>
-			<Hint>这是可选的提前申请，不是使用跨站群的前提。批准后，权限会用于对方网站的所有群，不限于某个群。</Hint>
+		<Advanced title="提前申请全站权限">
+			<Hint>{`一般用不到。只有想让${robot}在这个网站的所有群里都能做某件事时，才需要申请。`}</Hint>
 			{open ? (
 				<fieldset aria-label="提前申请全站权限" disabled={sending} className="flex min-w-0 flex-col gap-4">
 					<Picks
@@ -104,9 +176,9 @@ export function AdvanceRequest({ path, site }: { path: string; site: GrantSite }
 				</fieldset>
 			) : (
 				<Button kind="plain" className="self-start" onClick={() => setOpen(true)}>
-					选择要申请的功能
+					选择要申请的权限
 				</Button>
 			)}
-		</Card>
+		</Advanced>
 	);
 }
