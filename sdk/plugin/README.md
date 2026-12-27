@@ -1,6 +1,6 @@
 # 编写插件
 
-插件是由 MofuBot 启动的独立程序，可以提供工具、命令、钩子、模型来源和后台页面。它崩溃时不影响 MofuBot，会自动重启；连续失败 5 次后停止，等管理员处理。
+插件是由 MofuBot 启动的独立程序，可以提供工具、命令、钩子、模型来源和界面。它崩溃时不影响 MofuBot，会自动重启；连续失败 5 次后停止，等管理员处理。
 
 > 插件与 MofuBot 使用同一个系统用户运行，不是安全沙箱。安装插件等于信任它的作者，因此只有后台管理员可以安装。
 
@@ -36,7 +36,8 @@
 - `icon` 是[后台图标](../../web/src/admin/shared/ui/icons.ts)的名称，省略时用首字母代替。
 - `network` 列出会联系的域名，不联网写 `[]`。安装前会给管理员看，不作限制；省略时显示作者没有说明。
 - `min_mofubot` 是能运行它的最低 MofuBot 版本，低于它时装不了。
-- `requires` 是离不开的能力，例如 `["storage/1"]`，缺少时装不了，并告诉管理员缺哪一项。比 0.2.21 旧的版本不认识这个字段，要同时写 `min_mofubot`。
+- `requires` 是离不开的能力，现在有 `storage/1`（保存数据）和 `ui.tree/1`（组件界面），缺少时装不了，并告诉管理员缺哪一项。比 0.2.21 旧的版本不认识这个字段，要同时写 `min_mofubot`。
+- `previews` 是市场里的[预览图](#图片和预览图)，最多 8 张。
 - `permissions` 是申请的[权限](#权限)，`data_version` 是[存储](#保存数据)里数据格式的版本。
 - 配置项的 `help` 收在标题旁的问号里，不看就会填错的提醒写在 `note`，它一直显示。
 
@@ -80,7 +81,7 @@
 
 - `download` 可以写相对地址。缺少标识、校验和或版本的不会列出，下载内容与校验和、标识或版本号不符时不会安装。
 - 版本号按[语义化版本](https://semver.org/lang/zh-CN/)比较，不必排好顺序。带连字符的（如 `1.2.0-beta.1`）是测试版，不会自动装上。
-- 每个版本可以写 `min_mofubot`。`name`、`icon`、`network`、`permissions`、`pages` 等与 `plugin.json` 相同。
+- 每个版本可以写 `min_mofubot`。`name`、`icon`、`network`、`permissions`、`pages`、`ui` 等与 `plugin.json` 相同，管理员安装前就能看到它要什么、会出现在哪里。`previews` 的 `src` 写图片的 https 地址。
 - `capabilities` 用来在安装前告诉管理员会多出哪些工具和命令，内容与 `initialize` 的结果相同，省略时不显示。也可以把它存成 `capabilities.json` 放进安装包，停用时后台仍能列出用法。
 - 只有一个版本时，可以省略 `versions`，把 `version`、`download` 和 `sha256` 直接写在插件上。
 
@@ -194,6 +195,7 @@ Migrate: func(ctx context.Context, h *plugin.Host, from int, p plugin.Initialize
 | `models` | 用后台配置的模型，即 `host/generate` |
 | `search` | 检索网站的公开内容，即 `host/search` |
 | `render` | 把网页渲染成图片，即 `host/render` |
+| `uploads` | 在界面的表单里接收上传的文件 |
 
 - 写了 `permissions` 就只能用列出来的，没有权限的请求会失败。省略时可以用后三项。
 - `optional` 的权限默认没有，管理员给了才有，启动时从 `granted` 得知。
@@ -213,7 +215,7 @@ got, err := s.Command(t.Context(), plugin.Scope{SiteID: "site", Speaker: "user:1
 
 ## 后台页面
 
-在 `plugin.json` 的 `pages` 里声明页面，启用后出现在后台侧栏：
+最简单的写法，适合看状态和做简单配置。在 `plugin.json` 的 `pages` 里声明页面，启用后出现在后台的“插件应用”里：
 
 ```json
 "pages": [{ "id": "board", "title": "Check-ins", "locales": { "zh": "签到簿" }, "icon": "diary" }]
@@ -239,9 +241,17 @@ Pages: []plugin.PageHandler{{
 
 ## 组件界面
 
-> 协议、类型和测试工具已经可以用，后台和聊天窗口还不会显示这种界面。做好之前写法可能改变，要给人用的先写上面的后台页面。做好后 `features` 里会有 `ui.tree/1`。
+> `admin` 界面从 0.2.24 起可以用，在 `requires` 里写 `ui.tree/1`。`user` 界面的协议和测试工具已经有了，聊天窗口还不会显示，做好之前写法可能改变。
 
-上面的后台页面适合看状态和做简单配置。需要自己安排布局、分页、筛选、弹窗，或让每个用户看到自己的内容时，用 `ui`：
+需要自己安排布局、分页、筛选、弹窗，或让每个用户看到自己的内容时，用 `ui`。[`examples/plugin-screens`](../../examples/plugin-screens) 把每一种组件和后台的四个位置都用了一遍，装上就能边点边看代码：
+
+```bash
+mkdir -p build && CGO_ENABLED=0 go build -o build/plugin ./examples/plugin-screens
+cp -r examples/plugin-screens/plugin.json examples/plugin-screens/web build/
+(cd build && zip -r ../screens.zip .)
+```
+
+声明界面：
 
 ```json
 "ui": [
@@ -254,10 +264,10 @@ Pages: []plugin.PageHandler{{
 
 | `at` | 位置 | `audience` |
 | --- | --- | --- |
-| `settings` | 插件详情的设置 | `admin` |
-| `app` | 独立的应用 | `admin` 或 `user` |
-| `overview.card` | 概览的小组件 | `admin` |
-| `robot.tab` | 机器人编辑页的一栏 | `admin` |
+| `settings` | 插件详情的一栏，排在最前面 | `admin` |
+| `app` | 独立的应用。给管理员的收在“插件应用”里，由管理员决定要不要固定到侧栏 | `admin` 或 `user` |
+| `overview.card` | 概览的小组件，管理员自己加上才显示。不收推送，要更新就写 `Refresh` | `admin` |
+| `robot.tab` | 机器人编辑页的一栏，`r.Context["robot"]` 是正在编辑的机器人 | `admin` |
 | `chat.toolbar` | 聊天窗口输入框旁的工具 | `user` |
 | `message.menu` | 聊天窗口里一条消息的菜单 | `user` |
 
@@ -283,6 +293,32 @@ UI: []plugin.UIHandler{{
 	Act: act,
 }},
 ```
+
+### 选组件
+
+| 想做 | 用 |
+| --- | --- |
+| 摆放 | `Stack` 上下、`Row` 左右、`Grid` 自动决定列数、`Split` 各自滚动的几栏、`Sidebar` 一窄一宽、`Container` 限宽或垫底色 |
+| 走动 | `Tabs`、`Breadcrumbs`、`Link`、`Press`（整块可点） |
+| 图文 | `Text`、`Heading`、`Markdown`、`Image`、`Gallery`、`Banner`、`Avatar`、`Icon`、`Tag` |
+| 数据 | `List`、`Table`、`Tree`、`Timeline`、`Calendar`、`Chart`、`Stat`、`Progress` |
+| 填写 | `Form` 和 `Field`（12 种输入）、`Search`、`Filter`、`Toggle`（马上生效的开关） |
+| 弹出 | `Dialog`、`Drawer`、`Popover`、`Menu` |
+| 状态 | `Empty`、`Failed`、`Loading`、`Job` |
+
+颜色、字体、圆角、深色模式和手机上的排法都由 MofuBot 决定，插件只选语气（`Tone`）和样子（`Look`）。几处容易弄错的：
+
+- 最后一块是 `Split` 或 `Sidebar` 时，它撑满剩下的高度，每栏各自滚动，否则按内容的高度排。
+- `Split` 的 `Narrow` 写 `drill` 时，手机上一次看一栏，`Active` 是现在看的那一栏，`Back` 是返回时做什么。表格旁边放编辑栏时适合这样写。
+- `Table` 和 `List` 选中的一行按地址判断，默认就选中第一行时用 `Selected` 写明。
+- 节点的 `ID` 换了就当作新的，没提交的内容和展开的状态都不留。换一条数据来编辑时把它的标识写进表单的 `ID`。
+- 筛选、搜索和排序改变后，`Paging` 的参数自动去掉，从第一页看起。
+- `Container` 的 `Surface` 写 `dots` 是带圆点和胶带的操作区，一屏最多放一个。
+- `Progress` 和 `Toggle` 的 `Label` 只给读屏用，看得见的说明写在旁边。
+
+图标的名称可以是[后台图标](../../web/src/admin/shared/ui/icons.ts)，或下面这些线条图标：
+
+`alert` `archive` `bell` `bookmark` `calendar` `clock` `cloud` `copy` `database` `dot`（圆点，表示状态）`down` `expand` `external` `film` `filter` `flag` `forward` `globe` `grid` `heart` `hide` `history` `image` `info` `left` `like` `list` `lock` `mail` `minus` `music` `news` `pause` `pin` `place` `play` `previous` `queue` `repeat` `rss` `server` `share` `shuffle` `skip` `sliders` `sparkle` `star` `tag` `timer` `tv` `up` `user` `users` `volume` `wifi`
 
 ### 谁记住什么
 
@@ -320,7 +356,27 @@ UI: []plugin.UIHandler{{
 | 一次局部更新 | 200 处 |
 | 直接写在 `Source` 里的图片 | 256 KB，更大的放进安装包或写 `remote:` |
 
-外面的图片写成 `remote:https://…`，由 MofuBot 代取，访客的地址不会给到对方。文字都当作普通文字，Markdown 里的 HTML 不会执行。
+文字都当作普通文字，Markdown 里的 HTML 不会执行。`Act` 返回的错误会原样给看的人看，写成一句他看得懂的话。
+
+### 图片和预览图
+
+- 自带的图片放在安装包的 `web` 文件夹里，写成 `asset:hill.webp`，不带 `web/`。安装包里别的文件读不到。
+- 外面的图片写成 `remote:https://…`，由 MofuBot 代取，看的人的地址不会给到对方。只能是公开的 https 图片，不超过 10 MB。
+- 市场里的预览图也放在 `web` 里：`"previews": [{ "src": "asset:previews/home.webp", "title": "Home", "locales": { "zh": "首页" } }]`。手机截图加上 `"phone": true`，显示得窄一些。
+
+### 收文件
+
+申请 `uploads` 权限，在表单里放一个 `Kind` 为 `file` 的 `Field`，用 `Accept` 限制类型。提交后从 `r.File("list")` 得到文件的名字、大小和位置：
+
+```go
+f := r.File("list")
+if f == nil {
+	return ui.Reply{}, errors.New("没有收到文件")
+}
+raw, err := os.ReadFile(f.Path)
+```
+
+一个文件最大 20 MB，一个界面最多同时留 20 个。文件一天后删掉，要留下的挪到 `data_dir`。
 
 `plugintest` 的 `Open` 和 `Act` 可以按某个人的身份打开和操作界面，并做同样的检查，例子见 [`plugintest_test.go`](plugintest/plugintest_test.go)。用 TypeScript 写插件时，类型在 `@mofubot/sdk/ui`，由 Go 的类型生成。
 
