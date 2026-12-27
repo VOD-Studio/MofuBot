@@ -76,6 +76,10 @@ type Options struct {
 	// 查出 Call.Asker 那条消息是谁发的，在聊天室里请他本人确认，再返回 *ConfirmationRequired。不能直接执行。
 	// 他决定之后，用 Complete 或 Reject 提交结果，编号是 Call.ID。
 	OnAsk func(context.Context, protocol.Call, protocol.Function) error
+	// OnChatFunction 执行随聊天消息提供的功能（protocol.ChatIncoming.Functions），留空表示不提供。
+	// 先查出 Call.Asker 那条消息是谁发的，核对他能不能使用。可以直接执行并返回结果，结果会在聊天室里说出来；
+	// 需要有人同意时先在聊天室里发出确认入口，再返回 *ConfirmationRequired，之后用 Complete 或 Reject 提交结果。
+	OnChatFunction func(context.Context, protocol.Call) (any, error)
 	// OnSong 在有人点歌时提供原曲，供 MofuBot 翻唱，留空表示不提供。只给有权使用的歌，没有时返回错误。
 	OnSong func(context.Context, protocol.SongRequest) (*protocol.SongResult, error)
 }
@@ -423,6 +427,11 @@ func (c *Client) execute(ctx context.Context, call protocol.Call) (result protoc
 		}
 	}
 	c.mu.RUnlock()
+	if function.Name == "" && call.Asker != nil && c.opts.OnChatFunction != nil {
+		ctx, cancel := context.WithDeadline(ctx, call.ExpiresAt)
+		defer cancel()
+		return resultOf(c.opts.OnChatFunction(ctx, call))
+	}
 	if handler == nil {
 		return failure("unknown_function", "网站没有登记该功能")
 	}

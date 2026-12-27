@@ -170,3 +170,52 @@ test("有人点歌时提供原曲，没有时说明原因", async () => {
 	assert.deepEqual(received["/v1/site/songs/song_1/result"], { title: "雨天", audio: "data:audio/mpeg;base64,AAAA" });
 	assert.deepEqual(received["/v1/site/songs/song_2/result"], { error: { code: "not_found", message: "没有这首歌" } });
 });
+
+// 只有模型决定使用时服务端才会调用，因此同样直接扮演它。
+test("执行随聊天消息提供的功能", async () => {
+	const asker = { room_id: "r1", message_id: "m1" };
+	const calls = ["room_redact", "room_ask", "room_deny"].map((name) => ({
+		id: `call_${name}`,
+		function: name,
+		arguments: { target: "m0" },
+		asker,
+		expires_at: new Date(Date.now() + 60_000).toISOString(),
+	}));
+	const received: Record<string, unknown> = {};
+	const stopCalls = new AbortController();
+	const fake = createHttpServer(async (request, response) => {
+		let body = "";
+		for await (const chunk of request) body += chunk;
+		received[request.url ?? ""] = JSON.parse(body);
+		response.setHeader("content-type", "application/json");
+		if (request.url === "/v1/site") response.end(JSON.stringify({ site_id: "s1" }));
+		else if (request.url === "/v1/site/events")
+			response.end(JSON.stringify({ events: calls.splice(0).map((call) => ({ type: "call", call })) }));
+		else response.writeHead(204).end();
+	});
+	await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
+	const address = fake.address();
+	assert.ok(address && typeof address !== "string");
+	const confirmation = { id: "c1", title: "申请权限", approver: "对方站长", expires_at: "2099-01-01T00:00:00Z" };
+	const site = new MofuBot({
+		endpoint: `http://127.0.0.1:${address.port}`,
+		siteKey,
+		site: { name: "花店", url: "https://plants.example", origins: [] },
+		onChatFunction: async (call) => {
+			assert.deepEqual(call.asker, asker);
+			if (call.function === "room_ask") throw new ConfirmationRequired(confirmation);
+			if (call.function === "room_deny") throw new SiteError("forbidden", "你不能用这项功能");
+			return { done: true };
+		},
+	});
+	const done = site.run(stopCalls.signal);
+	const result = (name: string) => received[`/v1/site/calls/call_${name}/result`];
+	await until(async () => Boolean(result("room_redact") && result("room_ask") && result("room_deny")));
+	stopCalls.abort();
+	await done;
+	fake.closeAllConnections();
+	await new Promise((resolve) => fake.close(resolve));
+	assert.deepEqual(result("room_redact"), { status: "ok", content: { done: true } });
+	assert.deepEqual(result("room_ask"), { status: "confirmation_required", confirmation });
+	assert.deepEqual(result("room_deny"), { status: "error", error: { code: "forbidden", message: "你不能用这项功能" } });
+});

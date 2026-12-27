@@ -294,7 +294,7 @@ func (r *run) functions(ctx context.Context) ([]protocol.Function, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(all, func(f protocol.Function) bool {
+	all = slices.DeleteFunc(all, func(f protocol.Function) bool {
 		id := r.req.Identity
 		if f.Own {
 			// 只有管理员能让它用自己的账号发布内容。
@@ -304,11 +304,24 @@ func (r *run) functions(ctx context.Context) ([]protocol.Function, error) {
 			}
 			return !allowed || slices.Contains(r.settings.DisabledFunctions, f.Name)
 		}
-		if r.asker != nil && f.Risk != protocol.RiskRead && f.Target != protocol.TargetPage {
+		if r.asker != nil && r.req.Site.Hello.ChatActions && f.Risk != protocol.RiskRead && f.Target != protocol.TargetPage {
 			return slices.Contains(r.settings.DisabledFunctions, f.Name) || (f.Admin && !r.askerAdmin)
 		}
 		return slices.Contains(r.settings.DisabledFunctions, f.Name) || (id == nil && !f.Public) || (f.Admin && !id.Admin)
-	}), nil
+	})
+	if r.asker == nil {
+		r.offered = nil
+	}
+	// 网站登记过的同名功能优先，否则分不清调用的是哪一个。
+	r.offered = slices.DeleteFunc(slices.Clone(r.offered), func(f protocol.Function) bool {
+		return slices.ContainsFunc(all, func(v protocol.Function) bool { return v.Name == f.Name })
+	})
+	return append(all, r.offered...), nil
+}
+
+// isOffered 判断功能是不是随这条消息提供的。
+func (r *run) isOffered(name string) bool {
+	return slices.ContainsFunc(r.offered, func(f protocol.Function) bool { return f.Name == name })
 }
 
 // allows 判断这一轮能否使用某个工具。
@@ -344,17 +357,18 @@ func (r *run) toolbox(ctx context.Context, functions []protocol.Function) []Tool
 		tools = append(tools, r.subtasksTool())
 	}
 	r.hidden = nil
-	// 自己发布内容的功能很少，总是直接交给模型，不用先查找。
-	own := 0
+	// 自己发布内容的功能和随这条消息提供的功能很少，总是直接交给模型，不用先查找。
+	direct := func(f protocol.Function) bool { return f.Own || r.isOffered(f.Name) }
+	others := 0
 	for _, f := range functions {
-		if f.Own {
-			own++
+		if !direct(f) {
+			others++
 		}
 	}
 	for _, f := range functions {
 		if t := r.functionTool(f); !r.allows(t) {
 			continue
-		} else if !f.Own && len(functions)-own > directFunctions {
+		} else if !direct(f) && others > directFunctions {
 			r.hidden = append(r.hidden, t)
 		} else {
 			tools = append(tools, t)
@@ -564,6 +578,12 @@ const maxProposals = 3
 
 // propose 把聊天室里的人要办的事交给网站，由网站请本人确认。
 func (r *run) propose(ctx context.Context, f protocol.Function, args json.RawMessage) (string, error) {
+	if r.isOffered(f.Name) && r.arguments != nil {
+		var err error
+		if args, err = r.arguments(f, args); err != nil {
+			return "", err
+		}
+	}
 	if again, err := r.askedAlready(ctx, f, args); err != nil || again != "" {
 		return again, err
 	}
@@ -596,7 +616,7 @@ func (r *run) askedAlready(ctx context.Context, f protocol.Function, args json.R
 		}
 		switch {
 		case a.Waiting(now):
-			return "这件事已经发过确认卡片，还在等他点“同意”，没有再发一张。只在聊天里说同意不算，请他点那张卡片上的按钮", nil
+			return "这件事已经发过确认卡片，还在等" + a.By() + "点“同意”，没有再发一张。只在聊天里说同意不算，要点那张卡片上的按钮", nil
 		case a.Status == protocol.ResultOK && now.Sub(a.CreatedAt) < justDone && a.MessageID == r.asker.MessageID:
 			return "这件事刚刚已经办好，没有再提出一次", nil
 		}
@@ -648,6 +668,9 @@ func (r *run) do(ctx context.Context, req broker.Request) (string, error) {
 		}
 		return r.addresses(result.Content), nil
 	case protocol.ResultConfirmation:
+		if by := result.Confirmation.Approver; by != "" {
+			return "还没有执行。卡片已经发到聊天室，要等" + by + "同意，有了结果会告诉你。说明在等谁，不要说已经办好", nil
+		}
 		return "还没有执行。确认卡片已经发到聊天室，对方点同意后网站才会执行，有了结果会告诉你。让对方看一下卡片，不要说已经办好", nil
 	case protocol.ResultRejected:
 		return "", &ToolError{Status: "rejected", Message: "用户没有同意，操作没有执行"}

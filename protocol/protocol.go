@@ -462,6 +462,8 @@ type Confirmation struct {
 	Details   []ConfirmationDetail `json:"details,omitempty"`
 	Danger    bool                 `json:"danger,omitempty"`
 	ExpiresAt time.Time            `json:"expires_at"`
+	// Approver 说明由谁决定，例如“对方站长”，最多 50 字。只用于聊天室，省略表示提出要求的人本人。
+	Approver string `json:"approver,omitempty"`
 }
 
 // ConfirmationDetail 是确认卡片上的一行说明。
@@ -474,6 +476,27 @@ type ConfirmationDetail struct {
 type ChatIncoming struct {
 	Room    ChatRoom    `json:"room"`
 	Message ChatMessage `json:"message"`
+	// Functions 是只在回应这条消息时能用的功能，最多 MaxChatFunctions 项，评论区不支持。
+	// 调用时附带 Asker，由网站核对他有没有资格，并决定直接执行还是先请人确认。
+	Functions []Function `json:"functions,omitempty"`
+}
+
+// MaxChatFunctions 是一条消息可以附带的功能数量。
+const MaxChatFunctions = 24
+
+// FormatChatMessage 用在 ChatIncoming.Functions 的字符串参数的 format 上，表示参数是一条聊天消息。
+// 模型只看得到序号，MofuBot 换成消息 ID 后再交给网站。
+const FormatChatMessage = "chat-message"
+
+// ValidateChat 检查功能能否随聊天消息提供。
+func (f Function) ValidateChat() error {
+	if err := f.Validate(); err != nil {
+		return err
+	}
+	if f.Risk == RiskRead || f.Target == TargetPage || f.Public || f.Admin || f.Own {
+		return fmt.Errorf("function %q 随聊天消息提供时 risk 只能是 write 或 confirm，且不能设置 target、public、admin 和 own", f.Name)
+	}
+	return nil
 }
 
 // ChatCommandsRequest 询问一个聊天室里能用哪些命令。

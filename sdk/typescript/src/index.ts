@@ -80,6 +80,12 @@ export interface MofuBotOptions {
 	 * 他决定之后，用 `complete` 或 `reject` 提交结果，编号是 `call.id`。
 	 */
 	onAsk?: (call: Call & { asker: ChatAsker }, spec: FunctionSpec) => Promise<never>;
+	/**
+	 * 执行随聊天消息提供的功能（`ChatIncoming.functions`）。先查出 `call.asker` 那条消息是谁发的，核对他能不能使用。
+	 * 可以直接执行并返回结果，结果会在聊天室里说出来；需要有人同意时先在聊天室里发出确认入口，
+	 * 再抛出 `ConfirmationRequired`，之后用 `complete` 或 `reject` 提交结果。
+	 */
+	onChatFunction?: (call: Call & { asker: ChatAsker }) => Promise<unknown>;
 	/** 有人点歌时提供原曲，供 MofuBot 翻唱。只给有权使用的歌，没有时返回 null */
 	onSong?: (request: SongRequest) => Promise<OriginalSong | null>;
 	onError?: (error: unknown, context: string) => void;
@@ -285,22 +291,31 @@ export class MofuBot {
 	async #execute(call: NonNullable<SiteEvent["call"]>): Promise<CallResult> {
 		const failure = (code: string, message: string): CallResult => ({ status: "error", error: { code, message } });
 		const entry = this.#functions.get(call.function);
+		const { asker } = call;
+		if (!entry && asker && this.#options.onChatFunction) {
+			const run = this.#options.onChatFunction;
+			return this.#settle(call, () => run({ ...call, asker }));
+		}
 		if (!entry?.handler) return failure("unknown_function", "网站没有登记该功能");
+		const { handler } = entry;
 		const user = call.identity ? this.verifyIdentity(call.identity) : null;
 		if (call.identity && !user) return failure("invalid_identity", "用户身份无效或已过期");
 		if (Boolean(entry.spec.own) !== Boolean(call.own)) return failure("invalid_call", "调用方式与登记的功能不一致");
-		const { asker } = call;
 		if (asker && !this.#options.onAsk) return failure("unavailable", "网站不支持在聊天室里代办");
 		if (!asker && !user && !entry.spec.public && !entry.spec.own) return failure("login_required", "该功能需要登录");
+		return this.#settle(call, async () => {
+			if (asker) {
+				await this.#options.onAsk?.({ ...call, asker }, entry.spec);
+				throw new SiteError("internal", "网站没有请本人确认");
+			}
+			return handler(call.arguments as never, { user, callId: call.id, images: call.own ? call.images : undefined });
+		});
+	}
+
+	async #settle(call: Call, run: () => Promise<unknown>): Promise<CallResult> {
+		const failure = (code: string, message: string): CallResult => ({ status: "error", error: { code, message } });
 		try {
-			if (asker) await this.#options.onAsk?.({ ...call, asker }, entry.spec);
-			if (asker) return failure("internal", "网站没有请本人确认");
-			return {
-				status: "ok",
-				content:
-					(await entry.handler(call.arguments as never, { user, callId: call.id, images: call.own ? call.images : undefined })) ??
-					null,
-			};
+			return { status: "ok", content: (await run()) ?? null };
 		} catch (error) {
 			if (error instanceof ConfirmationRequired) return { status: "confirmation_required", confirmation: error.confirmation };
 			if (error instanceof SiteError) return failure(error.code, error.message);

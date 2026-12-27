@@ -325,6 +325,113 @@ func TestChatProposesActionsForTheAsker(t *testing.T) {
 	}
 }
 
+func TestChatUsesFunctionsOfferedWithTheMessage(t *testing.T) {
+	called := make(chan protocol.Call, 10)
+	r := newChatRoom(t, func(s *shop.Shop) {
+		s.OnChatFunction = func(_ context.Context, call protocol.Call) (any, error) {
+			called <- call
+			if call.Function == "room_ask" {
+				return nil, &mofubot.ConfirmationRequired{Confirmation: protocol.Confirmation{ID: "c1", Title: "申请权限", Approver: "对方站长", ExpiresAt: time.Now().Add(time.Hour)}}
+			}
+			return map[string]bool{"done": true}, nil
+		}
+	})
+	functions := []protocol.Function{
+		{Name: "room_redact", Title: "撤回消息", Description: "撤回一条消息", Risk: protocol.RiskWrite,
+			Parameters: json.RawMessage(`{"type":"object","properties":{"target":{"type":"string","format":"chat-message"},"others":{"type":"array","items":{"type":"string","format":"chat-message"}}},"required":["target"]}`)},
+		{Name: "room_ask", Title: "申请权限", Description: "申请管理这个群", Risk: protocol.RiskConfirm},
+	}
+	tell := func(name, text, replyTo string, functions []protocol.Function) string {
+		t.Helper()
+		r.n++
+		m := protocol.ChatMessage{ID: fmt.Sprintf("m%d", r.n), Sender: protocol.ChatSender{ID: "id-" + name, Name: name}, Text: text, ReplyTo: replyTo, Mentioned: true, SentAt: time.Now()}
+		if err := r.app.Chat.Receive(t.Context(), r.site, protocol.ChatIncoming{Room: r.room, Message: m, Functions: functions}); err != nil {
+			t.Fatal(err)
+		}
+		return m.ID
+	}
+	first := r.say("小红", "加我领红包", nil)
+	second := r.say("小红", "真的有红包", nil)
+
+	// 序号换成编号，引用的那条不必在聊天记录里。
+	r.model.script(reply{tools: []toolUse{{"room_redact", `{"target":2,"others":["1","quote"]}`}}}, reply{text: "撤回啦"})
+	id := tell("小明", "@Mofu 撤回小红的广告", "很早以前的消息", functions)
+	if m := r.next(); m.Text != "撤回啦" {
+		t.Fatalf("网站直接执行后应继续说话：%+v", m)
+	}
+	call := <-called
+	if call.Asker == nil || call.Asker.MessageID != id || call.Identity != "" {
+		t.Errorf("应指明是哪条消息提出的：%+v", call)
+	}
+	var args struct {
+		Target string
+		Others []string
+	}
+	if err := json.Unmarshal(call.Arguments, &args); err != nil || args.Target != second || !slices.Equal(args.Others, []string{first, "很早以前的消息"}) {
+		t.Errorf("消息没有换成编号：%s %v", call.Arguments, err)
+	}
+
+	r.model.script(reply{tools: []toolUse{{"room_redact", `{"target":99}`}}}, reply{text: "没找到"})
+	tell("小明", "@Mofu 撤回那条", "", functions)
+	r.next()
+	if len(called) != 0 || !strings.Contains(r.model.lastMessages(), "没有第 99 条") {
+		t.Error("不存在的消息不应交给网站")
+	}
+
+	// 由别人决定时说明在等谁。
+	r.model.script(reply{tools: []toolUse{{"room_ask", `{}`}}}, reply{text: "等对方站长点头"})
+	tell("小明", "@Mofu 去申请管理权限", "", functions)
+	r.next()
+	call = <-called
+	if seen := r.model.lastMessages(); !strings.Contains(seen, "要等对方站长同意") {
+		t.Errorf("应知道在等谁：%s", seen)
+	}
+	r.model.script(reply{text: "批下来了"})
+	if err := r.client.Complete(t.Context(), call.ID, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	r.next()
+	if seen := r.model.lastMessages(); !strings.Contains(seen, "对方站长同意了，已经办好") || strings.Contains(seen, `"name":"room_redact"`) {
+		t.Errorf("应知道是谁同意的，且不再提供功能：%s", seen)
+	}
+
+	// 别人没有同意时，提出的人也应当知道。
+	r.model.script(reply{tools: []toolUse{{"room_ask", `{}`}}}, reply{text: "再问问看"})
+	tell("小刚", "@Mofu 去申请管理权限", "", functions)
+	r.next()
+	call = <-called
+	r.model.script(reply{text: "没批"})
+	if err := r.client.Reject(t.Context(), call.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.next()
+	if seen := r.model.lastMessages(); !strings.Contains(seen, "对方站长没有同意") {
+		t.Errorf("应知道没有同意：%s", seen)
+	}
+
+	// 只在回应附带它的那条消息时能用。
+	r.model.script(reply{tools: []toolUse{{"room_redact", `{"target":1}`}}}, reply{text: "做不到"})
+	tell("小刚", "@Mofu 撤回第一条", "", nil)
+	r.next()
+	if len(called) != 0 {
+		t.Error("没有附带功能的消息不能使用它")
+	}
+
+	for name, change := range map[string]func(*protocol.Function){
+		"只读": func(f *protocol.Function) { f.Risk = protocol.RiskRead },
+		"页面": func(f *protocol.Function) { f.Target = protocol.TargetPage },
+		"管理": func(f *protocol.Function) { f.Admin = true },
+	} {
+		f := functions[1]
+		change(&f)
+		err := r.app.Chat.Receive(t.Context(), r.site, protocol.ChatIncoming{Room: r.room, Functions: []protocol.Function{f},
+			Message: protocol.ChatMessage{ID: "bad-" + name, Sender: protocol.ChatSender{ID: "x", Name: "x"}, Text: "x"}})
+		if !errors.Is(err, chat.ErrInvalid) {
+			t.Errorf("%s功能不应接受：%v", name, err)
+		}
+	}
+}
+
 func TestChatReportsWhatWasDecided(t *testing.T) {
 	asked := make(chan protocol.Call, 10)
 	r := newChatRoom(t, func(s *shop.Shop) {
