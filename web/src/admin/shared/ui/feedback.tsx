@@ -31,14 +31,24 @@ export function report(error: unknown) {
 	toast(served(error instanceof Error ? error.message : String(error)), true);
 }
 
-interface Question {
+interface Question extends Partial<Titled> {
 	text: string;
 	danger: boolean;
 	answer: (yes: boolean) => void;
 }
+/** 自己写标题和同意按钮的问题 */
+export interface Titled {
+	title: string;
+	text?: string;
+	/** 同意的按钮，写清做什么 */
+	label: string;
+}
 let show: (question: Question) => void = () => {};
 /** 在页面里询问是否继续，danger 表示不能撤销 */
-export const ask = (text: string, danger = false) => new Promise<boolean>((answer) => show({ text, danger, answer }));
+export const ask = (question: string | Titled, danger = false) =>
+	new Promise<boolean>((answer) =>
+		show(typeof question === "string" ? { text: question, danger, answer } : { text: "", ...question, danger, answer }),
+	);
 
 export let announce: (text: string) => void = () => {};
 
@@ -74,13 +84,13 @@ export function Overlays() {
 			<AlertDialog open={question !== null} onOpenChange={(open) => !open && answer(false)}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle>确认一下</AlertDialogTitle>
-						<AlertDialogDescription>{question?.text}</AlertDialogDescription>
+						<AlertDialogTitle>{question?.title ?? "确认一下"}</AlertDialogTitle>
+						<AlertDialogDescription className="wrap-anywhere">{question?.text}</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
 						<AlertDialogCancel>取消</AlertDialogCancel>
 						<AlertDialogAction variant={question?.danger ? "danger" : "default"} onClick={() => answer(true)}>
-							继续
+							{question?.label ?? "继续"}
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>

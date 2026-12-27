@@ -39,6 +39,12 @@ const MaxArchive = 128 << 20
 // ErrInvalid 表示插件包或设置不合法。
 var ErrInvalid = errors.New("插件无效")
 
+// refusal 是说给看界面的人的原因，归在 ErrInvalid 里，但不带“插件无效”：这时不对的是他填的内容。
+type refusal string
+
+func (r refusal) Error() string        { return string(r) }
+func (r refusal) Is(target error) bool { return target == ErrInvalid }
+
 // 插件状态。
 const (
 	StateStopped  = "stopped"
@@ -73,6 +79,8 @@ type View struct {
 	Error        string              `json:"error,omitempty"`
 	Secrets      []string            `json:"secrets"`
 	Capabilities plugin.Capabilities `json:"capabilities"`
+	// Setback 是上一次升级没有成功的原因，没有时为空。
+	Setback *Setback `json:"setback,omitempty"`
 }
 
 type instance struct {
@@ -94,6 +102,7 @@ type instance struct {
 	firstErr error
 	// migrating 表示插件正在更新数据格式。
 	migrating bool
+	setback   *Setback
 }
 
 // Manager 管理全部插件。
@@ -128,6 +137,11 @@ type Manager struct {
 	indexes map[string]index
 	// off 是各个渠道关掉的插件，见 TurnAt。
 	off map[string]map[string]bool
+	// shelf 是插件带来的界面怎么摆，见 Arrange。
+	shelf Shelf
+	media *media
+	// fetched 是刚看过的安装包，见 Inspect。
+	fetched map[string]fetched
 }
 
 // NewManager 创建插件管理器，插件程序与数据都放在 dataDir 下。
@@ -137,14 +151,14 @@ func NewManager(db *store.DB, box *secret.Box, dataDir string, m *models.Service
 		return nil, err
 	}
 	return &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"), Data: pluginstore.New(filepath.Join(base, "plugin-store")), calls: map[string]plugin.Scope{}, screens: map[string]*screen{}, asking: map[string]int{},
-		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}, off: map[string]map[string]bool{}}, nil
+		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}, off: map[string]map[string]bool{}, media: newMedia(filepath.Join(base, "plugin-media")), fetched: map[string]fetched{}}, nil
 }
 
 // Open 读取已安装的插件并在后台启动已启用的。单个插件损坏不影响其他插件。
 func (m *Manager) Open(ctx context.Context) error {
 	m.change.Lock()
 	defer m.change.Unlock()
-	if err := m.readOff(ctx); err != nil {
+	if err := errors.Join(m.readOff(ctx), m.readShelf(ctx)); err != nil {
 		return err
 	}
 	entries, err := os.ReadDir(m.dir)
@@ -418,7 +432,7 @@ func (m *Manager) List() []View {
 }
 
 func view(i *instance) View {
-	v := View{Manifest: *i.manifest, Source: i.source, Settings: i.settings, State: i.state, Error: i.err, Secrets: []string{}, Capabilities: i.caps}
+	v := View{Manifest: *i.manifest, Source: i.source, Settings: i.settings, State: i.state, Error: i.err, Secrets: []string{}, Capabilities: i.caps, Setback: i.setback}
 	v.Settings.Config = map[string]any{}
 	for _, f := range i.manifest.Config {
 		value, ok := i.settings.Config[f.Key]
@@ -455,9 +469,17 @@ func (m *Manager) Logs(id string) ([]string, error) {
 
 // Install 安装或升级上传的插件。新插件默认停用，由管理员填写配置后启用；升级保留设置与数据。
 //
-// 换成读不了现有数据的旧版时，restore 表示换回升级前留的底，否则不安装。
-func (m *Manager) Install(ctx context.Context, archive []byte, restore bool) (View, error) {
-	return m.install(ctx, wanted{source: Uploaded, restore: restore}, func(dir string) error { return unpack(archive, dir) })
+// 换成读不了现有数据的旧版时，要同意换回升级前留的底才安装。
+func (m *Manager) Install(ctx context.Context, archive []byte, c Consent) (View, error) {
+	return m.install(ctx, wanted{source: Uploaded, restore: c.Restore, granted: c.Granted}, func(dir string) error { return unpack(archive, dir) })
+}
+
+// Consent 是管理员安装时同意了什么。
+type Consent struct {
+	// Restore 同意换回升级前留的底，丢掉之后的记录。
+	Restore bool `json:"restore"`
+	// Granted 是给了的可选权限，为空时沿用原来的。
+	Granted []string `json:"granted"`
 }
 
 // wanted 说明要装的是什么。id 和 version 不为空时，安装包里的必须与它们相同。
@@ -467,6 +489,8 @@ type wanted struct {
 	auto bool
 	// restore 表示旧版读不了现在的数据时，换回升级前留的底，之后的记录会丢掉。
 	restore bool
+	// granted 是管理员给了哪些可选权限，为空时沿用原来的。
+	granted []string
 }
 
 // install 安装 fill 放进文件夹里的插件。
@@ -496,11 +520,8 @@ func (m *Manager) install(ctx context.Context, want wanted, fill func(dir string
 	if err != nil {
 		return View{}, err
 	}
-	if want.id != "" && manifest.ID != want.id {
-		return View{}, fmt.Errorf("%w: 安装包里是另一个插件 %s", ErrInvalid, manifest.ID)
-	}
-	if want.version != "" && manifest.Version != want.version {
-		return View{}, fmt.Errorf("%w: 安装包里是另一个版本 %s", ErrInvalid, manifest.Version)
+	if err := want.matches(manifest); err != nil {
+		return View{}, err
 	}
 	if newer(manifest.MinMofuBot, m.Version) {
 		return View{}, fmt.Errorf("%w: 这个版本需要 MofuBot %s 或更新的版本", ErrInvalid, manifest.MinMofuBot)
@@ -520,6 +541,9 @@ func (m *Manager) install(ctx context.Context, want wanted, fill func(dir string
 		if list := more(old.manifest, manifest, s.Granted); len(list) > 0 {
 			return View{}, fmt.Errorf("%w: 新版要的更多，需要管理员手动更新：%s", ErrInvalid, strings.Join(list, "、"))
 		}
+	}
+	if want.granted != nil {
+		s.Granted = want.granted
 	}
 	s.Granted = allowOptional(manifest, s.Granted)
 	stored, err := m.Data.Version(ctx, manifest.ID)
@@ -595,6 +619,9 @@ func (m *Manager) install(ctx context.Context, want wanted, fill func(dir string
 			return View{}, errors.Join(err, undo)
 		}
 		back := m.add(old.manifest, old.source, old.settings, true)
+		m.mu.Lock()
+		back.setback = &Setback{Version: manifest.Version, Reason: cause(err), At: time.Now().Unix()}
+		m.mu.Unlock()
 		back.logs.Note("版本 %s 没有启动成功，已换回：%s", manifest.Version, err)
 		_ = back.settled() // 等它起来再答复，后台才不会显示成停着
 		return View{}, fmt.Errorf("%w: 新版没有启动成功，已换回 %s：%w", ErrInvalid, old.manifest.Version, err)
@@ -737,8 +764,10 @@ func (m *Manager) Remove(ctx context.Context, id string) error {
 	for _, off := range m.off {
 		delete(off, id)
 	}
+	shelf := m.shelf
 	m.mu.Unlock()
-	return errors.Join(m.Data.Remove(id), os.RemoveAll(filepath.Join(m.dir, id)), os.RemoveAll(filepath.Join(m.data, id)))
+	_, err = m.arrange(ctx, shelf)
+	return errors.Join(err, m.Data.Remove(id), os.RemoveAll(filepath.Join(m.dir, id)), os.RemoveAll(filepath.Join(m.data, id)))
 }
 
 // serve 处理插件发来的请求。

@@ -18,6 +18,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/assistant"
 	"github.com/VOD-Studio/mofubot/internal/browse"
 	"github.com/VOD-Studio/mofubot/internal/llm"
+	"github.com/VOD-Studio/mofubot/internal/outbound"
 	"github.com/VOD-Studio/mofubot/internal/secret"
 	"github.com/VOD-Studio/mofubot/internal/store"
 	"github.com/VOD-Studio/mofubot/protocol"
@@ -54,7 +55,7 @@ func TestPublicAddresses(t *testing.T) {
 		"127.0.0.1:80": false, "10.0.0.1:80": false, "172.17.0.1:80": false, "192.168.1.1:443": false, "169.254.169.254:80": false, "100.100.100.200:80": false,
 		"0.0.0.0:80": false, "[::1]:80": false, "[fd00::1]:80": false, "[fe80::1]:80": false, "[::ffff:127.0.0.1]:80": false, "[64:ff9b::7f00:1]:80": false, "255.255.255.255:80": false,
 	} {
-		if got := public(netip.MustParseAddrPort(address)); got != want {
+		if got := outbound.Public(netip.MustParseAddrPort(address)); got != want {
 			t.Errorf("%s：得到 %v", address, got)
 		}
 	}

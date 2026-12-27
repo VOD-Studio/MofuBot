@@ -1,16 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
-import { codeOf, pagesOf } from "#admin/entities/plugin/lib/text.ts";
+import { surfaces } from "#admin/entities/plugin/lib/apps.ts";
+import { codeOf } from "#admin/entities/plugin/lib/text.ts";
 import type { Plugin } from "#admin/entities/plugin/model/types.ts";
 import { api, Silent } from "#admin/shared/api/client.ts";
 import { change, queryClient, read, useData } from "#admin/shared/api/query.ts";
 import { served, useLanguage } from "#admin/shared/i18n/i18n.ts";
 import { Button, ButtonLink } from "#admin/shared/ui/button.tsx";
-import { Empty, Loading, Tag } from "#admin/shared/ui/display.tsx";
+import { Loading, Tag } from "#admin/shared/ui/display.tsx";
 import { toast } from "#admin/shared/ui/feedback.tsx";
 import { Card, Page } from "#admin/shared/ui/page.tsx";
 import { Tip } from "#admin/shared/ui/tip.tsx";
 import type { Act, PageContent } from "../model/types.ts";
+import { Gone } from "./Gone.tsx";
 import { Sections } from "./Sections.tsx";
 
 /** 插件带来的页面，内容由插件给出，样子由后台决定 */
@@ -18,22 +20,9 @@ export function PluginPage() {
 	const { plugin: id, page } = useParams({ from: "/plugin/$plugin/$page" });
 	const language = useLanguage();
 	const { plugins } = useData<{ plugins: Plugin[] }>("plugins");
-	const link = pagesOf(plugins, language).find((p) => p.plugin === id && p.page === page);
+	const link = surfaces(plugins, language).find((s) => s.page && s.id === page && s.plugin.manifest.id === id);
 	const name = plugins.find((p) => p.manifest.id === id)?.manifest.name ?? id;
-	const settings = (
-		<ButtonLink to="/skills/{-$tab}" params={{ tab: "plugins" }} search={{ plugin: id }}>
-			插件设置
-		</ButtonLink>
-	);
-	if (!link)
-		return (
-			<Page title="没有这个页面">
-				<Empty>
-					<p className="mb-4">{`“${name}”已经停用或卸载，它的页面也跟着收起来了。`}</p>
-					{settings}
-				</Empty>
-			</Page>
-		);
+	if (!link) return <Gone plugins={plugins} id={id} />;
 	return (
 		<Page
 			title={link.title}
@@ -44,7 +33,11 @@ export function PluginPage() {
 					<Tip>{`这一页由“${name}”插件提供，停用后一起消失。`}</Tip>
 				</span>
 			}
-			actions={settings}
+			actions={
+				<ButtonLink to="/plugins/$plugin/{-$tab}" params={{ plugin: id, tab: undefined }}>
+					插件设置
+				</ButtonLink>
+			}
 		>
 			<Content key={`${id}/${page}`} plugin={id} page={page} title={link.title} />
 		</Page>

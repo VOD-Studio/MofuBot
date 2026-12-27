@@ -1,0 +1,55 @@
+{
+	"id": "screens",
+	"name": "Screen Gallery",
+	"version": "1.0.0",
+	"description": "Every building block for plugin screens, with working examples to copy from.",
+	"locales": {
+		"zh": { "name": "界面样例", "description": "插件界面能用的每一种组件，都有能操作的例子。" },
+		"ja": { "name": "画面サンプル", "description": "プラグイン画面で使える部品を、動く例で紹介します。" }
+	},
+	"icon": "doc",
+	"author": "MofuBot",
+	"network": [],
+	"protocol": 1,
+	"requires": ["storage/1", "ui.tree/1"],
+	"min_mofubot": "0.2.24",
+	"permissions": [
+		{
+			"id": "storage",
+			"reason": "Keeps the feeds you add and where the robots note things.",
+			"locales": { "zh": "保存你加的订阅源和给机器人写的话。", "ja": "追加した購読先とロボットへのメモを保存します。" }
+		},
+		{
+			"id": "uploads",
+			"optional": true,
+			"reason": "Imports a list of feeds from a file.",
+			"locales": { "zh": "从文件里导入一批订阅源。", "ja": "ファイルから購読先をまとめて取り込みます。" }
+		}
+	],
+	"data_version": 1,
+	"command": ["./plugin"],
+	"ui": [
+		{ "id": "feeds", "at": "settings", "audience": "admin", "title": "Feeds", "locales": { "zh": "订阅源", "ja": "購読先" } },
+		{
+			"id": "gallery",
+			"at": "app",
+			"audience": "admin",
+			"title": "Screen Gallery",
+			"locales": { "zh": "界面样例", "ja": "画面サンプル" }
+		},
+		{
+			"id": "today",
+			"at": "overview.card",
+			"audience": "admin",
+			"title": "Feed health",
+			"locales": { "zh": "订阅源状态", "ja": "購読先の状態" }
+		},
+		{
+			"id": "note",
+			"at": "robot.tab",
+			"audience": "admin",
+			"title": "Handover note",
+			"locales": { "zh": "交接的话", "ja": "引き継ぎメモ" }
+		}
+	]
+}

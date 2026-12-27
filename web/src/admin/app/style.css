@@ -502,6 +502,96 @@ html {
 		}
 	}
 
+	/* 整块可以点：盖上一个按钮，块里原有的按钮抬到它上面，仍然能单独点 */
+	.cover-host {
+		& > .cover,
+		& .cover {
+			z-index: 1;
+		}
+		& :is(button, a, input, select, textarea, summary, label):not(.cover) {
+			position: relative;
+			z-index: 2;
+		}
+	}
+
+	/* 插件界面里带格式的文章 */
+	.prose {
+		display: flex;
+		flex-direction: column;
+		gap: 0.7em;
+		overflow-wrap: anywhere;
+		line-height: 1.65;
+		& :is(h3, h4, h5, h6) {
+			margin-top: 0.4em;
+			font-family: var(--font-cute);
+			font-size: 1.22em;
+			line-height: 1.35;
+		}
+		& ul {
+			list-style: disc;
+		}
+		& ol {
+			list-style: decimal;
+		}
+		& :is(ul, ol) {
+			display: flex;
+			flex-direction: column;
+			gap: 0.3em;
+			padding-left: 1.5em;
+		}
+		& li::marker {
+			color: var(--accent);
+		}
+		& a {
+			text-decoration: underline 2px color-mix(in srgb, var(--accent) 50%, transparent);
+			text-underline-offset: 4px;
+			&:hover {
+				text-decoration-color: var(--accent);
+			}
+		}
+		& strong {
+			font-weight: 700;
+		}
+		& code {
+			padding: 0.1em 0.4em;
+			border-radius: 7px;
+			background: var(--off);
+			font-size: 0.9em;
+		}
+		& pre {
+			padding: 0.9em 1.1em;
+			border-radius: 20px;
+			background: var(--off);
+			overflow-x: auto;
+			& code {
+				padding: 0;
+				background: none;
+			}
+		}
+		& blockquote {
+			padding: 0.7em 1.1em;
+			border-radius: 6px 20px 20px;
+			background: var(--lilac);
+		}
+		& hr {
+			height: 4px;
+			border: 0;
+			border-radius: 2px;
+			background: var(--off);
+		}
+		& :is(th, td) {
+			padding: 0.4em 0.8em;
+			text-align: left;
+		}
+		& tr:nth-child(even) td {
+			background: var(--off);
+		}
+	}
+	.prose-reading {
+		font-size: 17px;
+		line-height: 1.85;
+	}
+
 	.bubble {
 		width: fit-content;
 		max-width: 100%;

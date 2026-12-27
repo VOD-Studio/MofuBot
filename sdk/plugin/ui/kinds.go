@@ -1,5 +1,10 @@
 package ui
 
+import (
+	"maps"
+	"slices"
+)
+
 // kinds 按 type 找到节点的类型。
 var kinds = func() map[string]Node {
 	out := map[string]Node{}
@@ -8,12 +13,15 @@ var kinds = func() map[string]Node {
 		Breadcrumbs{}, Link{}, Text{}, Heading{}, Markdown{}, Image{}, Gallery{}, Banner{},
 		Avatar{}, Icon{}, List{}, Table{}, Tree{}, Timeline{}, Calendar{}, Chart{},
 		Stat{}, Progress{}, Tag{}, Form{}, Field{}, Search{}, Filter{}, Button{},
-		Menu{}, Dialog{}, Drawer{}, Popover{}, Empty{}, Failed{}, Loading{}, Job{},
+		Toggle{}, Menu{}, Dialog{}, Drawer{}, Popover{}, Empty{}, Failed{}, Loading{}, Job{},
 	} {
 		out[n.kind()] = n
 	}
 	return out
 }()
+
+// Kinds 列出所有组件的 type。
+func Kinds() []string { return slices.Sorted(maps.Keys(kinds)) }
 
 func (Stack) kind() string       { return "stack" }
 func (Row) kind() string         { return "row" }
@@ -51,6 +59,7 @@ func (Menu) kind() string        { return "menu" }
 func (Dialog) kind() string      { return "dialog" }
 func (Drawer) kind() string      { return "drawer" }
 func (Popover) kind() string     { return "popover" }
+func (Toggle) kind() string      { return "toggle" }
 func (Empty) kind() string       { return "empty" }
 func (Failed) kind() string      { return "failed" }
 func (Loading) kind() string     { return "loading" }

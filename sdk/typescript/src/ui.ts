@@ -68,12 +68,12 @@ export interface Sidebar {
 	children: Node[];
 }
 
-/** Container 限制内容的宽度，或垫上底色。 */
+/** Container 限制内容的宽度，或垫上底色。Surface 写 dots 是带圆点和胶带的操作区，一屏最多放一个。 */
 export interface Container {
 	type: "container";
 	id?: string;
 	width?: "s" | "m" | "l" | "fill";
-	surface?: "plain" | "card" | "sunken";
+	surface?: "plain" | "card" | "sunken" | "dots";
 	tone?: "mint" | "lemon" | "lilac" | "pink" | "sky" | "muted" | "danger";
 	children: Node[];
 }
@@ -94,6 +94,8 @@ export interface Tabs {
 	param: string;
 	value: string;
 	items: Option[];
+	/** Look 默认是 pill；days 排成一整行，适合星期和日期；line 更轻，放在内容中间。 */
+	look?: "pill" | "days" | "line";
 }
 
 /** Breadcrumbs 是走到这里的路径。 */
@@ -154,6 +156,10 @@ export interface Image {
 	contain?: boolean;
 	/** Preview 点一下看大图。 */
 	preview?: boolean;
+	/** Top 贴在图片上沿，第一项靠左，其余靠右，适合时间和“有新的”这样的标签。 */
+	top?: Node[];
+	/** Corner 放在图片右下角，适合一个只有图标的按钮。 */
+	corner?: Node[];
 }
 
 /** Gallery 是一组图片，点开可以逐张看。 */
@@ -213,6 +219,8 @@ export interface ListItem {
 	/** Lead 放在最前面，例如头像或封面；Trail 放在最后，例如时间或按钮。 */
 	lead?: Node[];
 	trail?: Node[];
+	/** Group 与上一行不同时，前面先显示它，例如“今天”。 */
+	group?: string;
 	/** Unread 加重标题并加一个点。 */
 	unread?: boolean;
 	action?: Action;
@@ -225,6 +233,8 @@ export interface Table {
 	id: string;
 	columns: Column[];
 	rows: TableRow[];
+	/** Selected 是选中的一行的 Key，不写时按地址判断：点了会把地址改成现在这样的一行就是选中的。 */
+	selected?: string;
 	/** Param 不为空时可以排序，点列名后写进地址，值是列的 Key，前面加连字符表示从大到小。 */
 	param?: string;
 	sort?: string;
@@ -292,7 +302,7 @@ export interface Moment {
 	children?: Node[];
 }
 
-/** Calendar 是一个月的日历，点一天后改动地址里的 Param。日期写成 2026-12-27。 */
+/** Calendar 是一个月的日历，点一天后改动地址里的 Param。日期写成 2026-12-27，翻到别的月份时只写 2026-11。 */
 export interface Calendar {
 	type: "calendar";
 	id: string;
@@ -344,6 +354,7 @@ export interface Progress {
 	type: "progress";
 	id?: string;
 	value: number;
+	/** Label 只给读屏用，看得见的说明写在旁边，或者 Start 和 End 里。 */
 	label: string;
 	start?: string;
 	end?: string;
@@ -432,6 +443,16 @@ export interface Button {
 	disabled?: boolean;
 	/** Why 说明为什么不能点。 */
 	why?: string;
+}
+
+/** Toggle 是一个马上生效的开关，适合放在列表和表格的一行里。拨动后执行 Action，Args 里加上 value。 */
+export interface Toggle {
+	type: "toggle";
+	id: string;
+	/** Label 只给读屏用，看得见的说明写在旁边。 */
+	label: string;
+	value: boolean;
+	action: Action;
 }
 
 /** Menu 是点开的一列操作。 */
@@ -554,6 +575,8 @@ export interface Confirm {
 export interface Option {
 	value: string;
 	label: string;
+	/** Big 是名称下面的大字，只在 Tabs 的 days 里显示，例如几号。 */
+	big?: string;
 	/** Note 是跟在后面的小字，例如数量。 */
 	note?: string;
 }
@@ -644,8 +667,19 @@ export interface UIRequest {
 	action?: string;
 	args?: Record<string, unknown>;
 	form?: Record<string, unknown>;
+	/** Files 是表单里上传的文件，Form 里对应的那一项是它的 ID。需要 uploads 权限。 */
+	files?: Upload[];
 	/** Call 的用法见 Scope.Call。 */
 	call?: string;
+}
+
+/** Upload 是上传的文件。MofuBot 一天后删掉它，要留下的挪到自己的文件夹。 */
+export interface Upload {
+	id: string;
+	name: string;
+	size: number;
+	/** Path 是文件所在的位置。 */
+	path: string;
 }
 
 /** UICloseParams 是 ui/close 通知的参数。 */
@@ -712,4 +746,5 @@ export type Node =
 	| Tag
 	| Text
 	| Timeline
+	| Toggle
 	| Tree;

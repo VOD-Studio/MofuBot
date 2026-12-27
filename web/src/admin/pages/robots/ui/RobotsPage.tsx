@@ -2,9 +2,13 @@ import { Link, Navigate, useBlocker, useNavigate, useParams } from "@tanstack/re
 import { type ReactNode, Suspense, useState } from "react";
 import { everyone, isOwn, personaOf, working } from "#admin/entities/persona/lib/library.ts";
 import type { Persona, PersonaLibrary } from "#admin/entities/persona/model/types.ts";
+import { surfaces } from "#admin/entities/plugin/lib/apps.ts";
+import type { Plugin } from "#admin/entities/plugin/model/types.ts";
+import { Inset } from "#admin/entities/plugin/ui/Screen.tsx";
 import { change, useData } from "#admin/shared/api/query.ts";
+import { useLanguage } from "#admin/shared/i18n/i18n.ts";
 import { SaveBar } from "#admin/shared/ui/dialog.tsx";
-import { Loading } from "#admin/shared/ui/display.tsx";
+import { Hint, Loading } from "#admin/shared/ui/display.tsx";
 import { ask, toast } from "#admin/shared/ui/feedback.tsx";
 import { Face, Icon } from "#admin/shared/ui/icon.tsx";
 import { Page } from "#admin/shared/ui/page.tsx";
@@ -54,7 +58,15 @@ export function RobotsPage() {
 	const { tab: chosen, robot: id } = useParams({ from: "/robots/{-$tab}/{-$robot}" });
 	const library = useData<PersonaLibrary>("personas");
 	const navigate = useNavigate();
-	const tab = tabOf(chosen);
+	const language = useLanguage();
+	const { plugins } = useData<{ plugins: Plugin[] }>("plugins");
+	// 插件加的栏目，编号里有点，不会和自带的重名
+	const extra = new Map(
+		surfaces(plugins, language)
+			.filter((s) => s.at === "robot.tab")
+			.map((s) => [`${s.plugin.manifest.id}.${s.id}`, s]),
+	);
+	const tab = chosen && extra.has(chosen) ? chosen : tabOf(chosen);
 	/** 改过还没有保存的，键是编号。在几个之间切换时都留着 */
 	const [drafts, setDrafts] = useState<Record<string, Persona>>({});
 	const [adding, setAdding] = useState(false);
@@ -105,7 +117,19 @@ export function RobotsPage() {
 	};
 	// 正在接待的和自己的一直显示，其余自带的点到才出现
 	const near = [...new Set([...busy, ...library.personas, ...(known ? [known] : [])])].filter((p) => p.id !== robot);
-	const bodies: Record<TabId, () => ReactNode> = {
+	const bodies: Record<string, () => ReactNode> = {
+		...Object.fromEntries(
+			[...extra].map(([key, s]) => [
+				key,
+				// 没保存过的机器人还没有编号
+				() =>
+					robot === NEW ? (
+						<Hint>先保存这个机器人。</Hint>
+					) : (
+						<Inset key={robot} plugin={s.plugin.manifest.id} ui={s.id} context={{ robot }} />
+					),
+			]),
+		),
 		profile: () => <Profile editing={editing} />,
 		voice: () => <Voice editing={editing} />,
 		stickers: () => (
@@ -154,13 +178,13 @@ export function RobotsPage() {
 				<Tabs
 					label="机器人的栏目"
 					value={tab}
-					items={TABS}
+					items={{ ...TABS, ...Object.fromEntries([...extra].map(([key, s]) => [key, { label: s.title }])) }}
 					link={(next) => ({ to: "/robots/{-$tab}/{-$robot}", params: { tab: next, robot } })}
 				/>
 			}
 		>
 			<Suspense key={`${robot}/${tab}`} fallback={<Loading />}>
-				{bodies[tab]()}
+				{bodies[tab]?.()}
 			</Suspense>
 			{adding && (
 				<AddRobot

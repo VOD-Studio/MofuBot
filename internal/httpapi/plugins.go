@@ -1,12 +1,17 @@
 package httpapi
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/VOD-Studio/mofubot/internal/plugin"
+	"github.com/VOD-Studio/mofubot/internal/pluginstore"
 	sdk "github.com/VOD-Studio/mofubot/sdk/plugin"
 )
 
@@ -20,8 +25,44 @@ func (s *Server) pluginRoutes() {
 			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "安装包过大或上传中断")
 			return
 		}
-		v, err := s.Plugins.Install(r.Context(), archive, r.URL.Query().Get("restore") == "1")
+		q := r.URL.Query()
+		if q.Get("check") == "1" {
+			v, err := s.Plugins.Inspect(r.Context(), archive)
+			respond(w, r, v, err)
+			return
+		}
+		c := plugin.Consent{Restore: q.Get("restore") == "1"}
+		if q.Has("granted") {
+			c.Granted = strings.FieldsFunc(q.Get("granted"), func(r rune) bool { return r == ',' })
+			c.Granted = append([]string{}, c.Granted...)
+		}
+		v, err := s.Plugins.Install(r.Context(), archive, c)
 		respond(w, r, v, err)
+	})
+	s.admin("GET /v1/admin/plugin-shelf", func(w http.ResponseWriter, r *http.Request) {
+		respond(w, r, s.Plugins.Shelf(), nil)
+	})
+	save(s, "PUT /v1/admin/plugin-shelf", 256<<10, func(ctx context.Context, _ *http.Request, in plugin.Shelf) (plugin.Shelf, error) {
+		return s.Plugins.Arrange(ctx, in)
+	})
+	s.remove("DELETE /v1/admin/plugins/{id}/setback", s.Plugins.Dismiss)
+	s.admin("GET /v1/admin/plugins/{id}/data", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := s.Plugins.Get(r.PathValue("id")); err != nil {
+			fail(w, r, err)
+			return
+		}
+		v, err := s.Plugins.Data.Facts(r.Context(), r.PathValue("id"))
+		respond(w, r, v, err)
+	})
+	s.admin("GET /v1/admin/plugins/{id}/data/export", s.exportPlugin)
+	// 图片标签不能带凭据，靠地址里的签名认。
+	s.mux.HandleFunc("GET /v1/plugin-media/{owner}/{mac}/{source}", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.Plugins.Picture(r.Context(), r.PathValue("owner"), r.PathValue("mac"), r.PathValue("source"))
+		w.Header().Set("Cache-Control", "private, max-age=604800")
+		if err != nil {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		writeImage(w, r, v.Data, v.MIME, err)
 	})
 	save(s, "PUT /v1/admin/plugins/{id}", 256<<10, func(ctx context.Context, r *http.Request, in plugin.Settings) (plugin.View, error) {
 		return s.Plugins.Save(ctx, r.PathValue("id"), in)
@@ -60,10 +101,16 @@ func (s *Server) pluginRoutes() {
 		ID     string `json:"id"`
 		// Version 为空时装能装的最新一版。
 		Version string `json:"version"`
-		// Restore 同意换回升级前留的底，丢掉之后的记录。
-		Restore bool `json:"restore"`
+		plugin.Consent
 	}) (plugin.View, error) {
-		return s.Plugins.InstallOffer(ctx, in.Source, in.ID, in.Version, in.Restore)
+		return s.Plugins.InstallOffer(ctx, in.Source, in.ID, in.Version, in.Consent)
+	})
+	save(s, "POST /v1/admin/market/check", 4<<10, func(ctx context.Context, _ *http.Request, in struct {
+		Source  string `json:"source"`
+		ID      string `json:"id"`
+		Version string `json:"version"`
+	}) (plugin.Package, error) {
+		return s.Plugins.InspectOffer(ctx, in.Source, in.ID, in.Version)
 	})
 	s.admin("GET /v1/admin/plugins/{id}/pages/{page}", func(w http.ResponseWriter, r *http.Request) {
 		v, err := s.Plugins.Page(r.Context(), r.PathValue("id"), sdk.PageParams{Page: r.PathValue("page"), Lang: r.URL.Query().Get("lang")})
@@ -82,4 +129,37 @@ func (s *Server) pluginRoutes() {
 		lines, err := s.Plugins.Logs(r.PathValue("id"))
 		respond(w, r, map[string]any{"lines": lines}, err)
 	})
+}
+
+// exportPlugin 把插件存的数据写成一个 JSON 文件，每行一条。
+func (s *Server) exportPlugin(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	v, err := s.Plugins.Get(id)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+id+"-"+time.Now().Format("20060102")+`.json"`)
+	head, err := json.Marshal(map[string]any{"plugin": id, "version": v.Manifest.Version, "data_version": v.Manifest.DataVersion})
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	out := bufio.NewWriter(w)
+	_, _ = out.Write(append(head[:len(head)-1], `,"records":[`...))
+	sep := "\n"
+	if err := s.Plugins.Data.Export(r.Context(), id, func(v pluginstore.Record) error {
+		raw, err := json.Marshal(v)
+		if err == nil {
+			_, err = out.WriteString(sep + string(raw))
+			sep = ",\n"
+		}
+		return err
+	}); err != nil {
+		slog.Warn("导出插件的数据中断", "plugin", id, "error", err)
+		return // 不写结尾，免得缺了一截的文件看起来是完整的
+	}
+	_, _ = out.WriteString("\n]}\n")
+	_ = out.Flush()
 }

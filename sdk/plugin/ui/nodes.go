@@ -70,11 +70,11 @@ type Sidebar struct {
 	Children Nodes  `json:"children"`
 }
 
-// Container 限制内容的宽度，或垫上底色。
+// Container 限制内容的宽度，或垫上底色。Surface 写 dots 是带圆点和胶带的操作区，一屏最多放一个。
 type Container struct {
 	ID       string `json:"id,omitempty"`
 	Width    string `json:"width,omitempty" enum:"s,m,l,fill"`
-	Surface  string `json:"surface,omitempty" enum:"plain,card,sunken"`
+	Surface  string `json:"surface,omitempty" enum:"plain,card,sunken,dots"`
 	Tone     string `json:"tone,omitempty" enum:"mint,lemon,lilac,pink,sky,muted,danger"`
 	Children Nodes  `json:"children"`
 }
@@ -95,6 +95,8 @@ type Tabs struct {
 	Param string   `json:"param" ui:"required"`
 	Value string   `json:"value"`
 	Items []Option `json:"items"`
+	// Look 默认是 pill；days 排成一整行，适合星期和日期；line 更轻，放在内容中间。
+	Look string `json:"look,omitempty" enum:"pill,days,line"`
 }
 
 // Breadcrumbs 是走到这里的路径。
@@ -151,6 +153,10 @@ type Image struct {
 	Contain bool `json:"contain,omitempty"`
 	// Preview 点一下看大图。
 	Preview bool `json:"preview,omitempty"`
+	// Top 贴在图片上沿，第一项靠左，其余靠右，适合时间和“有新的”这样的标签。
+	Top Nodes `json:"top,omitempty"`
+	// Corner 放在图片右下角，适合一个只有图标的按钮。
+	Corner Nodes `json:"corner,omitempty"`
 }
 
 // Gallery 是一组图片，点开可以逐张看。
@@ -207,6 +213,8 @@ type ListItem struct {
 	// Lead 放在最前面，例如头像或封面；Trail 放在最后，例如时间或按钮。
 	Lead  Nodes `json:"lead,omitempty"`
 	Trail Nodes `json:"trail,omitempty"`
+	// Group 与上一行不同时，前面先显示它，例如“今天”。
+	Group string `json:"group,omitempty"`
 	// Unread 加重标题并加一个点。
 	Unread bool       `json:"unread,omitempty"`
 	Action *Action    `json:"action,omitempty"`
@@ -218,6 +226,8 @@ type Table struct {
 	ID      string     `json:"id" ui:"id"`
 	Columns []Column   `json:"columns"`
 	Rows    []TableRow `json:"rows"`
+	// Selected 是选中的一行的 Key，不写时按地址判断：点了会把地址改成现在这样的一行就是选中的。
+	Selected string `json:"selected,omitempty"`
 	// Param 不为空时可以排序，点列名后写进地址，值是列的 Key，前面加连字符表示从大到小。
 	Param string     `json:"param,omitempty"`
 	Sort  string     `json:"sort,omitempty"`
@@ -283,7 +293,7 @@ type Moment struct {
 	Children Nodes      `json:"children,omitempty"`
 }
 
-// Calendar 是一个月的日历，点一天后改动地址里的 Param。日期写成 2026-12-27。
+// Calendar 是一个月的日历，点一天后改动地址里的 Param。日期写成 2026-12-27，翻到别的月份时只写 2026-11。
 type Calendar struct {
 	ID    string `json:"id" ui:"id"`
 	Param string `json:"param" ui:"required"`
@@ -331,9 +341,10 @@ type Stat struct {
 type Progress struct {
 	ID    string  `json:"id,omitempty"`
 	Value float64 `json:"value"`
-	Label string  `json:"label"`
-	Start string  `json:"start,omitempty"`
-	End   string  `json:"end,omitempty"`
+	// Label 只给读屏用，看得见的说明写在旁边，或者 Start 和 End 里。
+	Label string `json:"label"`
+	Start string `json:"start,omitempty"`
+	End   string `json:"end,omitempty"`
 	// Seconds 不为 0 时，浏览器自己让进度往前走，走完全程要这么多秒，适合播放进度。
 	Seconds float64 `json:"seconds,omitempty"`
 	Tone    string  `json:"tone,omitempty" enum:"mint,lemon,lilac,pink,sky,muted,danger"`
@@ -417,6 +428,15 @@ type Button struct {
 	Disabled bool   `json:"disabled,omitempty"`
 	// Why 说明为什么不能点。
 	Why string `json:"why,omitempty"`
+}
+
+// Toggle 是一个马上生效的开关，适合放在列表和表格的一行里。拨动后执行 Action，Args 里加上 value。
+type Toggle struct {
+	ID string `json:"id" ui:"id"`
+	// Label 只给读屏用，看得见的说明写在旁边。
+	Label  string `json:"label" ui:"required"`
+	Value  bool   `json:"value"`
+	Action Action `json:"action"`
 }
 
 // Menu 是点开的一列操作。
