@@ -70,6 +70,9 @@ func validateManifest(m *plugin.Manifest) error {
 	case len(command(m)) == 0:
 		return fmt.Errorf("%w: 插件不支持当前平台 %s", ErrInvalid, platform)
 	}
+	if err := validatePermissions(m); err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for _, f := range m.Config {
 		if f.Key == "" || seen[f.Key] {

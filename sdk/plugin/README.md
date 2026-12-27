@@ -36,6 +36,8 @@
 - `icon` 是[后台图标](../../web/src/admin/shared/ui/icons.ts)的名称，省略时用首字母代替。
 - `network` 列出会联系的域名，不联网写 `[]`。安装前会给管理员看，不作限制；省略时显示作者没有说明。
 - `min_mofubot` 是能运行它的最低 MofuBot 版本，低于它时装不了。
+- `requires` 是离不开的能力，例如 `["storage/1"]`，缺少时装不了，并告诉管理员缺哪一项。比 0.2.21 旧的版本不认识这个字段，要同时写 `min_mofubot`。
+- `permissions` 是申请的[权限](#权限)，`data_version` 是[存储](#保存数据)里数据格式的版本。
 - 配置项的 `help` 收在标题旁的问号里，不看就会填错的提醒写在 `note`，它一直显示。
 
 - `id` 安装后不变。从同一来源安装同一 `id` 的新包即为升级，设置与数据保留；来源不同时先停用并清空配置。
@@ -78,7 +80,7 @@
 
 - `download` 可以写相对地址。缺少标识、校验和或版本的不会列出，下载内容与校验和、标识或版本号不符时不会安装。
 - 版本号按[语义化版本](https://semver.org/lang/zh-CN/)比较，不必排好顺序。带连字符的（如 `1.2.0-beta.1`）是测试版，不会自动装上。
-- 每个版本可以写 `min_mofubot`。`name`、`icon`、`network`、`pages` 等与 `plugin.json` 相同。
+- 每个版本可以写 `min_mofubot`。`name`、`icon`、`network`、`permissions`、`pages` 等与 `plugin.json` 相同。
 - `capabilities` 用来在安装前告诉管理员会多出哪些工具和命令，内容与 `initialize` 的结果相同，省略时不显示。也可以把它存成 `capabilities.json` 放进安装包，停用时后台仍能列出用法。
 - 只有一个版本时，可以省略 `versions`，把 `version`、`download` 和 `sha256` 直接写在插件上。
 
@@ -124,7 +126,90 @@ zip -j toolbox.zip plugin examples/plugin-toolbox/plugin.json
 | `after` 钩子 | 回答保存后执行，聊天室里是发出之后 |
 | 模型来源 | 出现在后台“能力 → 模型”的来源种类中，支持流式输出、工具调用与内容检索用的文本向量 |
 
-钩子超过 5 秒没有结果会被跳过，工具和命令的上限是 2 分钟。插件能看到用户在该网站的标识、名称和对话内容，拿不到登录凭据。保存个人数据时用 `speaker` 区分：`owner` 在聊天室里是整个聊天室。
+钩子超过 5 秒没有结果会被跳过，工具和命令的上限是 2 分钟。插件能看到用户在该网站的标识、名称和对话内容，拿不到登录凭据。自己写文件保存个人数据时用 `speaker` 区分：`owner` 在聊天室里是整个聊天室。用[存储](#保存数据)时不用自己区分。
+
+## 保存数据
+
+申请 `storage` 权限后，数据交给 MofuBot 保存。它按正在处理的这次调用决定数据归谁，插件拿不到、也改不了别人的：
+
+```go
+type Show struct {
+	Title   string
+	Watched int
+}
+
+var shows = plugin.Collection[Show]{Name: "shows", Scope: plugin.PerUser}
+
+func watch(ctx context.Context, args string, _ plugin.Scope) (plugin.Result, error) {
+	err := shows.Update(ctx, host, args, func(s *Show) error { s.Watched++; return nil })
+	return plugin.Result{Text: "记下了"}, err
+}
+```
+
+`host` 在 `Init` 里收到。要把工具、命令或钩子收到的 `ctx` 原样传进去，这次调用结束后它就失效。
+
+| `Scope` | 归谁 | 什么时候能用 |
+| --- | --- | --- |
+| `PerUser` | 说话的人，窗口和聊天室里是同一份 | 处理调用时 |
+| `PerRoom` | 聊天室 | 处理聊天室里的调用时 |
+| `PerSite` | 网站 | 处理调用时 |
+| `PerPlugin` | 插件自己 | 随时 |
+
+- `Update` 读出来改过再写回，期间被别处改过会重新执行一次，不会丢掉别人的改动。`change` 返回错误时不写。
+- 一条最多 1 MB，每个人最多 8 MB，一个插件最多 512 MB。列表每页最多 500 条，用 `next` 翻页。
+- `All` 列出所有归属的数据，给定时整理这类后台工作用。读所有人的数据需要 `users.read` 权限。
+- 停用和升级后保留，卸载时删除，也会放进后台的备份。
+
+### 改数据格式
+
+改了格式就把 `data_version` 加一，并写 `Migrate`。升级后第一次启动时先执行它，再执行 `Init`：
+
+```go
+Migrate: func(ctx context.Context, h *plugin.Host, from int, p plugin.InitializeParams) error {
+	list, next, err := shows.All(ctx, h, "")
+	// 逐条改好，用 shows.PutFor(ctx, h, e.Owner, e.Key, v) 写回，next 不为空时继续
+},
+```
+
+- 执行前 MofuBot 会留一份底，返回错误或超过 5 分钟时恢复原样，并换回旧版。
+- `from` 是 0 时表示以前没有用过存储，可以把 `data_dir` 里的旧文件搬进来。旧文件别删，换回旧版时还要用。
+- 管理员换回读不了新格式的旧版时，要先同意恢复到升级前，之后的记录会丢掉。最多留 3 份底。
+- 第一次安装时不执行。只加可以省略的字段不用改版本。
+
+自己写在 `data_dir` 里的文件不会跟着留底和恢复。
+
+## 权限
+
+```json
+"permissions": [
+	{ "id": "storage", "reason": "Keeps each person's shows.", "locales": { "zh": "保存每个人追的番。" } },
+	{ "id": "models", "optional": true, "reason": "Writes a short recap." }
+]
+```
+
+| 权限 | 可以做什么 |
+| --- | --- |
+| `storage` | 保存数据 |
+| `users.read` | 读取存在这个插件里的所有人的数据，没有它时只能读写正在使用的人自己的 |
+| `models` | 用后台配置的模型，即 `host/generate` |
+| `search` | 检索网站的公开内容，即 `host/search` |
+| `render` | 把网页渲染成图片，即 `host/render` |
+
+- 写了 `permissions` 就只能用列出来的，没有权限的请求会失败。省略时可以用后三项。
+- `optional` 的权限默认没有，管理员给了才有，启动时从 `granted` 得知。
+- 新版比现在多要了必需的权限，或 `network` 里多了网站时，不会自动更新，要管理员手动更新。
+- 权限只约束经过 MofuBot 的请求。插件进程可以自己联网和读写文件，联网写在 `network` 里告诉管理员。
+
+## 测试
+
+`plugintest` 在测试里按真正的协议运行插件，数据也真的保存，不用安装：
+
+```go
+s := plugintest.Start(t, newPlugin(), plugintest.Options{Config: map[string]any{"sides": 6}})
+got, err := s.Command(t.Context(), plugin.Scope{SiteID: "site", Speaker: "user:1"}, "memo", "周六浇水")
+```
+
+用同一个 `StoreDir` 运行两次可以检查重启后的数据，写上 `MigrateFrom` 可以检查更新数据格式。完整的例子见 [`examples/plugin-toolbox/main_test.go`](../../examples/plugin-toolbox/main_test.go)。
 
 ## 后台页面
 
@@ -160,7 +245,7 @@ Pages: []plugin.PageHandler{{
 
 | 方向 | 方法 | 作用 |
 | --- | --- | --- |
-| 到插件 | `initialize` | 第一个请求，携带配置与数据目录，20 秒内返回提供的能力 |
+| 到插件 | `initialize` | 第一个请求，携带配置、数据目录、`features`（MofuBot 有的能力）和 `granted`（可以用的权限），20 秒内返回提供的能力。有 `migrate_from` 时要先更新数据格式，时限是 5 分钟 |
 | 到插件 | `tool/call`、`command/run` | 返回 `{"text": "…", "image": "data:image/png;base64,…"}`，图片的 data URL 不超过 4 MB，太大或格式不对时使用者会看到没有发出来 |
 | 到插件 | `page/open`、`page/act` | 只发给声明了页面的插件，返回整个页面 |
 | 到插件 | `hook/before`、`hook/context`、`hook/after` | 只发给声明了对应钩子的插件 |
@@ -169,6 +254,7 @@ Pages: []plugin.PageHandler{{
 | 到 MofuBot | `host/generate` | 用后台配置的“判断与整理”模型完成一次调用 |
 | 到 MofuBot | `host/search` | 检索网站的公开内容 |
 | 到 MofuBot | `host/render` | 把 HTML 渲染成图片，返回 `{"image": "data:image/jpeg;base64,…"}`，后台没有配置浏览器时返回错误 |
+| 到 MofuBot | `storage/get`、`storage/list`、`storage/write` | 读写数据。`scope` 是 `plugin`、`site`、`room` 或 `user`，后三种要带上收到的 `scope.call`。`storage/write` 一次最多写 100 条，要么全部写入要么都不写；没有 `value` 表示删除；带 `rev` 时只在没有被改过时才写，否则返回错误码 `-32010` |
 | 双向 | `$/cancel`（通知） | 参数 `{"id": …}`，对方不再需要该请求的结果，仍须应答 |
 
 返回错误时，`error.message` 会作为失败原因交给模型或用户，不要写入密钥。

@@ -29,6 +29,8 @@ const (
 type active struct {
 	id   string
 	name string
+	// manager 登记正在处理的调用，只用于需要归属的调用。
+	manager *Manager
 	*process
 }
 
@@ -39,7 +41,7 @@ func (m *Manager) available(s assistant.Scope) []active {
 	var out []active
 	for id, i := range m.items {
 		if i.process != nil && i.settings.Allows(s) {
-			out = append(out, active{id, chatName(i.manifest), i.process})
+			out = append(out, active{id, chatName(i.manifest), m, i.process})
 		}
 	}
 	slices.SortFunc(out, func(a, b active) int { return strings.Compare(a.id, b.id) })
@@ -74,9 +76,11 @@ func (a active) call(ctx context.Context, timeout time.Duration, method string, 
 }
 
 // run 执行工具或命令，并把失败转换为可以展示的说明。
-func (a active) run(ctx context.Context, s assistant.Scope, method string, params any) (string, error) {
+func (a active) run(ctx context.Context, s assistant.Scope, method string, params func(plugin.Scope) any) (string, error) {
+	who, end := a.manager.begin(a.id, s)
+	defer end()
 	var out plugin.Result
-	err := a.call(ctx, callTimeout, method, params, &out)
+	err := a.call(ctx, callTimeout, method, params(who), &out)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
@@ -131,7 +135,7 @@ func (m *Manager) Tools(_ context.Context, s assistant.Scope) []assistant.Tool {
 				Name: strings.ReplaceAll(a.id, "-", "_") + "__" + t.Name, Title: title, Description: t.Description, Parameters: t.Parameters,
 				ReadOnly: t.ReadOnly, External: true, Write: ask, Confirm: ask, Extra: true, Group: a.name,
 				Run: func(ctx context.Context, args json.RawMessage) (string, error) {
-					return a.run(ctx, s, plugin.MethodTool, plugin.ToolParams{Name: t.Name, Arguments: args, Scope: scope(s)})
+					return a.run(ctx, s, plugin.MethodTool, func(who plugin.Scope) any { return plugin.ToolParams{Name: t.Name, Arguments: args, Scope: who} })
 				},
 			})
 		}
@@ -154,18 +158,21 @@ func (m *Manager) Commands(_ context.Context, s assistant.Scope) []assistant.Com
 				locales["en"] = c.Description
 			}
 			out = append(out, assistant.Command{Name: c.Name, Aliases: c.Aliases, Description: cmp.Or(c.Locales["zh"], c.Description), Locales: locales, Source: a.name, Admin: c.Admin, Run: func(ctx context.Context, args string) (string, error) {
-				return a.run(ctx, s, plugin.MethodCommand, plugin.CommandParams{Name: c.Name, Args: args, Scope: scope(s)})
+				return a.run(ctx, s, plugin.MethodCommand, func(who plugin.Scope) any { return plugin.CommandParams{Name: c.Name, Args: args, Scope: who} })
 			}})
 		}
 	}
 	return out
 }
 
-// hook 依次调用声明了钩子的插件，失败时跳过。
-func (m *Manager) hook(ctx context.Context, s assistant.Scope, name string, call func(a active) error) {
-	for _, a := range m.available(s) {
+// hook 依次调用声明了钩子的插件，失败时跳过。call 可以改动 s，后面的插件看到改过的。
+func (m *Manager) hook(ctx context.Context, s *assistant.Scope, name string, call func(a active, who plugin.Scope) error) {
+	for _, a := range m.available(*s) {
 		if slices.Contains(a.caps.Hooks, name) {
-			if err := call(a); err != nil && ctx.Err() == nil {
+			who, end := m.begin(a.id, *s)
+			err := call(a, who)
+			end()
+			if err != nil && ctx.Err() == nil {
 				slog.Warn("插件钩子失败", "plugin", a.id, "hook", name, "error", err)
 			}
 		}
@@ -175,17 +182,16 @@ func (m *Manager) hook(ctx context.Context, s assistant.Scope, name string, call
 // Before 实现 assistant.Interceptor。
 func (m *Manager) Before(ctx context.Context, s assistant.Scope) (text, reply string) {
 	text = s.Text
-	m.hook(ctx, s, plugin.HookBefore, func(a active) error {
+	m.hook(ctx, &s, plugin.HookBefore, func(a active, who plugin.Scope) error {
 		if reply != "" {
 			return nil
 		}
-		s.Text = text
 		var out plugin.BeforeResult
-		if err := a.call(ctx, hookTimeout, plugin.MethodBefore, plugin.HookParams{Scope: scope(s)}, &out); err != nil {
+		if err := a.call(ctx, hookTimeout, plugin.MethodBefore, plugin.HookParams{Scope: who}, &out); err != nil {
 			return err
 		}
 		if out.Text != "" {
-			text = out.Text
+			text, s.Text = out.Text, out.Text
 		}
 		reply = out.Reply
 		return nil
@@ -196,9 +202,9 @@ func (m *Manager) Before(ctx context.Context, s assistant.Scope) (text, reply st
 // Context 实现 assistant.Extension。
 func (m *Manager) Context(ctx context.Context, s assistant.Scope) string {
 	var notes []string
-	m.hook(ctx, s, plugin.HookContext, func(a active) error {
+	m.hook(ctx, &s, plugin.HookContext, func(a active, who plugin.Scope) error {
 		var out plugin.Result
-		err := a.call(ctx, hookTimeout, plugin.MethodContext, plugin.HookParams{Scope: scope(s)}, &out)
+		err := a.call(ctx, hookTimeout, plugin.MethodContext, plugin.HookParams{Scope: who}, &out)
 		if out.Text != "" {
 			notes = append(notes, out.Text)
 		}
@@ -209,8 +215,8 @@ func (m *Manager) Context(ctx context.Context, s assistant.Scope) string {
 
 // After 实现 assistant.Extension。
 func (m *Manager) After(ctx context.Context, s assistant.Scope, reply string) {
-	m.hook(ctx, s, plugin.HookAfter, func(a active) error {
-		return a.call(ctx, callTimeout, plugin.MethodAfter, plugin.HookParams{Scope: scope(s), Reply: reply}, nil)
+	m.hook(ctx, &s, plugin.HookAfter, func(a active, who plugin.Scope) error {
+		return a.call(ctx, callTimeout, plugin.MethodAfter, plugin.HookParams{Scope: who, Reply: reply}, nil)
 	})
 }
 
@@ -263,11 +269,11 @@ func (p *provider) Generate(ctx context.Context, req llm.Request, emit func(llm.
 	m.mu.Lock()
 	m.next++
 	stream := strconv.Itoa(m.next)
-	m.streams[stream] = emit
+	m.streams[p.plugin+"/"+stream] = emit
 	m.mu.Unlock()
 	defer func() {
 		m.mu.Lock()
-		delete(m.streams, stream)
+		delete(m.streams, p.plugin+"/"+stream)
 		m.mu.Unlock()
 	}()
 	var out llm.Response

@@ -18,8 +18,10 @@ import (
 
 const (
 	initTimeout = 20 * time.Second
-	stopGrace   = 3 * time.Second
-	logLines    = 200
+	// migrateTimeout 是更新数据格式的时限，数据多时会慢。
+	migrateTimeout = 5 * time.Minute
+	stopGrace      = 3 * time.Second
+	logLines       = 200
 )
 
 // process 是一个正在运行的插件进程。
@@ -33,7 +35,7 @@ type process struct {
 }
 
 // launch 启动插件并完成初始化。
-func launch(ctx context.Context, dir string, m *plugin.Manifest, params plugin.InitializeParams, stderr io.Writer, h rpc.Handler) (*process, error) {
+func launch(ctx context.Context, dir string, m *plugin.Manifest, params plugin.InitializeParams, timeout time.Duration, stderr io.Writer, h rpc.Handler) (*process, error) {
 	if err := os.MkdirAll(params.DataDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -77,12 +79,12 @@ func launch(ctx context.Context, dir string, m *plugin.Manifest, params plugin.I
 			p.err = readErr
 		}
 	}()
-	initCtx, cancel := context.WithTimeout(ctx, initTimeout)
+	initCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if err := p.conn.Call(initCtx, plugin.MethodInitialize, params, &p.caps); err != nil {
 		p.stop()
 		if initCtx.Err() != nil && ctx.Err() == nil {
-			return nil, fmt.Errorf("初始化超过 %s 没有完成", initTimeout)
+			return nil, fmt.Errorf("初始化超过 %s 没有完成", timeout)
 		}
 		if errors.Is(err, rpc.ErrClosed) {
 			return nil, fmt.Errorf("启动后立即退出（%v），原因见日志", p.err)

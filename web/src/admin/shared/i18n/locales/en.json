@@ -1914,6 +1914,21 @@
 		"link_url 应为 http 或 https 地址，或以 / 开头的站内路径": "link_url must be an http or https address, or a path on the site starting with /",
 		"需要 user_id 和 user_name": "user_id and user_name are required",
 		"需要 user_id": "user_id is required",
-		"它在那里没有连上，现在不能绑定": "It is not connected there, so linking is not possible right now"
+		"它在那里没有连上，现在不能绑定": "It is not connected there, so linking is not possible right now",
+		"读写数据的参数不对": "Invalid storage request",
+		"插件的数据存满了": "The plugin's storage is full",
+		"打开插件 {0} 的数据": "Open the data of plugin {0}",
+		"给插件 {0} 的数据留底": "Snapshot the data of plugin {0}",
+		"复制插件 {0} 的数据": "Copy the data of plugin {0}",
+		"每个人最多 8 MB": "up to 8 MB per person",
+		"保存的数据是更新的版本留下的，这个版本读不了": "The saved data comes from a newer version that this one cannot read",
+		"新版要的更多，需要管理员手动更新：{0}": "The new version asks for more, so an admin has to update it: {0}",
+		"这个版本读不了现在保存的数据，也没有升级前留的底": "This version cannot read the saved data, and there is no snapshot from before the update",
+		"这个版本读不了现在保存的数据，要换的话会恢复到升级前，之后的记录会丢掉": "This version cannot read the saved data. Switching restores the data from before the update and loses everything recorded since",
+		"新版没有启动成功，已换回 {0}": "The new version did not start, so {0} is back",
+		"插件需要 {0}，这个版本的 MofuBot 还没有": "The plugin needs {0}, which this version of MofuBot does not have",
+		"权限的 id 为空或重复：{0}": "Empty or duplicate permission id: {0}",
+		"插件需要权限 {0}，这个版本的 MofuBot 还没有": "The plugin needs the permission {0}, which this version of MofuBot does not have",
+		"写了 data_version 就要申请 storage 权限": "data_version requires the storage permission"
 	}
 }

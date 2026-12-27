@@ -1,7 +1,7 @@
 {
 	"id": "toolbox",
 	"name": "Toolbox",
-	"version": "1.4.1",
+	"version": "1.4.2",
 	"description": "Roll dice, draw fortunes, keep memos, calculate, convert units and pick at random.",
 	"locales": {
 		"zh": {
@@ -17,6 +17,16 @@
 	"author": "MofuBot",
 	"network": [],
 	"protocol": 1,
+	"requires": ["storage/1"],
+	"min_mofubot": "0.2.21",
+	"permissions": [
+		{
+			"id": "storage",
+			"reason": "Keeps each person's memos.",
+			"locales": { "zh": "保存每个人自己的备忘。", "ja": "それぞれのメモを保存します。" }
+		}
+	],
+	"data_version": 1,
 	"command": ["./plugin"],
 	"config": [
 		{
