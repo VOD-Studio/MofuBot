@@ -1,24 +1,23 @@
-import { memo, useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { within } from "#admin/entities/place/lib/room.ts";
 import { api } from "#admin/shared/api/client.ts";
 import { change, refresh, useData } from "#admin/shared/api/query.ts";
-import { cn } from "#admin/shared/lib/utils.ts";
 import { useAction } from "#admin/shared/ui/action.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
 import { Choice } from "#admin/shared/ui/choice.tsx";
 import { Dialog } from "#admin/shared/ui/dialog.tsx";
 import { Empty, Hint } from "#admin/shared/ui/display.tsx";
 import { Area, Check, Field } from "#admin/shared/ui/field.tsx";
-import { Die, tintOf } from "#admin/shared/ui/icon.tsx";
-import { LEAVING, useLeaving } from "#admin/shared/ui/leaving.ts";
+import { Die } from "#admin/shared/ui/icon.tsx";
+import { useLeaving } from "#admin/shared/ui/leaving.ts";
 import { Strip } from "#admin/shared/ui/list.tsx";
 import { Column, useApart } from "#admin/shared/ui/scroll.tsx";
 import { toneAt } from "#admin/shared/ui/tone.ts";
-import { date } from "#common/format.ts";
 import { about } from "../lib/graph.ts";
 import type { Revision, RoomMemory } from "../model/types.ts";
 import { Head } from "./Head.tsx";
 import { Relations } from "./Relations.tsx";
+import { Row } from "./Row.tsx";
 
 export function Memories({ base, places }: { base: string; places: string[] }) {
 	const { memories: all } = useData<{ memories: RoomMemory[] }>(`${base}/memories`);
@@ -46,8 +45,10 @@ export function Memories({ base, places }: { base: string; places: string[] }) {
 			memories={here}
 			picked={only.length > 0 ? picked : ""}
 			lit={pointed}
+			gone={gone}
 			onPick={setPicked}
 			onHover={setHinted}
+			onPoint={setPointed}
 			onForget={forget}
 		/>
 	);
@@ -103,45 +104,6 @@ export function Memories({ base, places }: { base: string; places: string[] }) {
 		</Column>
 	);
 }
-
-/** 一件事。指着它时关系图里相关的会亮，所以单独记住，免得整列跟着重画 */
-const Row = memo(function Row({
-	memory,
-	lit,
-	gone,
-	onPoint,
-	onEdit,
-	onForget,
-}: {
-	memory: RoomMemory;
-	lit: boolean;
-	gone: boolean;
-	onPoint: (id: string) => void;
-	onEdit: (memory: RoomMemory) => void;
-	onForget: (memory: RoomMemory) => Promise<unknown>;
-}) {
-	const who = memory.person_name || "大家";
-	return (
-		<li
-			data-gone={gone}
-			onPointerEnter={(e) => e.pointerType === "mouse" && onPoint(memory.id)}
-			onPointerLeave={() => onPoint("")}
-			className={cn("flex items-center gap-3 rounded-3xl py-3 pr-2 pl-3.5", tintOf(who), LEAVING, lit && "translate-x-1.5")}
-		>
-			<Die name={who} round size={40} />
-			<div className="min-w-0 flex-1">
-				<div className="wrap-anywhere font-cute text-[17px]/6">
-					{who} <span className="font-normal font-sans text-mut text-sm">{date(memory.updated_at)}</span>
-				</div>
-				<p className="wrap-anywhere">{memory.content}</p>
-			</div>
-			<div className="flex shrink-0">
-				<Button kind="plain" icon="edit" label={`编辑：${memory.content}`} onClick={() => onEdit(memory)} />
-				<Button kind="plain" icon="trash" label={`忘掉：${memory.content}`} onClick={() => onForget(memory)} />
-			</div>
-		</li>
-	);
-});
 
 /** 用一句话说明哪里记错了，得到的改动由 Changes 确认 */
 function Revise({ base, room, onDone }: { base: string; room: string; onDone: (changes: Revision[]) => void }) {

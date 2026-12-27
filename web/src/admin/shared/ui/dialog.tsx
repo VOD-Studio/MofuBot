@@ -60,6 +60,37 @@ export function Dialog({
 	);
 }
 
+/**
+ * 铺满页面内容区的对话框，手机上铺满屏幕。标题只给读屏，看得见的标题和关闭按钮由 children 自己放。
+ * onEscape 返回 true 时，这次 Esc 已经用掉，不关闭
+ */
+export const FullDialog = ({
+	title,
+	open,
+	onClose,
+	onEscape,
+	children,
+}: {
+	title: string;
+	open: boolean;
+	onClose: () => void;
+	onEscape?: () => boolean;
+	children: ReactNode;
+}) => (
+	<BaseDialog open={open} onOpenChange={(next) => !next && onClose()}>
+		<DialogContent
+			aria-describedby={undefined}
+			showCloseButton={false}
+			onEscapeKeyDown={(e) => onEscape?.() && e.preventDefault()}
+			// 左边让出后台的导航，其余三边和页面的白底隔开一点
+			className="max-sm:inset-0 max-sm:max-h-none max-sm:rounded-none sm:inset-0 sm:max-h-none sm:max-w-none sm:translate-none sm:rounded-none md:top-7.5 md:right-7.5 md:bottom-7.5 md:left-52.5 md:w-auto md:rounded-[34px]"
+		>
+			<DialogTitle className="sr-only">{title}</DialogTitle>
+			{children}
+		</DialogContent>
+	</BaseDialog>
+);
+
 /** 有改动时出现的保存按钮，跟随滚动，手机上停在底部导航之上 */
 export const SaveBar = ({ dirty, onSave, wide }: { dirty: boolean; onSave: () => Promise<unknown>; wide?: boolean }) => (
 	<div
