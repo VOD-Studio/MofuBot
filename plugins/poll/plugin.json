@@ -1,0 +1,9 @@
+{
+	"id": "poll",
+	"name": "群投票",
+	"version": "1.0.0",
+	"description": "在聊天室里发起投票，每人一票，查看进度和最近结果。",
+	"author": "MofuBot",
+	"protocol": 1,
+	"command": ["./plugin"]
+}

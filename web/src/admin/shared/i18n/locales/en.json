@@ -274,6 +274,8 @@
 		"{0} 读不到：{1}": "Couldn't read {0}: {1}",
 		"更多插件目录": "More plugin lists",
 		"每行一个 https 地址。插件由目录的作者负责，只填你信任的。": "One https address per line. The author of each list is responsible for its plugins, so only add those you trust.",
+		"填入官方目录": "Add official list",
+		"官方扩展": "Official plugins",
 		"保存目录": "Save lists",
 		"不说也不接的词": "Words it avoids",
 		"带有这些词的消息不处理，回复里有就不发。": "Messages with these words are ignored, and replies containing them are not sent.",
@@ -1157,6 +1159,9 @@
 		"{0}的调用": "Calls, {0}"
 	},
 	"server": {
+		"无法确定当前网站或对话": "Could not identify the current site or conversation.",
+		"读不到活动记录，请联系管理员检查存档": "Could not read activity records. Ask the administrator to check the saved data.",
+		"活动记录没有保存，请联系管理员检查数据目录": "Activity records were not saved. Ask the administrator to check the data directory.",
 		"参数不对，需要 song 或 lyrics": "Invalid arguments, song or lyrics is required",
 		"lyrics 需要 4 到 300 字": "lyrics must be 4 to 300 characters",
 		"歌词含有不能发送的词": "The lyrics contain blocked words",

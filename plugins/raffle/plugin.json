@@ -1,0 +1,9 @@
+{
+	"id": "raffle",
+	"name": "群抽奖",
+	"version": "1.0.0",
+	"description": "在聊天室里发起抽奖，每人一份，开奖后可查看最近结果。",
+	"author": "MofuBot",
+	"protocol": 1,
+	"command": ["./plugin"]
+}

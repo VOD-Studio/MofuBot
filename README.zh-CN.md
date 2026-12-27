@@ -112,7 +112,7 @@ await bot.run(signal);
 | 调整性格、声音和表情 | [性格与心情](docs/personas.md) · [声音](docs/voice.md) · [唱歌与翻唱](docs/songs.md) · [表情包](docs/stickers.md) |
 | 让它在群里聊天、写日记、提醒 | [聊天室](docs/rooms.md) · [记忆、日记与提醒](docs/memory.md) |
 | 选模型、控制费用、看图画图 | [选模型](docs/models.md) · [价格与余额](docs/costs.md) · [看图与画图](docs/images.md) |
-| 联网、MCP、智能体和插件 | [联网、文件与智能体](docs/extensions.md) · [插件](docs/plugins.md) · [写插件](sdk/plugin/README.md) |
+| 联网、MCP、智能体和插件 | [联网、文件与智能体](docs/extensions.md) · [插件](docs/plugins.md) · [官方扩展](https://github.com/VOD-Studio/MofuBot-Plugins) · [写插件](sdk/plugin/README.md) |
 | 它不回话、连不上、花费变多 | [常见问题](docs/troubleshooting.md) |
 
 ## 从源码运行

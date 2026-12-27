@@ -12,9 +12,15 @@ const CAN = [
 	["o-box", "模型来源", "接入还不支持的模型服务，流式输出和工具调用都行。"],
 ] as const;
 const BUNDLED = [
-	{ dir: "examples/plugin-toolbox", use: ["/draw 抽今天的签", "/dice 2d20+3 掷骰子", "/memo 周六浇水 记一条备忘"] },
-	{ dir: "plugins/meme", use: ["/meme 名字 查一个梗", "/newmemes 看最近更新"] },
-].map(({ dir, use }) => ({ ...(JSON.parse(read(`${dir}/plugin.json`)) as { name: string; description: string }), use }));
+	["examples/plugin-toolbox", "/选择 茶 咖啡"],
+	["plugins/checkin", "/签到"],
+	["plugins/poll", "/投票 周末去哪 公园 海边"],
+	["plugins/raffle", "/抽奖 纪念卡"],
+	["plugins/discover", "/随便看看"],
+	["plugins/quiz", "/答题"],
+	["plugins/cards", "/卡片 周末见"],
+	["plugins/meme", "/新梗"],
+].map(([dir, use]) => ({ ...(JSON.parse(read(`${dir}/plugin.json`)) as { name: string; description: string }), use }));
 const SAMPLE = `(&plugin.Plugin{
 	Tools: []plugin.Tool{{
 		ToolInfo: plugin.ToolInfo{Name: "ping", Title: "问候", ReadOnly: true},
@@ -47,19 +53,22 @@ const SAMPLE = `(&plugin.Plugin{
 		<div class="wrap split">
 			<Pic name="toolbox" alt="莫芙抱着打开的工具箱" class="stand" width={640} />
 			<div>
-				<h2>自带两个，装上就能用</h2>
-				{
-					BUNDLED.map((p) => (
-						<div class="own">
-							<h3>{p.name}</h3>
-							<p>{p.description}</p>
-							<ul>{p.use.map((u) => <li>{u}</li>)}</ul>
-						</div>
-					))
-				}
-				<p>在后台“能力 → 插件”安装。那里还可以填写别人提供的插件目录，直接安装和更新。</p>
+				<h2>镜像里自带的插件</h2>
+				<p>在后台「能力 → 插件 → 插件市场」安装，启用后就能发命令。</p>
+				<div class="own">
+					<ul>{BUNDLED.map((p) => <li><b>{p.name}</b>　<code>{p.use}</code></li>)}</ul>
+				</div>
+				<a class="more" href={url("docs/plugins.html")}>看全部用法</a>
 			</div>
 		</div>
+	</section>
+	<section class="wrap section split">
+		<div>
+			<h2>再逛逛官方扩展库</h2>
+			<p>想查天气、读 RSS、看今天播什么番？在插件市场点「填入官方目录」，保存后按需安装。更新插件不用升级 MofuBot。</p>
+			<p><a class="more" href="https://github.com/VOD-Studio/MofuBot-Plugins">查看官方扩展和数据来源</a></p>
+		</div>
+		<Snippet code="https://vod-studio.github.io/MofuBot-Plugins/index.json" lang="text" title="官方插件目录" />
 	</section>
 	<section class="wrap section peeking">
 		<Pic name="peek" class="peek" width={640} />

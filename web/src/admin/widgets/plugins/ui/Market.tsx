@@ -8,7 +8,7 @@ import { toast } from "#admin/shared/ui/feedback.tsx";
 import { Area, Field } from "#admin/shared/ui/field.tsx";
 import { Die } from "#admin/shared/ui/icon.tsx";
 import { Strip } from "#admin/shared/ui/list.tsx";
-import { origin, trust } from "../lib/market.ts";
+import { official, origin, trust } from "../lib/market.ts";
 import type { Market, Offer, Plugin } from "../model/types.ts";
 
 /** 挑选并安装插件 */
@@ -27,6 +27,7 @@ export function MarketDialog({ onClose, onInstalled }: { onClose: () => void; on
 function Shelf({ onInstalled }: { onInstalled: (id: string) => void }) {
 	const { sources, plugins } = useData<Market>("market");
 	const [text, setText] = useState(() => lines.from(sources.map((s) => s.url)));
+	const urls = lines.to(text).map((url) => url.trim());
 	const install = async (o: Offer) => {
 		const p = await change<Plugin>("POST", "market/install", { source: o.source, id: o.id });
 		toast(`已安装 ${p.manifest.name} ${p.manifest.version}`);
@@ -34,6 +35,22 @@ function Shelf({ onInstalled }: { onInstalled: (id: string) => void }) {
 	};
 	return (
 		<>
+			<div className="flex flex-col items-start gap-3">
+				<div className="w-full">
+					<Field label="更多插件目录" help="每行一个 https 地址。插件由目录的作者负责，只填你信任的。">
+						<Area rows={2} value={text} placeholder="https://example.com/plugins.json" onChange={setText} />
+					</Field>
+				</div>
+				<div className="flex flex-wrap gap-2">
+					<Button disabled={urls.includes(official)} onClick={() => setText(lines.from([...urls, official]))}>
+						填入官方目录
+					</Button>
+					<Button kind="primary" onClick={() => change("PUT", "market/sources", { sources: urls })}>
+						保存目录
+					</Button>
+				</div>
+			</div>
+			{sources.map((s) => s.error && <Problem key={s.url}>{`${origin(s.url)} 读不到：${s.error}`}</Problem>)}
 			{plugins.length === 0 ? (
 				<Hint>还没有可以安装的插件。</Hint>
 			) : (
@@ -80,15 +97,6 @@ function Shelf({ onInstalled }: { onInstalled: (id: string) => void }) {
 					))}
 				</ul>
 			)}
-			{sources.map((s) => s.error && <Problem key={s.url}>{`${origin(s.url)} 读不到：${s.error}`}</Problem>)}
-			<div className="flex flex-col items-start gap-3">
-				<div className="w-full">
-					<Field label="更多插件目录" help="每行一个 https 地址。插件由目录的作者负责，只填你信任的。">
-						<Area rows={2} value={text} placeholder="https://example.com/plugins.json" onChange={setText} />
-					</Field>
-				</div>
-				<Button onClick={() => change("PUT", "market/sources", { sources: lines.to(text) })}>保存目录</Button>
-			</div>
 		</>
 	);
 }
