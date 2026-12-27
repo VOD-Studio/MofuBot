@@ -280,5 +280,15 @@ func validateCapabilities(c *plugin.Capabilities) error {
 			return err
 		}
 	}
+	for _, s := range c.Services {
+		if err := unique("服务方法", s.Name, toolPattern); err != nil {
+			return err
+		}
+	}
+	for _, ev := range c.Events {
+		if strings.TrimSpace(ev) == "" {
+			return fmt.Errorf("事件名称不能为空")
+		}
+	}
 	return nil
 }
