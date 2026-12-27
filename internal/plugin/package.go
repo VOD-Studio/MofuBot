@@ -93,7 +93,7 @@ func validateManifest(m *plugin.Manifest) error {
 		}
 		pages[p.ID] = true
 	}
-	return nil
+	return validateUI(m)
 }
 
 const platform = runtime.GOOS + "/" + runtime.GOARCH

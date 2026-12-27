@@ -268,8 +268,13 @@ func (h *harness) guest(id string) as { return as{harness: h, guest: strings.Rep
 
 func (u as) request(method, path string, body any) *http.Response {
 	u.t.Helper()
+	return u.requestWith(u.t.Context(), method, path, body)
+}
+
+func (u as) requestWith(ctx context.Context, method, path string, body any) *http.Response {
+	u.t.Helper()
 	raw, _ := json.Marshal(body)
-	req, _ := http.NewRequestWithContext(u.t.Context(), method, u.url+"/v1/widget/"+u.siteID+path, bytes.NewReader(raw))
+	req, _ := http.NewRequestWithContext(ctx, method, u.url+"/v1/widget/"+u.siteID+path, bytes.NewReader(raw))
 	req.Header.Set("Origin", "https://plants.example")
 	if u.token != "" {
 		req.Header.Set("Authorization", "Bearer "+u.token)
