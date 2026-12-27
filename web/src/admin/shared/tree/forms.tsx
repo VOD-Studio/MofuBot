@@ -13,6 +13,7 @@ import { fieldsOf, valueIn, visible, type Wrong } from "./form.ts";
 import { Glyph } from "./glyph.tsx";
 import { Actions } from "./menu.tsx";
 import { Nodes } from "./nodes.tsx";
+import { nodesOf } from "./patch.ts";
 import { useAct, useParam, useTree } from "./screen.ts";
 import type { Button as ButtonOf, Field as FieldOf, Filter, Form, Menu, Search, Toggle as ToggleOf } from "./types.ts";
 
@@ -72,8 +73,8 @@ export function FieldNode({ field }: { field: FieldOf }) {
 	const form = useContext(FormContext);
 	const [, act] = useAct();
 	const draft = tree.draft(form);
-	const nodes = tree.view?.children;
-	const all = useMemo(() => (nodes && field.when ? (fieldsOf(nodes, form) ?? []) : []), [nodes, form, field.when]);
+	const { view } = tree;
+	const all = useMemo(() => (field.when ? (fieldsOf(nodesOf(view), form) ?? []) : []), [view, form, field.when]);
 	const waiting = useRef(0);
 	useEffect(() => () => clearTimeout(waiting.current), []);
 	if (!visible(field.when, all, draft)) return null;
@@ -265,7 +266,7 @@ export function FilterNode({ param, label, value, options, multi }: Filter) {
 			aria-pressed={picked.includes(o.value)}
 			onClick={() => toggle(o.value)}
 			className={cn(
-				"min-h-10 shrink-0 rounded-2xl px-3.5 font-cute transition-colors not-aria-pressed:hover:bg-lilac aria-pressed:bg-sun aria-pressed:text-plum",
+				"min-h-10 shrink-0 rounded-2xl px-3.5 font-cute transition-colors not-aria-pressed:hover:bg-lilac aria-pressed:bg-pick aria-pressed:text-pick-ink",
 				wide ? "flex items-center justify-between gap-4 text-left" : "bg-field whitespace-nowrap",
 			)}
 		>
@@ -290,7 +291,7 @@ export function FilterNode({ param, label, value, options, multi }: Filter) {
 					onClick={() => setOpen(!open)}
 					className={cn(
 						"flex h-11 max-w-60 items-center gap-2 rounded-2xl px-4 font-cute transition-colors",
-						names.length > 0 ? "bg-sun text-plum" : "bg-field hover:bg-lilac",
+						names.length > 0 ? "bg-pick text-pick-ink" : "bg-field hover:bg-lilac",
 					)}
 				>
 					<Glyph name="filter" size={20} />

@@ -111,7 +111,7 @@ function Widget({ surface: s, tone, onRaise }: { surface: Surface; tone: Tone; o
 					</DropdownMenuContent>
 				</DropdownMenu>
 			</div>
-			<Inset plugin={s.plugin.manifest.id} ui={s.id} compact />
+			<Inset plugin={s.plugin.manifest.id} ui={s.id} title={s.title} view={s.view} compact />
 		</li>
 	);
 }

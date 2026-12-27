@@ -199,6 +199,24 @@ func (t *telegram) call(ctx context.Context, method string, in, out any) error {
 	}, out)
 }
 
+// member 实现 roster。私聊的编号就是对方的编号。
+func (t *telegram) member(ctx context.Context, room, person string) (in, manage bool, err error) {
+	chat, _, _ := strings.Cut(room, "/")
+	if chat == person {
+		return true, true, nil
+	}
+	var out struct {
+		Status string `json:"status"`
+		// Member 只在 status 为 restricted 时有，被限制发言的人也可能已经离开。
+		Member bool `json:"is_member"`
+	}
+	if err := t.call(ctx, "getChatMember", map[string]string{"chat_id": chat, "user_id": person}, &out); err != nil {
+		return false, false, err
+	}
+	manage = out.Status == "creator" || out.Status == "administrator"
+	return manage || out.Status == "member" || out.Status == "restricted" && out.Member, manage, nil
+}
+
 // upload 调用一个带附件的方法。
 func (t *telegram) upload(ctx context.Context, method, field, name string, data []byte, values map[string]string) (id string, err error) {
 	var sent tgMessage

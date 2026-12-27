@@ -33,7 +33,8 @@ func TestPluginScreens(t *testing.T) {
 		return pack(t, map[string][]byte{"plugin": program, "mode": nil, "plugin.json": []byte(`{"id":"keeper","name":"Keeper","version":"1","protocol":1,"command":["./plugin"],"permissions":[{"id":"storage"}],"ui":[` + ui + `]}`)})
 	}
 	for _, bad := range []string{
-		`{"id":"a","at":"settings","audience":"user","title":"A"}`, `{"id":"a","at":"sidebar","audience":"admin","title":"A"}`, `{"id":"a","at":"app","audience":"user"}`, `{"id":"a","at":"app","audience":"user","title":"A","view":"canvas"}`,
+		`{"id":"a","at":"settings","audience":"user","title":"A"}`, `{"id":"a","at":"sidebar","audience":"admin","title":"A"}`, `{"id":"a","at":"app","audience":"user"}`, `{"id":"a","at":"app","audience":"user","title":"A","view":"canvas"}`, `{"id":"a","at":"settings","audience":"room","title":"A"}`,
+		`{"id":"a","at":"app","audience":"user","title":"A","view":"app"}`, `{"id":"a","at":"app","audience":"user","title":"A","view":"app","entry":"../plugin.html"}`,
 		`{"id":"a","at":"app","audience":"user","title":"A"},{"id":"b","at":"app","audience":"user","title":"B"}`,
 	} {
 		if code := h.admin("POST", "plugins", manifest(bad), nil); code != 400 {
@@ -101,11 +102,11 @@ func TestPluginScreens(t *testing.T) {
 			}
 		}
 		again := open(alice, plugin.Screen{Instance: mine.Instance, Route: sdkRoute("/week", "day", "周六")})
-		if again.Instance != mine.Instance || texts(again.View) != "浇水|/week 周六 user:alice" {
+		if again.Instance != mine.Instance || texts(*again.View) != "浇水|/week 周六 user:alice" {
 			t.Errorf("换路径时应是同一个界面：%+v", again)
 		}
 		theirs := open(bob, plugin.Screen{Instance: mine.Instance})
-		if theirs.Instance == mine.Instance || texts(theirs.View) != "|/ 今天 user:bob" {
+		if theirs.Instance == mine.Instance || texts(*theirs.View) != "|/ 今天 user:bob" {
 			t.Errorf("不能接着用别人的界面：%+v", theirs)
 		}
 		if code, _ := act(bob, mine.Instance, in); code != 404 {
@@ -126,7 +127,7 @@ func TestPluginScreens(t *testing.T) {
 			t.Errorf("管理员看不到个人的界面：%d", code)
 		}
 		var out plugin.Opened
-		if code := h.admin("POST", "screens/open/keeper/sources", []byte(`{"viewer":{"audience":"user","user_id":"user:alice"}}`), &out); code != 200 || texts(out.View) != "admin" {
+		if code := h.admin("POST", "screens/open/keeper/sources", []byte(`{"viewer":{"audience":"user","user_id":"user:alice"}}`), &out); code != 200 || texts(*out.View) != "admin" {
 			t.Errorf("自报的身份不算数：%d %+v", code, out)
 		}
 		if code := h.admin("POST", "screens/open/keeper/sources", []byte(`{"route":{"path":"/peek"}}`), nil); code != 400 {

@@ -70,10 +70,12 @@ const PLACES: Record<string, { title: string; note?: string; tone: Tone }> = {
 	settings: { title: "这个插件的设置里", tone: "sky" },
 	"app/admin": { title: "后台的“插件应用”", tone: "mint" },
 	"app/user": { title: "每个人自己的应用", note: "从聊天窗口打开，不进后台", tone: "lemon" },
+	"app/site": { title: "整个网站共用的应用", note: "登录的人从聊天窗口打开", tone: "mint" },
+	"app/room": { title: "每个聊天室共用的应用", note: "在聊天室里的人才能打开", tone: "sky" },
 	"overview.card": { title: "概览的小组件", note: "你加上才有", tone: "lilac" },
 	"robot.tab": { title: "机器人页的一栏", tone: "pink" },
 	"chat.toolbar": { title: "聊天窗口的输入框旁", tone: "peach" },
-	"message.menu": { title: "聊天窗口里消息的菜单", tone: "peach" },
+	"message.menu": { title: "聊天窗口里消息的菜单", note: "本人点了才会拿到那一句", tone: "peach" },
 };
 
 /** 装上以后出现在哪里，同一个地方的写在一起 */

@@ -3,7 +3,7 @@ import { useAction } from "../ui/action.ts";
 import { ask, toast } from "../ui/feedback.tsx";
 import { collect, type Draft, fieldsOf, type Wrong } from "./form.ts";
 import { type Host, newKey, Refused } from "./host.ts";
-import { patch, walk } from "./patch.ts";
+import { nodesOf, patch, walk } from "./patch.ts";
 import { amended, follow, keyOf } from "./route.ts";
 import type { Action, Reply, Route, View } from "./types.ts";
 
@@ -27,8 +27,7 @@ export type Errors = Record<string, Wrong | string>;
 const scrolled = new Map<string, number>();
 
 /** 选了另一个会让列表从头看起，正在看第几页就不算数了 */
-const pagings = (view?: View) =>
-	view ? [...walk(view.children)].flatMap((n) => ("page" in n && n.page ? [n.page.param] : [])) : [];
+const pagings = (view?: View) => [...walk(nodesOf(view))].flatMap((n) => ("page" in n && n.page ? [n.page.param] : []));
 
 /** 一个打开的插件界面：地址、内容、没提交的表单和推送都在这里 */
 export function useScreen({ host, plugin, ui, lang, route, go, context, quiet }: ScreenOptions) {
@@ -58,6 +57,7 @@ export function useScreen({ host, plugin, ui, lang, route, go, context, quiet }:
 				try {
 					const out = await host.open(plugin, ui, { instance: now.current.instance, lang, route: to, context }, stop.signal);
 					if (!current()) return false;
+					if (!out.view) throw new Error("这个界面要用独立前端打开");
 					now.current.instance = out.instance;
 					setInstance(out.instance);
 					setShown({ view: out.view, route: to });
@@ -161,7 +161,7 @@ export function useScreen({ host, plugin, ui, lang, route, go, context, quiet }:
 	};
 	const dismiss = (id: string) => {
 		setOpened((list) => list.filter((v) => v !== id));
-		const layer = [...walk(now.current.shown?.view.children ?? [])].find((n) => "id" in n && n.id === id);
+		const layer = [...walk(nodesOf(now.current.shown?.view))].find((n) => "id" in n && n.id === id);
 		forget([...walk(layer)].flatMap((n) => (n.type === "form" ? [n.id] : [])));
 	};
 
@@ -210,7 +210,7 @@ export function useScreen({ host, plugin, ui, lang, route, go, context, quiet }:
 		const from = keyOf(now.current.route);
 		let values: Draft | undefined;
 		if (action.form) {
-			const result = collect(fieldsOf(at?.view.children ?? [], action.form) ?? [], now.current.drafts[slot(action.form)]);
+			const result = collect(fieldsOf(nodesOf(at?.view), action.form) ?? [], now.current.drafts[slot(action.form)]);
 			if (Object.keys(result.wrong).length > 0) {
 				reject(action.form, result.wrong);
 				throw new Error("有几项要改一下");
@@ -285,6 +285,14 @@ export const useParam = (param: string | undefined, given = "") => {
 	return (param && route.query?.[param]) || given;
 };
 
+/** 去外面的网站，先说明是哪里。不去时返回 false */
+export async function away(href: string) {
+	const { hostname } = new URL(href);
+	if (!(await ask({ title: `去 ${hostname} 看看？`, text: "这是外面的网站，会在新标签页里打开。", label: "打开" }))) return false;
+	window.open(href, "_blank", "noopener,noreferrer");
+	return true;
+}
+
 /** 执行一个操作，state 用来显示按钮的状态 */
 export function useAct() {
 	const tree = useTree();
@@ -296,11 +304,8 @@ export function useAct() {
 		if (action.to) tree.move(follow(action.to));
 		else if (action.set) tree.move(amended(tree.route, action.set));
 		else if (action.open) tree.show(action.open);
-		else if (action.href) {
-			const { hostname } = new URL(action.href);
-			if (await ask({ title: `去 ${hostname} 看看？`, text: "这是外面的网站，会在新标签页里打开。", label: "打开" }))
-				window.open(action.href, "_blank", "noopener,noreferrer");
-		} else if (action.do) await run(() => tree.run(action, extra));
+		else if (action.href) await away(action.href);
+		else if (action.do) await run(() => tree.run(action, extra));
 	};
 	return [state, act] as const;
 }

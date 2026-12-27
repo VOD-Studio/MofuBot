@@ -1,4 +1,4 @@
-import { createContext, Fragment, type ReactNode, useContext } from "react";
+import { Fragment, type ReactNode } from "react";
 import { ChartNode } from "./charts.tsx";
 import {
 	AvatarNode,
@@ -28,10 +28,6 @@ import {
 import { DialogNode, DrawerNode, PopoverNode } from "./overlays.tsx";
 import { EmptyNode, FailedNode, JobNode, LoadingNode, ProgressNode, StatNode } from "./state.tsx";
 import type { Node } from "./types.ts";
-
-/** 分栏要不要占满剩下的高度、每栏各滚各的。只对最外面一层有用 */
-export const Fill = createContext(false);
-export const useFill = () => useContext(Fill);
 
 function One({ node }: { node: Node }) {
 	switch (node.type) {

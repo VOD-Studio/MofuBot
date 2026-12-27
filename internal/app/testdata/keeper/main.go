@@ -85,6 +85,30 @@ func main() {
 				}
 				return ui.View{Children: ui.Nodes{ui.Text{Text: r.Viewer.Audience + r.Viewer.UserID}}}, nil
 			}},
+			{ID: "wall", Open: func(ctx context.Context, r plugin.UIRequest) (ui.View, error) {
+				v, _, err := board.Get(ctx, host, "top")
+				return ui.View{Children: ui.Nodes{ui.Text{Text: fmt.Sprint(r.Viewer.RoomID, " ", r.Viewer.RoomName, " ", r.Viewer.UserID, " ", r.Viewer.Manage, " ", v)}}}, err
+			}, Act: func(ctx context.Context, r plugin.UIRequest) (ui.Reply, error) {
+				return ui.Reply{Reload: true}, board.Put(ctx, host, "top", fmt.Sprint(r.Form["text"]))
+			}},
+			{ID: "keep", Act: func(ctx context.Context, r plugin.UIRequest) (ui.Reply, error) {
+				mu.Lock()
+				acts++
+				n := acts
+				mu.Unlock()
+				err := notes.Put(ctx, host, "mine", r.Context["text"])
+				return ui.Reply{Toast: &ui.Toast{Text: fmt.Sprint(r.Action, " ", n)}, To: "/week"}, err
+			}},
+			{ID: "canvas", Call: func(ctx context.Context, r plugin.AppRequest) (any, error) {
+				switch r.Method {
+				case "who":
+					return map[string]any{"viewer": r.Viewer, "params": r.Params, "cover": "asset:art/cat.png", "list": []string{"remote:https://pics.example/a.png", "asset 不是图片"}}, nil
+				case "shout":
+					_, err := host.Push(ctx, plugin.UIPushParams{UI: "canvas", SiteID: r.Viewer.SiteID, Event: "shout", Data: map[string]string{"cover": "asset:art/cat.png"}})
+					return nil, err
+				}
+				return nil, errors.New("没有这个方法")
+			}},
 		},
 		Migrate: func(ctx context.Context, h *plugin.Host, from int, _ plugin.InitializeParams) error {
 			list, _, err := notes.All(ctx, h, "")
@@ -122,6 +146,9 @@ func main() {
 			{CommandInfo: plugin.CommandInfo{Name: "everyone", Description: "所有人的"}, Run: func(ctx context.Context, _ string, _ plugin.Scope) (plugin.Result, error) {
 				list, _, err := notes.All(ctx, host, "")
 				return say(fmt.Sprint(len(list), granted), err)
+			}},
+			{CommandInfo: plugin.CommandInfo{Name: "open", Description: "应用的网址"}, Run: func(ctx context.Context, args string, _ plugin.Scope) (plugin.Result, error) {
+				return say(host.Link(ctx, args, plugin.Route{Path: "/week", Query: map[string]string{"day": "周六"}}))
 			}},
 			{CommandInfo: plugin.CommandInfo{Name: "forge", Description: "冒充别人"}, Run: func(ctx context.Context, _ string, s plugin.Scope) (plugin.Result, error) {
 				return say("写进去了", notes.PutFor(ctx, host, plugin.Owner{SiteID: s.SiteID, ID: "user:alice"}, "mine", "假的"))

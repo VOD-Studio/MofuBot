@@ -25,7 +25,7 @@ type Shelf struct {
 	Hidden []string `json:"hidden"`
 	// Cards 是加到概览里的小组件。
 	Cards []string `json:"cards"`
-	// Closed 是不给用户打开的个人应用。
+	// Closed 是不开放的应用，给用户、网站和聊天室看的都算。
 	Closed []string `json:"closed"`
 }
 
@@ -101,5 +101,5 @@ func (m *Manager) arrange(ctx context.Context, s Shelf) (Shelf, error) {
 
 // closed 判断管理员有没有关掉一个给用户的界面，由调用方持有 mu。
 func (m *Manager) closed(id string, u plugin.UIInfo) bool {
-	return u.Audience == plugin.ForUser && slices.Contains(m.shelf.Closed, id+"/"+u.ID)
+	return u.Audience != plugin.ForAdmin && slices.Contains(m.shelf.Closed, id+"/"+u.ID)
 }
