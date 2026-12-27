@@ -166,18 +166,21 @@ button {
 	font-weight: 700;
 }
 
-/* 顶栏下沿的花边和她裙摆上的一样 */
 .bar {
 	position: sticky;
 	top: 0;
 	z-index: 20;
 	background: var(--paper);
 }
-.bar::after {
+/* 顶栏下沿的花边和她裙摆上的一样。挂在正文上，到了夜色的页脚就跟着正文离开，不会在上面露出一排深色的尖角 */
+#main::before {
 	content: "";
-	position: absolute;
-	inset: 100% 0 auto;
+	position: sticky;
+	top: 68px;
+	z-index: 19;
+	display: block;
 	height: 12px;
+	margin-bottom: -12px;
 	background: radial-gradient(circle at 12px 0, var(--paper) 11.5px, transparent 12px) 0 0 / 24px 12px repeat-x;
 	pointer-events: none;
 }
@@ -222,7 +225,7 @@ nav#nav {
 	font-weight: 700;
 }
 
-.flat .bar::after {
+.flat #main::before {
 	display: none;
 }
 
@@ -1546,10 +1549,13 @@ td {
 .doc-side,
 .toc {
 	position: sticky;
-	top: 88px;
-	max-height: calc(100svh - 108px);
+	top: 82px;
+	max-height: calc(100svh - 96px);
 	overflow-y: auto;
 	scrollbar-width: thin;
+	/* 能滚动的一栏会裁掉超出的部分，四边留出焦点边框的位置 */
+	margin: -6px;
+	padding: 6px;
 }
 .doc-side > summary {
 	display: none;
@@ -1631,7 +1637,7 @@ td {
 .toc {
 	display: flex;
 	flex-direction: column;
-	padding-top: 8px;
+	padding-top: 14px;
 	font-size: 15px;
 }
 .toc h2 {
@@ -2025,6 +2031,7 @@ main:has(> .tintband:last-child) + .foot {
 	.doc-side {
 		position: static;
 		max-height: none;
+		margin: 0;
 		background: light-dark(#eef7ff, #2a2540);
 		border-radius: 20px;
 		padding: 4px 18px;
