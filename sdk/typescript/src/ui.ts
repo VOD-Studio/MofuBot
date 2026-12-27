@@ -51,7 +51,10 @@ export interface Pane {
 	width?: "s" | "m" | "l" | "fill";
 	/** Back 是 drill 时返回上一栏所做的事，不写时只在浏览器里返回。 */
 	back?: Action;
+	/** Head 和 Foot 固定在这一栏的上面和下面，不跟着滚动。放标题、筛选和要一直能点的按钮，不要太高。 */
+	head?: Node[];
 	children: Node[];
+	foot?: Node[];
 }
 
 /** Sidebar 是一条固定的边栏和旁边的内容。 */
@@ -61,6 +64,8 @@ export interface Sidebar {
 	/** End 放在右边。 */
 	end?: boolean;
 	side: Node[];
+	/** Foot 固定在边栏的下面，不跟着滚动。 */
+	foot?: Node[];
 	/** Narrow 是窄屏时边栏怎么办：drawer 收进抽屉，top 放到内容上面。 */
 	narrow?: "drawer" | "top";
 	/** Label 是打开抽屉的按钮的文字。 */
@@ -538,9 +543,23 @@ export interface Job {
 /** View 是整个界面。 */
 export interface View {
 	title?: string;
+	/** Nav 是应用里的几个部分，手机上排在底部。只用在 app。 */
+	nav?: NavItem[];
+	/** Tools 显示在最上面一行的右边，例如搜索。只用在 app。 */
+	tools?: Node[];
+	/** Tone 是整页的底色，Dots 加上圆点。只用在有自己网页的 app，后台里不变。 */
+	tone?: "mint" | "lemon" | "lilac" | "pink" | "sky" | "muted";
+	dots?: boolean;
 	children: Node[];
 	/** Refresh 是多少秒后重新索取，0 表示不自动刷新，最短 5 秒。能推送时不要用它。 */
 	refresh?: number;
+}
+
+/** NavItem 是应用的一个部分，To 是它的路径。现在的路径在它下面时显示成选中，几个都符合时取最长的。 */
+export interface NavItem {
+	label: string;
+	to: string;
+	icon?: string;
 }
 
 /** Action 是点下之后做什么，Do、To、Href、Set、Open 里只写一项。 */
@@ -624,10 +643,12 @@ export interface UIInfo {
 	/** ID 由小写字母、数字和连字符组成，会出现在地址里。 */
 	id: string;
 	at: "settings" | "app" | "overview.card" | "robot.tab" | "chat.toolbar" | "message.menu";
-	/** Audience 是给谁看，只有 AtApp 两种都行，AtToolbar 和 AtMessage 给用户，其余给管理员。 */
-	audience: "admin" | "user";
-	/** View 是怎么显示，现在只有组件树，可以不写。 */
-	view?: "tree";
+	/** Audience 是给谁看，只有 AtApp 四种都行，AtToolbar 和 AtMessage 给用户，其余给管理员。 */
+	audience: "admin" | "user" | "site" | "room";
+	/** View 是怎么显示，不写时是组件树。 */
+	view?: "tree" | "app";
+	/** Entry 是 ViewApp 的网页，在 web 文件夹里的位置，不写时是 index.html。 */
+	entry?: string;
 	title: string;
 	/** Locales 是标题的其他写法。 */
 	locales?: Record<string, string>;
@@ -636,13 +657,17 @@ export interface UIInfo {
 
 /** Viewer 是正在看界面的人，由 MofuBot 认证后填写。 */
 export interface Viewer {
-	audience: "admin" | "user";
+	audience: "admin" | "user" | "site" | "room";
 	/** SiteID 和 UserID 在 ForAdmin 时为空。UserID 与 Scope.Speaker 相同，命令和界面用的是同一份数据。 */
 	site_id?: string;
 	user_id?: string;
 	name?: string;
 	/** Admin 表示是网站管理员。 */
 	admin?: boolean;
+	/** RoomID 和 RoomName 只在 ForRoom 时有，Manage 表示能管理这个聊天室，例如群主和管理员。 */
+	room_id?: string;
+	room_name?: string;
+	manage?: boolean;
 }
 
 /** Route 是界面里的位置，可以收藏、分享和返回。选中的、筛选的和翻到的页都在 Query 里。 */
@@ -682,6 +707,35 @@ export interface Upload {
 	path: string;
 }
 
+/** AppRequest 是 app/call 的参数，由独立前端用 host.call 发来。Viewer 由 MofuBot 填写，前端改不了。 */
+export interface AppRequest {
+	ui: string;
+	instance: string;
+	viewer: Viewer;
+	lang: string;
+	/** Context 是界面所在的地方，和 UIRequest.Context 相同。 */
+	context?: Record<string, string>;
+	/** Method 由插件自己起名，例如 queue/add。Params 不可信，要检查。 */
+	method: string;
+	params?: unknown;
+	/** Files 是 Params 里提到的文件，前端用 host.upload 得到编号。需要 uploads 权限。 */
+	files?: Upload[];
+	/** Call 的用法见 Scope.Call。 */
+	call?: string;
+}
+
+/** HostLinkParams 是 host/link 的参数，Call 由 SDK 填写。 */
+export interface HostLinkParams {
+	ui: string;
+	route: Route;
+	call: string;
+}
+
+/** HostLinkResult 是能打开应用的网址。 */
+export interface HostLinkResult {
+	url: string;
+}
+
 /** UICloseParams 是 ui/close 通知的参数。 */
 export interface UICloseParams {
 	ui: string;
@@ -692,12 +746,16 @@ export interface UICloseParams {
 export interface UIPushParams {
 	instance?: string;
 	ui?: string;
-	/** SiteID 和 UserID 与 UI 一起用，只更新这个人的，留空时更新所有人的。 */
+	/** SiteID、UserID 和 RoomID 与 UI 一起用，只更新这个人或这个聊天室的，留空时更新所有人的。 */
 	site_id?: string;
 	user_id?: string;
+	room_id?: string;
 	/** Ops 是局部更新。Reload 让界面自己重新索取，更新多人时用它，免得把一个人的数据推给别人。 */
 	ops?: Op[];
 	reload?: boolean;
+	/** Event 是告诉独立前端发生了什么，它用 host.on 接收，Data 是内容。组件树的界面没有它。 */
+	event?: string;
+	data?: unknown;
 }
 
 /** UIPushResult 说明更新了几个打开的界面。 */

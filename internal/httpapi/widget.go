@@ -334,9 +334,40 @@ func (s *Server) widgetRoutes() {
 		})
 	}
 	personal("GET /screens", func(w http.ResponseWriter, _ *http.Request, v sdk.Viewer) {
-		writeJSON(w, http.StatusOK, map[string]any{"screens": s.Plugins.Entries(v)})
+		list := s.Plugins.Entries(v)
+		// 全站的应用也从这里进去，它在应用自己的网页里打开。
+		v.Audience = sdk.ForSite
+		writeJSON(w, http.StatusOK, map[string]any{"screens": append(list, s.Plugins.Entries(v)...)})
 	})
-	s.screenRoutes(personal)
+	personal("POST /screens/run/{plugin}/{ui}", func(w http.ResponseWriter, r *http.Request, v sdk.Viewer) {
+		var in struct {
+			Lang    string `json:"lang"`
+			Message int64  `json:"message"`
+			Key     string `json:"key"`
+		}
+		if !decode(w, r, 4<<10, &in) {
+			return
+		}
+		screen := plugin.Screen{Lang: in.Lang, Key: in.Key}
+		if in.Message != 0 {
+			_, text, err := s.Assistant.Message(r.Context(), v.SiteID, v.UserID, in.Message)
+			if err != nil {
+				fail(w, r, err)
+				return
+			}
+			screen.Context = map[string]string{"message": strconv.FormatInt(in.Message, 10), "text": text}
+		}
+		out, err := s.Plugins.RunScreen(r.Context(), r.PathValue("plugin"), r.PathValue("ui"), v, screen)
+		respond(w, r, out, err)
+	})
+	s.screenRoutes(personal, func(r *http.Request, v sdk.Viewer) bool {
+		current, err := s.Sites.Get(r.Context(), v.SiteID)
+		if err == nil {
+			_, err = s.Sites.Identify(r.Context(), current, bearer(r))
+		}
+		return err == nil
+	})
+	handle("POST /apps/code", s.appCode)
 	handle("POST /confirmations/{id}", func(w http.ResponseWriter, r *http.Request, v *visitor) {
 		var in struct {
 			Approve bool `json:"approve"`

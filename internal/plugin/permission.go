@@ -15,7 +15,7 @@ import (
 
 var (
 	// features 是插件可以要求或软探测的能力。
-	features = []string{plugin.FeatureStorage, plugin.FeatureTree, plugin.FeatureState, plugin.FeatureBehavior, plugin.FeatureVoice}
+	features = []string{plugin.FeatureStorage, plugin.FeatureTree, plugin.FeatureApp, plugin.FeatureState, plugin.FeatureBehavior, plugin.FeatureVoice}
 	// basics 是没有写权限的插件能用的，它们在有权限声明之前就可以用。
 	basics = []string{plugin.PermissionModels, plugin.PermissionSearch, plugin.PermissionRender}
 	known  = append([]string{

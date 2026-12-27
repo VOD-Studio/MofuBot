@@ -1,4 +1,4 @@
-.PHONY: help deps hooks changelog web site build test test-go test-sdk test-web cover-test lint lint-go lint-web boundaries check-workflows ci run example
+.PHONY: help deps hooks changelog web site screens build test test-go test-sdk test-web cover-test lint lint-go lint-web boundaries check-workflows ci run example
 
 help: ## 显示帮助
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "%-12s %s\n", $$1, $$2}'
@@ -21,6 +21,14 @@ export ASTRO_TELEMETRY_DISABLED = 1
 
 site: web ## 构建官网到 site/dist
 	pnpm --filter @mofubot/site build
+
+# 样例里有一个独立前端，先构建到它的 web/pad
+screens: web ## 打包插件界面的样例到 bin/screens.zip
+	cd web && pnpm exec vite build ../examples/plugin-screens/pad --config /dev/null --base ./ --outDir ../web/pad --emptyOutDir --target es2022
+	rm -rf bin/screens bin/screens.zip && mkdir -p bin/screens
+	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/screens/plugin ./examples/plugin-screens
+	cp -r examples/plugin-screens/plugin.json examples/plugin-screens/web bin/screens/
+	cd bin/screens && zip -qr ../screens.zip .
 
 build: web ## 构建服务到 bin/mofubot
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.build=$$BUILD" -o bin/mofubot ./cmd/mofubot

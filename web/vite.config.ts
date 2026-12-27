@@ -1,6 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
 import { translate } from "./messages.ts";
+import { ICONS } from "./src/admin/shared/ui/icons.ts";
 
 /** 字体包同时带有 woff2 和 woff，浏览器都支持前者，去掉后者可以让产物小一半 */
 const woff2Only: Plugin = {
@@ -14,16 +15,45 @@ const early: Plugin = {
 	name: "early",
 	transformIndexHtml: {
 		order: "post",
-		handler: (_, { bundle = {} }) =>
-			Object.values(bundle)
-				.filter((file) => (file.type === "chunk" ? file.isDynamicEntry && file.name === "app" : file.fileName === "app.css"))
-				.map((file) => ({
-					tag: "link",
-					attrs:
-						file.type === "chunk"
-							? { rel: "modulepreload", crossorigin: true, href: `./${file.fileName}` }
-							: { rel: "preload", as: "style", href: `./${file.fileName}` },
-				})),
+		handler(_, { bundle = {}, chunk }) {
+			const main = Object.values(bundle).find(
+				(file) => file.type === "chunk" && chunk?.dynamicImports.includes(file.fileName) && MAIN.has(file.name),
+			);
+			if (main?.type !== "chunk") return [];
+			const styles = [...(main.viteMetadata?.importedCss ?? [])];
+			return [
+				{ tag: "link", attrs: { rel: "modulepreload", crossorigin: true, href: `./${main.fileName}` } },
+				...styles.map((file) => ({ tag: "link", attrs: { rel: "preload", as: "style", href: `./${file}` } })),
+			];
+		},
+	},
+};
+/** 后台和应用的主程序，由各自的入口在读到译文后启动 */
+const MAIN = new Set(["app", "portal"]);
+
+/** 三个入口共用的字体样式是单独的一份，名称带哈希。独立前端只引用 kit.css，由它去引用 */
+const fonted: Plugin = {
+	name: "fonted",
+	enforce: "post",
+	generateBundle(_, bundle) {
+		const kit = Object.values(bundle).find((file) => file.type === "chunk" && file.isEntry && file.name === "kit");
+		const css = bundle["kit.css"];
+		if (kit?.type !== "chunk" || css?.type !== "asset") throw new Error("没有构建出 kit");
+		const others = [...(kit.viteMetadata?.importedCss ?? [])].filter((file) => file !== "kit.css");
+		css.source = `${others.map((file) => `@import "./${file}";`).join("")}${css.source}`;
+	},
+};
+
+/** 插件用到的图标各写成一个文件，聊天窗口按名称去取，不用把整套图标带在脚本里 */
+const stickers: Plugin = {
+	name: "stickers",
+	generateBundle() {
+		for (const [name, shape] of Object.entries(ICONS))
+			this.emitFile({
+				type: "asset",
+				fileName: `icons/${name}.svg`,
+				source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 -5 74 74" fill="none" stroke="#43355f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${shape}</svg>`,
+			});
 	},
 };
 
@@ -32,7 +62,7 @@ const localized: Plugin = {
 	name: "localized",
 	enforce: "pre",
 	transform(code, id) {
-		if (!/\/src\/(admin|common)\/.*\.tsx?$/.test(id) || id.endsWith("/i18n.ts")) return;
+		if (!/\/src\/(admin|portal|common)\/.*\.tsx?$/.test(id) || id.endsWith("/i18n.ts")) return;
 		const out = translate(code, id);
 		if (out.messages.length === 0) return;
 		const runtime = new URL("./src/admin/shared/i18n/i18n.ts", import.meta.url).pathname;
@@ -40,12 +70,13 @@ const localized: Plugin = {
 	},
 };
 
-// 脚本和样式的名称不带哈希：服务端每次都要求浏览器确认更新，网站嵌入的地址也不会变。
-// 字体和图片带哈希，可以一直缓存。
+// 后台、聊天窗口和 kit 的脚本、样式不带哈希：服务端每次都要求浏览器确认更新，别人引用的地址也不会变。
+// 其余的都放在 files 里，名称带哈希，可以一直缓存。
+const FIXED = new Set(["app", "kit"]);
 export default defineConfig(({ mode }) => ({
 	// 聊天窗口要嵌进别人的网页，用体积小的 Preact；后台用 React 和 shadcn/ui。
 	esbuild: { jsx: "automatic", jsxImportSource: mode === "widget" ? "preact" : "react" },
-	plugins: mode === "widget" ? [] : [localized, woff2Only, early, tailwindcss()],
+	plugins: mode === "widget" ? [] : [localized, woff2Only, early, fonted, stickers, tailwindcss()],
 	base: "./",
 	publicDir: mode === "widget" ? false : "public",
 	build:
@@ -64,12 +95,16 @@ export default defineConfig(({ mode }) => ({
 					// 页面的安全策略不允许 data: 字体。
 					assetsInlineLimit: 0,
 					rollupOptions: {
+						// 后台、插件的应用，和插件的独立前端可以引用的脚本与样式。三样共用字体和组件。
+						input: { app: "index.html", shell: "portal.html", kit: "src/kit/kit.ts" },
+						preserveEntrySignatures: "exports-only",
 						// 组件库里的 "use client" 标记对打包没有影响。
 						onwarn: (warning, warn) => warning.code !== "MODULE_LEVEL_DIRECTIVE" && warn(warning),
 						output: {
-							entryFileNames: "app.js",
+							entryFileNames: ({ name }) => (FIXED.has(name) ? `${name}.js` : "files/[name]-[hash].js"),
 							chunkFileNames: "files/[name]-[hash].js",
-							assetFileNames: ({ names }) => (names[0]?.endsWith(".css") ? "app.css" : "files/[name]-[hash][extname]"),
+							assetFileNames: ({ names: [name = ""] }) =>
+								name.endsWith(".css") && FIXED.has(name.slice(0, -4)) ? name : "files/[name]-[hash][extname]",
 						},
 					},
 				},

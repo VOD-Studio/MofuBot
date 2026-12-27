@@ -14,6 +14,6 @@ export function useApps() {
 	return {
 		shown: apps.filter((a) => !shelf.hidden.includes(a.key)),
 		pinned: apps.filter((a) => shelf.pinned.includes(a.key)),
-		any: apps.length + surfaces(plugins, language, "user").length > 0,
+		any: apps.length + surfaces(plugins, language, true).length > 0,
 	};
 }

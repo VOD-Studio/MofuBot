@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,6 +35,8 @@ type Config struct {
 	StickerKit string
 	// CoverURL 是和 MofuBot 一起部署的翻唱服务的地址，第一次连上时自动添加，之后由后台管理。
 	CoverURL string
+	// PublicURL 是别人打开 MofuBot 用的网址，不以 / 结尾。机器人在聊天平台上用它给出应用的链接。
+	PublicURL string
 	// PluginBundle 是自带插件所在的文件夹，由镜像设置。
 	PluginBundle string
 	// PriceTable 是公开价目表的地址，为空时不查模型价格。
@@ -49,6 +52,11 @@ type Config struct {
 // Load 从环境变量读取配置。getenv 便于测试替换。
 func Load(getenv func(string) string) (*Config, error) {
 	c := &Config{Addr: getenv("MOFUBOT_ADDR"), DataDir: getenv("MOFUBOT_DATA_DIR"), Sites: map[string]string{}, StickerKit: getenv("MOFUBOT_STICKER_KIT"), CoverURL: getenv("MOFUBOT_COVER_URL"), PluginBundle: getenv("MOFUBOT_PLUGIN_BUNDLE"), TrustProxy: getenv("MOFUBOT_TRUST_PROXY") == "1"}
+	if c.PublicURL = strings.TrimRight(getenv("MOFUBOT_PUBLIC_URL"), "/"); c.PublicURL != "" {
+		if u, err := url.Parse(c.PublicURL); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" || u.RawQuery+u.Fragment != "" {
+			return nil, errors.New("MOFUBOT_PUBLIC_URL 要写成 https://mofu.example.com 这样的网址")
+		}
+	}
 	switch table := getenv("MOFUBOT_PRICE_TABLE"); table {
 	case "":
 		c.PriceTable = defaultPriceTable

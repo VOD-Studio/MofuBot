@@ -136,6 +136,15 @@ func (a *Assistant) Messages(ctx context.Context, conversationID string, limit i
 	}, `SELECT * FROM (SELECT id, role, text, data, created_at FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?) ORDER BY id`, conversationID, limit)
 }
 
+// Message 读取本人对话里的一条消息，不属于这个人时视为不存在。
+func (a *Assistant) Message(ctx context.Context, siteID, owner string, id int64) (role, text string, err error) {
+	err = a.DB.Read.QueryRowContext(ctx, `SELECT m.role, m.text FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ? AND c.site_id = ? AND c.owner = ?`, id, siteID, owner).Scan(&role, &text)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = store.ErrNotFound
+	}
+	return role, text, err
+}
+
 func (a *Assistant) createConversation(ctx context.Context, siteID, owner, title string) (*Conversation, error) {
 	now := time.Now().UTC().Truncate(time.Second)
 	c := &Conversation{ID: newID(), SiteID: siteID, Owner: owner, Title: clip(title, 40), CreatedAt: now, UpdatedAt: now}

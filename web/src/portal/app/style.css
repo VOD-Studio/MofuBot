@@ -1,0 +1,45 @@
+@import "tailwindcss" source("../../");
+@import "tw-animate-css";
+@import "../../admin/shared/ui/theme.css";
+
+/* 应用自己定底色，色块之外的地方直接放在底色上 */
+:root {
+	--field: var(--paper);
+	--pick: var(--ink);
+	--pick-ink: var(--card);
+	--track: color-mix(in oklab, var(--ink) 6%, transparent);
+	--strip: transparent;
+	--dot: transparent;
+	background-color: var(--page);
+	&[data-tone] {
+		--check: transparent;
+	}
+	&[data-tone="mint"] {
+		--page: light-dark(#dcf3e9, #1a2b28);
+		--dot: light-dark(#bfe6d5, #24403a);
+	}
+	&[data-tone="lemon"] {
+		--page: light-dark(#fff5dc, #2a2520);
+		--dot: light-dark(#ffe9b0, #3d3527);
+	}
+	&[data-tone="lilac"] {
+		--page: light-dark(#f0eaff, #241d36);
+		--dot: light-dark(#ddd0ff, #34294f);
+	}
+	&[data-tone="pink"] {
+		--page: light-dark(#ffeaf1, #2e1f29);
+		--dot: light-dark(#ffd2e0, #442c3b);
+	}
+	&[data-tone="sky"] {
+		--page: light-dark(#cfe9f8, #1a2536);
+		--dot: light-dark(#b2dbf3, #26364e);
+	}
+	&[data-tone="muted"] {
+		--page: light-dark(#fbf8f1, #1f1b2a);
+		--dot: light-dark(#efe8d8, #2d273c);
+	}
+}
+:root[data-dots] body {
+	background-image: radial-gradient(var(--dot) 2.5px, transparent 3px);
+	background-size: 22px 22px;
+}

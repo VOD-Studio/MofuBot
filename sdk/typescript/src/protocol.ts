@@ -27,6 +27,8 @@ export interface SiteInfo {
 	songs?: boolean;
 	/** 能不能替 MofuBot 向互通的其他网站申请权限，设置 `onGrants` 后自动为真 */
 	grants?: boolean;
+	/** 能不能说明一个用户能不能看某个聊天室，设置 `onRoom` 后自动为真 */
+	rooms?: boolean;
 	/** 能直接写进聊天文字的公开表情，例如 `[doge]`，常用的排在前面 */
 	emojis?: string[];
 	/** 绑定其他平台账号的页面，可以是以 / 开头的站内路径。MofuBot 会加上参数 `channel`，见 {@link LinkChannel} */
@@ -273,6 +275,24 @@ export interface SiteEvent {
 	profile?: Profile;
 	song?: SongRequest;
 	grants?: GrantsRequest;
+	room?: RoomRequest;
+}
+
+/** 有人要打开聊天室里的应用，问网站他现在能不能看 */
+export interface RoomRequest {
+	id: string;
+	room_id: string;
+	/** 网站签发的身份里的 `sub`，MofuBot 已经校验过签名 */
+	user_id: string;
+	expires_at: string;
+}
+
+/** 聊天室不存在、已经退出或被移出时 `access` 为假，不用说明是哪一种 */
+export interface RoomAccess {
+	access: boolean;
+	/** 能管理这个聊天室，例如群主和管理员 */
+	manage?: boolean;
+	name?: string;
 }
 
 /** 管理员在后台查询或申请 MofuBot 在其他网站的权限 */

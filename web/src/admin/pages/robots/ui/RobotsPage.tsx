@@ -126,7 +126,7 @@ export function RobotsPage() {
 					robot === NEW ? (
 						<Hint>先保存这个机器人。</Hint>
 					) : (
-						<Inset key={robot} plugin={s.plugin.manifest.id} ui={s.id} context={{ robot }} />
+						<Inset key={robot} plugin={s.plugin.manifest.id} ui={s.id} title={s.title} view={s.view} context={{ robot }} />
 					),
 			]),
 		),

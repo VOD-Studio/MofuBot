@@ -29,7 +29,7 @@ export function AppsPage() {
 	const apps = appsOf(plugins, shelf, language);
 	const shown = apps.filter((a) => !shelf.hidden.includes(a.key));
 	const hidden = apps.filter((a) => shelf.hidden.includes(a.key));
-	const forUsers = arranged(surfaces(plugins, language, "user"), shelf.order);
+	const forUsers = arranged(surfaces(plugins, language, true), shelf.order);
 	if (apps.length + forUsers.length === 0)
 		return (
 			<Page title="插件应用">
@@ -90,7 +90,7 @@ export function AppsPage() {
 				</Column>
 				{forUsers.length > 0 && (
 					<Column>
-						<Card dotted tape title="给别人用的" hint="从聊天窗口打开，个人内容你看不到" className="mt-2">
+						<Card dotted tape title="给别人用的" hint="从聊天窗口和聊天室打开，个人内容你看不到" className="mt-2">
 							<ul className="flex flex-col gap-1.5">
 								{forUsers.map((app) => (
 									<ForUsers key={app.key} app={app} open={!shelf.closed.includes(app.key)} />
@@ -178,7 +178,8 @@ function Row({
 	);
 }
 
-const WHERE: Record<string, string> = { app: "个人", "chat.toolbar": "输入框旁", "message.menu": "消息菜单" };
+const WHERE: Record<string, string> = { "chat.toolbar": "输入框旁", "message.menu": "消息菜单" };
+const WHOSE: Record<Surface["audience"], string> = { admin: "", user: "个人", site: "全站", room: "聊天室" };
 
 function ForUsers({ app, open }: { app: Surface; open: boolean }): ReactNode {
 	return (
@@ -188,7 +189,7 @@ function ForUsers({ app, open }: { app: Surface; open: boolean }): ReactNode {
 				<span className="wrap-anywhere block font-cute text-[19px]/6.5">{app.title}</span>
 				<span className="line-clamp-2 text-mut text-sm">{app.about}</span>
 			</span>
-			<Tag tone="paper">{WHERE[app.at]}</Tag>
+			<Tag tone="paper">{WHERE[app.at] ?? WHOSE[app.audience]}</Tag>
 			<Toggle
 				aria-label={`给用户打开 ${app.title}`}
 				value={open}

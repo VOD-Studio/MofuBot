@@ -64,6 +64,8 @@ type Hello struct {
 	Songs bool `json:"songs,omitempty"`
 	// Grants 表示网站能替 MofuBot 向互通的其他网站申请权限，见 GrantsRequest。
 	Grants bool `json:"grants,omitempty"`
+	// Rooms 表示网站能说明一个用户能不能看某个聊天室，见 RoomRequest。没有它时，聊天室里不能打开插件的应用。
+	Rooms bool `json:"rooms,omitempty"`
 	// Emojis 是能直接写进聊天文字、由网站显示成图片的表情，例如 [doge]。常用的排在前面。
 	// 只登记所有人都能使用的，不要包含用户私有的表情。
 	Emojis []string `json:"emojis,omitempty"`
@@ -331,6 +333,8 @@ const (
 	EventSong EventType = "song"
 	// EventGrants 查询或申请 MofuBot 在其他网站的权限，只发给 Hello.Grants 为真的网站。
 	EventGrants EventType = "grants"
+	// EventRoom 问一个用户能不能看某个聊天室，只发给 Hello.Rooms 为真的网站。
+	EventRoom EventType = "room"
 )
 
 // PollRequest 领取事件。没有事件时最多等待 WaitSeconds 秒。
@@ -354,6 +358,37 @@ type Event struct {
 	Song    *SongRequest `json:"song,omitempty"`
 	// Grants 是管理员在后台查询或申请权限。
 	Grants *GrantsRequest `json:"grants,omitempty"`
+	// Room 是有人要打开聊天室里的应用。
+	Room *RoomRequest `json:"room,omitempty"`
+}
+
+// RoomRequest 问网站一个用户现在能不能看某个聊天室。
+type RoomRequest struct {
+	ID     string `json:"id"`
+	RoomID string `json:"room_id"`
+	// UserID 是网站签发的身份里的 sub，MofuBot 已经校验过签名。
+	UserID    string    `json:"user_id"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// RoomResult 是网站对 RoomRequest 的答复。聊天室不存在、已经退出或被移出时 Access 为假，不用说明是哪一种。
+type RoomResult struct {
+	Access bool `json:"access"`
+	// Manage 表示能管理这个聊天室，例如群主和管理员。
+	Manage bool   `json:"manage,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Error  *Error `json:"error,omitempty"`
+}
+
+// Validate 检查答复是否合法。
+func (r RoomResult) Validate() error {
+	if r.Manage && !r.Access {
+		return errors.New("不能看的聊天室也不能管理")
+	}
+	if utf8.RuneCountInString(r.Name) > 200 {
+		return errors.New("聊天室的名称太长")
+	}
+	return nil
 }
 
 // GrantsAction 是对其他网站的权限要做的事。

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="robots" content="noindex" />
+		<link rel="icon" type="image/svg+xml" href="../admin/icon.svg" />
+		<title>MofuBot</title>
+		<!-- 脚本下载完之前显示的画面 -->
+		<style>
+			html {
+				color-scheme: light dark;
+				background: light-dark(#c3e2ff, #1d1929);
+			}
+			#splash {
+				position: fixed;
+				inset: 0;
+				margin: auto;
+				animation: splash 1.2s ease-in-out infinite alternate;
+			}
+			@keyframes splash {
+				from {
+					opacity: 0.45;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<div id="app"><img id="splash" src="../admin/icon.svg" alt="" width="72" height="72" /></div>
+		<script type="module" src="/src/portal/app/main.tsx"></script>
+	</body>
+</html>

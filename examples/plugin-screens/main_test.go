@@ -137,3 +137,113 @@ func TestFeeds(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func person(name, screen string) plugin.UIRequest {
+	return plugin.UIRequest{UI: screen, Lang: "zh", Viewer: plugin.Viewer{Audience: plugin.ForUser, SiteID: "s", UserID: "user:" + name, Name: name}}
+}
+
+func TestNotebookIsPrivate(t *testing.T) {
+	s := plugintest.Start(t, build(), plugintest.Options{})
+	keep := person("alice", "keep")
+	keep.Action, keep.Context = plugin.ActionRun, map[string]string{"text": "周六浇水"}
+	if out, err := s.Act(t.Context(), keep); err != nil || out.Toast == nil {
+		t.Fatalf("%+v %v", out, err)
+	}
+	keep.Context = map[string]string{"text": " "}
+	if _, err := s.Act(t.Context(), keep); err == nil {
+		t.Error("没有文字的消息没什么可记")
+	}
+	read := func(name, path string) string {
+		t.Helper()
+		r := person(name, "notebook")
+		r.Route.Path = path
+		v, err := s.Open(t.Context(), r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(v)
+		return string(raw)
+	}
+	if got := read("alice", "/"); !strings.Contains(got, "周六浇水") {
+		t.Error(got)
+	}
+	if got := read("bob", "/"); strings.Contains(got, "周六浇水") {
+		t.Error("看到了别人的")
+	}
+	if got := read("alice", "/starred"); strings.Contains(got, "周六浇水") {
+		t.Error("还没有加星标")
+	}
+	lot := person("alice", "lot")
+	lot.Action = plugin.ActionRun
+	if out, err := s.Act(t.Context(), lot); err != nil || out.Toast == nil {
+		t.Errorf("%+v %v", out, err)
+	}
+}
+
+func TestBoardBelongsToTheRoom(t *testing.T) {
+	var pushed []plugin.UIPushParams
+	s := plugintest.Start(t, build(), plugintest.Options{Push: func(p plugin.UIPushParams) int { pushed = append(pushed, p); return 1 }})
+	in := func(name, room string, manage bool) plugin.UIRequest {
+		r := person(name, "board")
+		r.Viewer.Audience, r.Viewer.RoomID, r.Viewer.RoomName, r.Viewer.Manage = plugin.ForRoom, room, "群 "+room, manage
+		return r
+	}
+	put := in("alice", "1", false)
+	put.Action, put.Form = "put", map[string]any{"text": "周六见"}
+	if _, err := s.Act(t.Context(), put); err != nil {
+		t.Fatal(err)
+	}
+	if len(pushed) != 1 || pushed[0].RoomID != "1" || pushed[0].UserID != "" {
+		t.Errorf("只通知这个聊天室：%+v", pushed)
+	}
+	for _, c := range []struct {
+		r           plugin.UIRequest
+		note, takes bool
+	}{{in("bob", "1", false), true, false}, {in("carol", "1", true), true, true}, {in("bob", "2", true), false, false}} {
+		v, err := s.Open(t.Context(), c.r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(v)
+		if note, takes := strings.Contains(string(raw), "周六见"), strings.Contains(string(raw), "取下"); note != c.note || takes != c.takes {
+			t.Errorf("%s：%s", c.r.Viewer.Name, raw)
+		}
+	}
+	off := in("bob", "1", false)
+	off.Action, off.Args = "off", map[string]any{"key": "x"}
+	if _, err := s.Act(t.Context(), off); err == nil {
+		t.Error("按钮没有显示也可能发来请求，要再检查一次")
+	}
+}
+
+func TestPadChecksStrokes(t *testing.T) {
+	var events []string
+	s := plugintest.Start(t, build(), plugintest.Options{Push: func(p plugin.UIPushParams) int { events = append(events, p.Event); return 1 }})
+	call := func(method, params string, out any) error {
+		return s.Call(t.Context(), plugin.AppRequest{UI: "pad", Method: method, Params: json.RawMessage(params), Viewer: plugin.Viewer{Audience: plugin.ForSite, SiteID: "s", UserID: "user:alice"}}, out)
+	}
+	if err := call("draw", `{"tone":"pink","points":[0,0,1000,1000]}`, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{`{"points":[1,2]}`, `{"points":[1,2,3]}`, `{"points":[1,2,3,1001]}`, `[]`} {
+		if call("draw", bad, nil) == nil {
+			t.Errorf("不该收下 %s", bad)
+		}
+	}
+	var list []stroke
+	if err := call("strokes", "null", &list); err != nil || len(list) != 1 {
+		t.Fatal(list, err)
+	}
+	if err := call("clear", "null", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := call("strokes", "null", &list); err != nil || len(list) != 0 {
+		t.Error(list, err)
+	}
+	if got := strings.Join(events, " "); got != "stroke clear" {
+		t.Error(got)
+	}
+	if call("other", "null", nil) == nil {
+		t.Error("没有这个方法")
+	}
+}

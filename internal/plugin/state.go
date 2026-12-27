@@ -370,7 +370,7 @@ func (m *Manager) ensureStates(ctx context.Context, s assistant.Scope, timezone,
 	var wg sync.WaitGroup
 	for _, a := range toPull {
 		wg.Go(func() {
-			who, end := m.beginCall(a.id, scope(s), s.MoodKey)
+			who, end := m.beginCall(a.id, ScopeOf(s), s.MoodKey)
 			defer end()
 			var snap plugin.StateSnapshot
 			err := a.call(ctx, fastHookTimeout, plugin.MethodState, plugin.StateParams{
@@ -442,7 +442,7 @@ func (m *Manager) Advise(ctx context.Context, req assistant.BehaviorRequest) ass
 			continue
 		}
 		wg.Go(func() {
-			who, end := m.beginCall(a.id, scope(req.Scope), req.Scope.MoodKey)
+			who, end := m.beginCall(a.id, ScopeOf(req.Scope), req.Scope.MoodKey)
 			defer end()
 			var adv plugin.BehaviorAdvice
 			err := a.call(ctx, fastHookTimeout, plugin.MethodDecide, plugin.DecideParams{

@@ -7,6 +7,8 @@ COPY sdk/typescript/package.json sdk/typescript/
 COPY web/package.json web/
 RUN pnpm install --frozen-lockfile --filter @mofubot/web
 COPY logo logo
+# 独立前端用的 mofubot/app.js 由这里的源码打包
+COPY sdk/typescript/src sdk/typescript/src
 COPY web web
 RUN pnpm --filter @mofubot/web build
 

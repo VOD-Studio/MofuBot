@@ -53,8 +53,11 @@ type Pane struct {
 	Title string `json:"title,omitempty"`
 	Width string `json:"width,omitempty" enum:"s,m,l,fill"`
 	// Back 是 drill 时返回上一栏所做的事，不写时只在浏览器里返回。
-	Back     *Action `json:"back,omitempty"`
-	Children Nodes   `json:"children"`
+	Back *Action `json:"back,omitempty"`
+	// Head 和 Foot 固定在这一栏的上面和下面，不跟着滚动。放标题、筛选和要一直能点的按钮，不要太高。
+	Head     Nodes `json:"head,omitempty"`
+	Children Nodes `json:"children"`
+	Foot     Nodes `json:"foot,omitempty"`
 }
 
 // Sidebar 是一条固定的边栏和旁边的内容。
@@ -63,6 +66,8 @@ type Sidebar struct {
 	// End 放在右边。
 	End  bool  `json:"end,omitempty"`
 	Side Nodes `json:"side"`
+	// Foot 固定在边栏的下面，不跟着滚动。
+	Foot Nodes `json:"foot,omitempty"`
 	// Narrow 是窄屏时边栏怎么办：drawer 收进抽屉，top 放到内容上面。
 	Narrow string `json:"narrow,omitempty" enum:"drawer,top"`
 	// Label 是打开抽屉的按钮的文字。

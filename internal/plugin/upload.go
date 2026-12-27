@@ -78,17 +78,30 @@ func (m *Manager) Upload(ctx context.Context, instance string, v plugin.Viewer, 
 	return out, nil
 }
 
-// uploaded 找出表单里提到的文件，由调用方持有 mu。
-func (s *screen) uploaded(form map[string]any) (out []plugin.Upload) {
+// uploaded 找出内容里提到的文件，由调用方持有 mu。
+func (s *screen) uploaded(given any) (out []plugin.Upload) {
 	for _, f := range s.files {
-		for _, v := range form {
-			if v == f.ID {
-				out = append(out, f)
-				break
-			}
+		if mentions(given, f.ID) {
+			out = append(out, f)
 		}
 	}
 	return out
+}
+
+func mentions(v any, id string) bool {
+	switch v := v.(type) {
+	case string:
+		return v == id
+	case []any:
+		return slices.ContainsFunc(v, func(v any) bool { return mentions(v, id) })
+	case map[string]any:
+		for _, v := range v {
+			if mentions(v, id) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // sweep 删掉一天前传的。

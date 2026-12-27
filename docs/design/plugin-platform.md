@@ -1,6 +1,6 @@
 # 插件平台：审计与方案
 
-状态：阶段 1 和阶段 2 已实施，做法以[编写插件](../../sdk/plugin/README.md)为准。显示界面的部分等设计稿确认后实施。审计里的源码位置对应 `0.2.20`。
+状态：阶段 1 到 4 已实施，做法以[编写插件](../../sdk/plugin/README.md)为准。审计里的源码位置对应 `0.2.20`。
 
 ## 结论
 
@@ -79,10 +79,11 @@
 | --- | --- | --- |
 | `sdk/plugin` | 协议类型和 Go 封装 | 不含界面组件 |
 | `sdk/plugin/ui` | 组件树的 Go 类型、校验和限制。宿主与插件用同一份校验 | 不含样式 |
-| `sdk/plugin-ui`（TypeScript） | 独立应用的桥接、主题变量和类型。组件树的类型在 `@mofubot/sdk/ui`，由 Go 的类型生成 | 不含宿主内部接口 |
+| `sdk/typescript`（`@mofubot/sdk/app`、`@mofubot/sdk/ui`） | 独立应用的桥接；组件树的类型，由 Go 的类型生成 | 不含宿主内部接口 |
+| `web/src/kit` | 随独立应用的网页提供的 `mofubot/app.js` 和 `mofubot/app.css`，插件不用打包 | 不管布局 |
 | `internal/plugin` | 安装、运行、权限、实例、存储、任务 | 不判断具体是哪个插件 |
 | `internal/httpapi` | 把会话或身份换成 `Viewer` | 不接受请求里自报的身份 |
-| `web/src/common/tree` | 组件树渲染器，后台与个人应用共用 | 不认识插件 ID |
+| `web/src/admin/shared/tree` | 组件树渲染器，后台与个人应用共用 | 不认识插件 ID |
 | `web/src/portal` | 个人、网站和聊天室应用的外壳 | 不进后台 |
 
 ### 扩展点
@@ -91,14 +92,16 @@
 
 | 扩展点 | 出现在 | 观众 | 宿主给的上下文 | 什么时候运行 |
 | --- | --- | --- | --- | --- |
-| `settings` | 插件详情的“设置”里，配置项下面 | 管理员 | 无 | 打开插件详情时 |
+| `settings` | 插件详情的一栏，排在最前面 | 管理员 | 无 | 打开插件详情时 |
 | `app` | 独立应用，可以深链接 | 全部四种 | 路由 | 打开时 |
 | `overview.card` | 概览的小组件，管理员手动添加 | 管理员 | 尺寸 | 概览可见时 |
 | `robot.tab` | 机器人编辑页的一栏 | 管理员 | 机器人编号 | 打开那一栏时 |
-| `message.detail` | 对话记录里的一条消息 | 管理员 | 消息编号，内容需要 `rooms.read` | 展开时 |
-| `message.menu` | 聊天窗口里消息的菜单 | 用户 | 本人看得到的那条消息 | 点下时 |
-| `chat.toolbar` | 聊天窗口输入框旁的工具 | 用户 | 对话编号 | 点下时 |
-| `room.panel` | 聊天室旁的面板 | 聊天室 | 聊天室编号 | 面板可见时 |
+| `message.menu` | 聊天窗口里消息的菜单 | 用户 | 本人点的那条消息的编号和内容 | 点下时 |
+| `chat.toolbar` | 聊天窗口输入框旁的按钮 | 用户 | 无 | 点下时 |
+
+最后两个只是按钮，点了执行一次操作，可以提示一句或打开个人应用，不能自己画界面。
+
+没有做对话记录里的消息详情和聊天室旁的面板：前者会让管理员把别人的消息交给插件，后者要网站自己腾出位置，聊天室的应用已经能满足。需要时再加，不影响现有的写法。
 
 同一扩展点里先按管理员排的次序，再按插件名称排，插件自己不能要求排在前面。一个扩展点的内容超时或出错只影响自己，显示“重试”，不影响页面其他部分。停用插件时全部撤下。
 
@@ -114,7 +117,7 @@
 - **Level 2 `tree`**：插件返回组件树，宿主用自己的组件显示。插件不写样式，主题、深色、键盘和读屏由宿主负责。
 - **Level 3 `app`**：安装包里带构建好的静态文件，放进隔离的 iframe。适合画布、播放器、拖拽编排这类交互。
 
-三种方式都可以放在任一个扩展点。设置界面可以是 `app`，独立应用也可以只是 `tree`。
+除了两个按钮，三种方式可以放在任一个扩展点。设置界面可以是 `app`，独立应用也可以只是 `tree`。
 
 ### 选型
 
@@ -168,11 +171,16 @@
 ```go
 // Viewer 是正在看界面的人，由宿主认证。
 type Viewer struct {
-	Audience string `json:"audience"`          // admin 或 user，阶段 4 加上 site 和 room
+	Audience string `json:"audience"`          // admin、user、site 或 room
 	SiteID   string `json:"site_id,omitempty"` // admin 没有
 	UserID   string `json:"user_id,omitempty"` // 与 Scope.Speaker 相同，命令和界面看到同一份数据
 	Name     string `json:"name,omitempty"`
 	Admin    bool   `json:"admin,omitempty"`   // 是网站管理员
+
+	// 只在 room 时有
+	RoomID   string `json:"room_id,omitempty"`
+	RoomName string `json:"room_name,omitempty"`
+	Manage   bool   `json:"manage,omitempty"` // 能管理这个聊天室
 }
 ```
 
@@ -181,7 +189,7 @@ type Viewer struct {
 | `admin` | 后台会话。看不到任何人的个人数据，`viewer` 里也没有用户 |
 | `user` | 网站签发的短期身份令牌，默认要求登录；聊天平台用一次性登录链接 |
 | `site` | 同一张令牌。能不能管理取自令牌里的网站管理员标记 |
-| `room` | 令牌加上每次向网站核对“能不能看这个聊天室、能不能管理”。网站没有实现核对时，不提供聊天室应用 |
+| `room` | 令牌加上向网站核对“能不能看这个聊天室、能不能管理”，答复最多沿用 10 秒；Telegram 用它自己的接口核对。查不到的不提供聊天室应用 |
 
 打开、每次操作和建立推送时都重新认证。管理员需要处理个人数据时，只能看到条数和占用，并能按人删除，不能查看内容。
 
@@ -233,16 +241,15 @@ return ui.View{
 }, nil
 ```
 
-用其他语言写的插件和独立应用使用同样的类型：
+用其他语言写的插件从 `@mofubot/sdk/ui` 得到同样的类型。独立应用经过 `host` 与自己的插件往来：
 
 ```ts
-import type { View } from "@mofubot/sdk/ui";
-import { connect } from "@mofubot/plugin-ui";
+import { connect } from "@mofubot/sdk/app"; // 或随网页提供的 ./mofubot/app.js
 
 const host = await connect();
 const queue = await host.call<Queue>("queue/list");
 host.on("queue/changed", (next: Queue) => render(next));
-host.theme.subscribe((t) => document.documentElement.toggleAttribute("data-dark", t.dark));
+host.watch(({ dark, lang, route }) => apply(dark, lang, route));
 ```
 
 限制：深度 24，节点 4000，编码后 1 MB，一次更新 200 处，单个列表 500 项，更多的必须分页。超出时整棵拒绝，开发者在日志里看到是哪个节点、超了什么，使用者看到出错状态，不会悄悄少一截。
@@ -394,4 +401,4 @@ err := shows.Update(ctx, host, "400602", func(s *show) error { s.Watched = 17; r
 | 5 后台任务 | 定时、任务进度、通知、事件、健康检查、持久日志 | 状态界面要等 |
 | 6 案例 | 三个案例、示例插件、开发文档、真实安装包的浏览器测试 | 是 |
 
-阶段 1 到 3 已随 0.2.21、0.2.22 和 0.2.24 发布。每阶段单独合并，使用者能察觉到变化时才发版。前一阶段发布后，旧插件的行为都不变。
+阶段 1 到 4 已随 0.2.21、0.2.22、0.2.24 和 0.2.26 发布。每阶段单独合并，使用者能察觉到变化时才发版。前一阶段发布后，旧插件的行为都不变。

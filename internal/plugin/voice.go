@@ -98,7 +98,7 @@ func (m *Manager) DirectVoice(ctx context.Context, req assistant.VoiceDirectionR
 	var wg sync.WaitGroup
 	for idx, a := range targets {
 		wg.Go(func() {
-			who, end := m.beginCall(a.id, scope(req.Scope), req.Scope.MoodKey)
+			who, end := m.beginCall(a.id, ScopeOf(req.Scope), req.Scope.MoodKey)
 			defer end()
 			var got plugin.VoiceAdvice
 			err := a.call(ctx, fastHookTimeout, plugin.MethodVoice, plugin.VoiceParams{

@@ -114,7 +114,7 @@ func Run(t testing.TB, p *plugin.Plugin, o Options) (*Session, error) {
 	}
 	feats := o.Features
 	if feats == nil {
-		feats = []string{plugin.FeatureStorage, plugin.FeatureState, plugin.FeatureBehavior}
+		feats = []string{plugin.FeatureStorage, plugin.FeatureTree, plugin.FeatureApp, plugin.FeatureState, plugin.FeatureBehavior, plugin.FeatureVoice}
 	}
 	err := s.conn.Call(t.Context(), plugin.MethodInitialize, plugin.InitializeParams{
 		Protocol: plugin.ProtocolVersion, Host: "plugintest", Config: o.Config, DataDir: cmp.Or(o.DataDir, t.TempDir()),
@@ -222,10 +222,27 @@ func (s *Session) Act(ctx context.Context, r plugin.UIRequest) (out ui.Reply, er
 	return out, out.Check()
 }
 
+// Call 执行独立前端的一次请求，和网页里的 host.call 相同。
+func (s *Session) Call(ctx context.Context, r plugin.AppRequest, out any) error {
+	who := scope(r.Viewer)
+	defer s.begin(&who)()
+	r.Call = who.Call
+	return s.conn.Call(ctx, plugin.MethodAppCall, r, out)
+}
+
 func (s *Session) ask(ctx context.Context, method string, r plugin.UIRequest, out any) error {
-	who := plugin.Scope{SiteID: r.Viewer.SiteID, Speaker: r.Viewer.UserID, UserName: r.Viewer.Name, Admin: r.Viewer.Admin}
+	who := scope(r.Viewer)
 	defer s.begin(&who)()
 	r.Call = who.Call
 	r.Route.Path = cmp.Or(r.Route.Path, "/")
 	return s.conn.Call(ctx, method, r, out)
+}
+
+// scope 是看界面的人执行命令时的身份，两边存的是同一份数据。
+func scope(v plugin.Viewer) plugin.Scope {
+	who := plugin.Scope{SiteID: v.SiteID, Speaker: v.UserID, UserName: v.Name, Admin: v.Admin}
+	if v.Audience == plugin.ForRoom {
+		who.Room, who.Owner = true, "room:"+v.RoomID
+	}
+	return who
 }

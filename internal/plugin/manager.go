@@ -120,6 +120,8 @@ type Manager struct {
 	MarketAge time.Duration
 	// Render 把 HTML 渲染成 JPEG。
 	Render func(ctx context.Context, html string, width int) ([]byte, error)
+	// Link 给出能打开应用的网址，没有时插件要不到。
+	Link func(ctx context.Context, id string, u plugin.UIInfo, to plugin.Route, who plugin.Scope) (string, error)
 	// Data 保存插件的数据。
 	Data *pluginstore.Store
 
@@ -839,6 +841,12 @@ func (m *Manager) serve(ctx context.Context, i *instance, method string, raw jso
 		return out, nil
 	case plugin.MethodStorageGet, plugin.MethodStorageList, plugin.MethodStorageWrite:
 		return m.storage(ctx, i, method, raw)
+	case plugin.MethodHostLink:
+		var in plugin.HostLinkParams
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return nil, invalid(err)
+		}
+		return m.link(ctx, i, in)
 	case plugin.MethodUIPush:
 		return m.pushUI(i.manifest.ID, raw)
 	case plugin.MethodHostStatePublish:

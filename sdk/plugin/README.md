@@ -36,7 +36,7 @@
 - `icon` 是[后台图标](../../web/src/admin/shared/ui/icons.ts)的名称，省略时用首字母代替。
 - `network` 列出会联系的域名，不联网写 `[]`。安装前会给管理员看，不作限制；省略时显示作者没有说明。
 - `min_mofubot` 是能运行它的最低 MofuBot 版本，低于它时装不了。
-- `requires` 是离不开的能力，现在有 `storage/1`（保存数据）和 `ui.tree/1`（组件界面），缺少时装不了，并告诉管理员缺哪一项。比 0.2.21 旧的版本不认识这个字段，要同时写 `min_mofubot`。
+- `requires` 是离不开的能力，现在有 `storage/1`（保存数据）和 `ui.tree/1`（组件界面）和 `ui.app/1`（[独立前端](#独立前端)，以及给网站和聊天室看的应用），缺少时装不了，并告诉管理员缺哪一项。比 0.2.21 旧的版本不认识这个字段，要同时写 `min_mofubot`。
 - `previews` 是市场里的[预览图](#图片和预览图)，最多 8 张。
 - `permissions` 是申请的[权限](#权限)，`data_version` 是[存储](#保存数据)里数据格式的版本。
 - 配置项的 `help` 收在标题旁的问号里，不看就会填错的提醒写在 `note`，它一直显示。
@@ -249,14 +249,12 @@ Pages: []plugin.PageHandler{{
 
 ## 组件界面
 
-> `admin` 界面从 0.2.24 起可以用，在 `requires` 里写 `ui.tree/1`。`user` 界面的协议和测试工具已经有了，聊天窗口还不会显示，做好之前写法可能改变。
+> 在 `requires` 里写 `ui.tree/1`。`admin` 界面从 0.2.24 起可以用，其他观众从 0.2.26 起，`min_mofubot` 也要写上。
 
-需要自己安排布局、分页、筛选、弹窗，或让每个用户看到自己的内容时，用 `ui`。[`examples/plugin-screens`](../../examples/plugin-screens) 把每一种组件和后台的四个位置都用了一遍，装上就能边点边看代码：
+需要自己安排布局、分页、筛选、弹窗，或让每个用户看到自己的内容时，用 `ui`。[`examples/plugin-screens`](../../examples/plugin-screens) 把每一种组件、位置和观众都用了一遍，装上就能边点边看代码：
 
 ```bash
-mkdir -p build && CGO_ENABLED=0 go build -o build/plugin ./examples/plugin-screens
-cp -r examples/plugin-screens/plugin.json examples/plugin-screens/web build/
-(cd build && zip -r ../screens.zip .)
+make screens   # 得到 bin/screens.zip
 ```
 
 声明界面：
@@ -268,16 +266,25 @@ cp -r examples/plugin-screens/plugin.json examples/plugin-screens/web build/
 ]
 ```
 
-`at` 是出现的位置，`audience` 是给谁看，两者分开选。先想清楚要不要界面：只有命令和工具的插件不用写；再复杂的配置也放在 `settings`，不占导航；有独立业务的才用 `app`，每种观众最多一个，里面用路径分页。
+`at` 是出现的位置，`audience` 是给谁看，两者分开选。先想清楚要不要界面：只有命令和工具的插件不用写；再复杂的配置也放在 `settings`，不占导航；有独立业务的才用 `app`，每种观众最多一个，里面用路径分页。一个插件最多登记 16 个界面。
 
 | `at` | 位置 | `audience` |
 | --- | --- | --- |
 | `settings` | 插件详情的一栏，排在最前面 | `admin` |
-| `app` | 独立的应用。给管理员的收在“插件应用”里，由管理员决定要不要固定到侧栏 | `admin` 或 `user` |
+| `app` | 独立的应用。给管理员的收在“插件应用”里，由管理员决定要不要固定到侧栏；其他的有自己的网页 | 四种都行 |
 | `overview.card` | 概览的小组件，管理员自己加上才显示。不收推送，要更新就写 `Refresh` | `admin` |
 | `robot.tab` | 机器人编辑页的一栏，`r.Context["robot"]` 是正在编辑的机器人 | `admin` |
-| `chat.toolbar` | 聊天窗口输入框旁的工具 | `user` |
-| `message.menu` | 聊天窗口里一条消息的菜单 | `user` |
+| `chat.toolbar` | 聊天窗口输入框旁的一个按钮 | `user` |
+| `message.menu` | 聊天窗口里一条消息的菜单中的一项 | `user` |
+
+| `audience` | 谁能看 | 看到的 |
+| --- | --- | --- |
+| `admin` | 后台的管理员 | 插件自己的数据，不含任何人的 |
+| `user` | 登录网站的用户，或在聊天平台上私聊的人 | 只有自己的 |
+| `site` | 登录网站的用户，`r.Viewer.Admin` 说明是不是网站管理员 | 整个网站共用一份 |
+| `room` | 现在在聊天室里的人，`r.Viewer.Manage` 说明能不能管理 | 每个聊天室共用一份 |
+
+`chat.toolbar` 和 `message.menu` 只是按钮，不用写 `Open`，点了就以 `plugin.ActionRun` 执行 `Act`。`message.menu` 的 `r.Context["text"]` 是那条消息的内容，本人点了才会给。返回的 `Toast` 显示给他看，`To` 打开他的个人应用里的这个路径，其他的没有作用。
 
 界面是一棵组件树，类型在 [`ui`](ui/nodes.go) 里，不同的插件可以摆成完全不同的样子：
 
@@ -301,6 +308,26 @@ UI: []plugin.UIHandler{{
 	Act: act,
 }},
 ```
+
+### 应用的网页
+
+给 `user`、`site` 和 `room` 的应用在 `/app/` 打开，返回、名字和头像由 MofuBot 画好。`ui.View` 里有几项决定整页的样子：
+
+- `Nav` 是应用里的几个部分。电脑上在上面或边栏里，手机上在底部浮动，最多 5 个。
+- `Tools` 放在右上角，适合搜索，手机上收成一个图标。
+- `Tone` 和 `Dots` 决定整页的底色和圆点。
+- `Pane.Head`、`Pane.Foot` 和 `Sidebar.Foot` 固定住，不跟着滚动，放标题、筛选和要一直能点的按钮。
+
+用户从聊天窗口的拼图按钮打开应用，插件也可以在命令、工具和钩子里给出网址：
+
+```go
+address, err := host.Link(ctx, "shows", plugin.Route{Path: "/show/42"})
+if err == nil {
+	text += "\n" + address
+}
+```
+
+返回错误时不提就好，例如聊天平台上没有设置 `MOFUBOT_PUBLIC_URL`。聊天室的应用只能在那个聊天室里取，回答在群里时别给个人应用的网址，每个人打开看到的都是自己的。
 
 ### 选组件
 
@@ -339,7 +366,7 @@ UI: []plugin.UIHandler{{
 
 一个进程同时服务所有人，不要用全局变量记“现在选了哪一个”，不然甲的选择会出现在乙那里。
 
-`user` 界面要登录才能打开，并且遵守插件“谁能用”的设置，每次操作都重新检查。`admin` 界面不代表任何用户，读写 `PerUser`、`PerSite` 和 `PerRoom` 的数据会失败，管理员因此看不到别人的私人数据。
+`user`、`site` 和 `room` 界面要登录才能打开，并且遵守插件“谁能用”的设置，每次操作都重新检查。`room` 界面还会核对他现在在不在聊天室里，数据与聊天室里的命令是同一份。按钮只给能管理的人显示时，`Act` 里也要再检查一次 `r.Viewer.Manage`。`admin` 界面不代表任何用户，读写 `PerUser`、`PerSite` 和 `PerRoom` 的数据会失败，管理员因此看不到别人的私人数据。
 
 ### 操作和更新
 
@@ -348,7 +375,7 @@ UI: []plugin.UIHandler{{
 - 换路径时没做完的 `Open` 会取消，后来的结果不会被先前的盖掉。`Open` 里不要改数据。
 - 双击和断线重试只执行一次。操作开始后，即使浏览器关了也会做完。
 - 每个插件同时处理 32 个界面请求，每人 8 个，再多的会提示稍等。一次操作最多 20 秒。更久的先返回一个 `ui.Job`，在后台做，用 `host.Push` 更新进度。
-- 数据变了用 `host.Push` 通知开着的界面。更新几个人时只能用 `Reload`，让每个人各自索取，免得把一个人的内容推给别人。
+- 数据变了用 `host.Push` 通知开着的界面，用 `SiteID`、`RoomID` 或 `UserID` 限定给谁。更新几个人时只能用 `Reload`，让每个人各自索取，免得把一个人的内容推给别人。
 - 界面关掉、5 分钟没人看、不能再用或插件停用时会收起来，前三种会调用 `Close`。
 
 ### 上限
@@ -386,7 +413,93 @@ raw, err := os.ReadFile(f.Path)
 
 一个文件最大 20 MB，一个界面最多同时留 20 个。文件一天后删掉，要留下的挪到 `data_dir`。
 
-`plugintest` 的 `Open` 和 `Act` 可以按某个人的身份打开和操作界面，并做同样的检查，例子见 [`plugintest_test.go`](plugintest/plugintest_test.go)。用 TypeScript 写插件时，类型在 `@mofubot/sdk/ui`，由 Go 的类型生成。
+## 独立前端
+
+画布、播放器、拖拽这类组件拼不出来的交互，可以自己写网页，用什么框架都行。先看看组件够不够用：组件自动适配主题、手机和读屏，网页要自己做。
+
+在 `ui` 里写 `"view": "app"`，`entry` 是网页在 `web` 文件夹里的位置，省略时是 `index.html`，`requires` 写上 `ui.app/1`。除了两种按钮，任何位置和观众都能用：
+
+```json
+{ "id": "queue", "at": "app", "audience": "room", "view": "app", "entry": "queue/index.html", "title": "Queue" }
+```
+
+网页引用 MofuBot 随页面提供的两个文件，不用打包进安装包：
+
+```html
+<link rel="stylesheet" href="./mofubot/app.css" />
+<script type="module">
+	import { connect } from "./mofubot/app.js";
+
+	const host = await connect();
+	const queue = await host.call("queue/list");
+	host.on("queue/changed", (next) => render(next));
+	host.on("reload", async () => render(await host.call("queue/list")));
+	host.watch(({ route, lang }) => show(route.path, lang));
+</script>
+```
+
+插件用 `Call` 回应，`r.Viewer` 和组件界面的一样由 MofuBot 填写，网页自报的身份不要信，`Params` 也要检查：
+
+```go
+{ID: "queue", Call: func(ctx context.Context, r plugin.AppRequest) (any, error) {
+	switch r.Method {
+	case "queue/list":
+		return songs(ctx)
+	case "queue/add":
+		var in struct{ Song string `json:"song"` }
+		if err := r.Decode(&in); err != nil {
+			return nil, err
+		}
+		next, err := add(ctx, in.Song)
+		if err != nil {
+			return nil, err
+		}
+		// 告诉这个聊天室里开着的网页
+		_, err = host.Push(ctx, plugin.UIPushParams{UI: "queue", SiteID: r.Viewer.SiteID, RoomID: r.Viewer.RoomID, Event: "queue/changed", Data: next})
+		return next, err
+	}
+	return nil, errors.New("没有这个方法")
+}},
+```
+
+| `host` | 作用 |
+| --- | --- |
+| `call(method, params)` | 交给插件处理。连点两下就是两次，改数据的按钮在等结果时先停用 |
+| `on(event, handler)` | 插件用 `Push` 发来的消息。`reload` 由 MofuBot 发出，表示刚才断开过，要重新读一遍 |
+| `state`、`watch(handler)` | 语言、深浅色、应用里的位置，以及左上角留给返回按钮的大小 |
+| `go(to, replace?)` | 换到应用里的另一个位置，写进浏览器的地址，能返回和分享 |
+| `ask(question)`、`toast(text)` | 确认和提示，样子和 MofuBot 的一样 |
+| `open(href)` | 打开外面的 https 网址，会先问一遍 |
+| `upload(file)` | 上传文件，把得到的 `id` 放进 `call` 的参数，插件从 `r.Files` 读取。需要 `uploads` 权限 |
+| `resize(height)` | 放在后台的别的页面里时，说明内容有多高 |
+
+用打包工具时，类型和同样的代码在仓库的 [`sdk/typescript/src/app.ts`](../typescript/src/app.ts)。完整的例子见 [`examples/plugin-screens/pad`](../../examples/plugin-screens/pad)，几个人在同一块画布上画。
+
+`mofubot/app.css` 带着字体和颜色变量，跟着深浅色变化：底色 `--card`、`--paper`、`--off`，文字 `--ink`、`--mut`，强调 `--accent`，语气 `--pink`、`--peach`、`--lemon`、`--mint`、`--sky`、`--lilac`，字体 `--font` 和 `--font-cute`。常用的部件有这几个类：
+
+| 类 | 样子 |
+| --- | --- |
+| `m-btn` | 按钮，`data-kind` 可以写 `primary`、`danger`、`plain`，只有图标时加 `data-icon` |
+| `m-field` | 输入框 |
+| `m-card`、`m-chip` | 白色的大圆角卡片，小标签 |
+| `m-title`、`m-muted` | 标题的字体，次要的文字 |
+| `m-spinner`、`m-skeleton`、`m-dot`、`m-enter` | 转圈、加载时的占位、状态圆点、出现时的动画 |
+
+`user`、`site` 和 `room` 的应用左上角是返回和名字，`--lead-width` 和 `--lead-height` 是它占的大小，别把内容放在下面。
+
+网页在隔离的框里运行，这些做不了：
+
+- 没有 `localStorage` 和 Cookie，要留下的交给插件保存。
+- 不能自己联网，`fetch` 会被拦下。数据由插件取好再给，外面的图片写成 `remote:https://…` 放在 `Call` 的结果或 `Push` 的内容里，会换成能直接用的地址。
+- 只能用自己安装包里的脚本、样式和字体，不能引用 CDN。读不到 MofuBot 的页面和别的插件。
+
+`web` 文件夹最大 32 MB。一次 `call` 最多 256 KB，结果和推送最多 1 MB，每秒最多 30 次。
+
+隔离的只是网页。插件的进程仍在 MofuBot 的主机上运行，能读到它的文件。
+
+## 测试界面
+
+`plugintest` 的 `Open`、`Act` 和 `Call` 可以按某个人的身份打开和操作界面，并做同样的检查，例子见 [`examples/plugin-screens/main_test.go`](../../examples/plugin-screens/main_test.go)。用 TypeScript 写插件时，类型在 `@mofubot/sdk/ui`，由 Go 的类型生成。
 
 ## 协议
 
@@ -400,6 +513,7 @@ raw, err := os.ReadFile(f.Path)
 | 到插件 | `tool/call`、`command/run` | 返回 `{"text": "…", "image": "data:image/png;base64,…", "file": {"name": "report.csv", "data": "data:text/csv;base64,…"}}`，图片的 data URL 不超过 4 MB，文件的原始内容不超过 10 MB，太大、格式不对或当前渠道不支持发文件时使用者会看到没有发出来 |
 | 到插件 | `page/open`、`page/act` | 只发给声明了页面的插件，返回整个页面 |
 | 到插件 | `ui/open`、`ui/act` | 只发给声明了 `ui` 的插件，前者返回整棵组件树，后者返回要改的地方 |
+| 到插件 | `app/call` | 独立前端发来的请求，带着 `viewer`、`method` 和 `params`，结果原样交回网页 |
 | 到插件 | `ui/close`（通知） | 界面关掉了 |
 | 到插件 | `hook/before`、`hook/context`、`hook/after` | 只发给声明了对应钩子的插件 |
 | 到插件 | `state/snapshot`、`hook/decide`、`hook/voice` | 角色状态快照、发言前行为建议与语音合成前演绎建议（300ms 超时） |
@@ -411,7 +525,8 @@ raw, err := os.ReadFile(f.Path)
 | 到 MofuBot | `host/state.publish`、`host/state.query` | 发布自己的角色状态快照，或凭 `state.read` 只读查询其他插件的状态 |
 | 到 MofuBot | `host/mood.get`、`host/mood.nudge` | 凭 `mood.read` 读取动态心情，或凭 `mood.nudge` 提交温和的心情影响建议 |
 | 到 MofuBot | `storage/get`、`storage/list`、`storage/write` | 读写数据。`scope` 是 `plugin`、`site`、`room` 或 `user`，后三种要带上收到的 `scope.call`。`storage/write` 一次最多写 100 条，要么全部写入要么都不写；没有 `value` 表示删除；带 `rev` 时只在没有被改过时才写，否则返回错误码 `-32010` |
-| 到 MofuBot | `ui/push` | 更新开着的界面，返回 `{"reached": 2}` |
+| 到 MofuBot | `ui/push` | 更新开着的界面，返回 `{"reached": 2}`。`event` 和 `data` 发给独立前端 |
+| 到 MofuBot | `host/link` | 要一个能打开应用的网址，带上 `ui`、`route` 和收到的 `call`，返回 `{"url": "…"}` |
 | 双向 | `$/cancel`（通知） | 参数 `{"id": …}`，对方不再需要该请求的结果，仍须应答 |
 
 返回错误时，`error.message` 会作为失败原因交给模型或用户，不要写入密钥。

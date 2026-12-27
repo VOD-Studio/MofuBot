@@ -447,6 +447,29 @@ MofuBot 把副歌换成人设的声音，录好后（通常几分钟到十几分
 
 使用 SDK 时设置 `OnGrants`（TypeScript 是 `onGrants`）即可，`grants` 会自动登记。
 
+### 聊天室里的应用
+
+插件可以给每个聊天室做一个应用，只有在里面的人能打开。MofuBot 不知道谁在聊天室里，要向网站核对。登记网站时写明 `"rooms": true` 后，会收到 `type` 为 `room` 的事件：
+
+```json
+{ "type": "room", "room": { "id": "room_1", "room_id": "r1", "user_id": "42", "expires_at": "2026-01-01T00:00:10Z" } }
+```
+
+`room_id` 是转交聊天消息时用的编号，`user_id` 是网站签发的身份里的 `sub`，MofuBot 已经校验过签名。把结果提交到 `POST /v1/site/rooms/{id}/result`：
+
+```json
+{ "access": true, "manage": true, "name": "花友群" }
+```
+
+- `access` 表示他现在能看这个聊天室，`manage` 表示能管理，例如群主和管理员。聊天室不存在、他没有加入或已经被移出时，都回答 `{ "access": false }`，不用说明是哪一种。
+- 每次查网站自己的数据，不要缓存。答复最多沿用 10 秒，开着的页面每分钟再核对一次。
+- 10 秒内没有答复时按打不开处理。出错时可以附上 `{ "error": { "code": "…", "message": "…" } }`，`message` 会显示给他。
+- 没有登记 `rooms` 的网站，聊天室里不能打开应用，其他功能不受影响。
+
+使用 SDK 时设置 `OnRoom`（TypeScript 是 `onRoom`）即可，`rooms` 会自动登记。
+
+机器人给出的应用链接是网站的地址加上 `#mofubot-app=…`，由那一页的[聊天窗口](../docs/widget.md#插件的按钮和应用)用本人的身份登录后打开。链接里没有凭据，转发给别人，看到的是别人自己的内容。
+
 ### 绑定其他平台的账号
 
 网站用户可以把[其他聊天平台](../docs/platforms.md)上的账号绑到自己名下，私聊时 MofuBot 就会想起他在网站上说过的事。网站提供一个登录后才能用的绑定页，登记网站时写明地址：

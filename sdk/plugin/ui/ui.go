@@ -17,10 +17,24 @@ type Nodes []Node
 
 // View 是整个界面。
 type View struct {
-	Title    string `json:"title,omitempty"`
+	Title string `json:"title,omitempty"`
+	// Nav 是应用里的几个部分，手机上排在底部。只用在 app。
+	Nav []NavItem `json:"nav,omitempty"`
+	// Tools 显示在最上面一行的右边，例如搜索。只用在 app。
+	Tools Nodes `json:"tools,omitempty"`
+	// Tone 是整页的底色，Dots 加上圆点。只用在有自己网页的 app，后台里不变。
+	Tone     string `json:"tone,omitempty" enum:"mint,lemon,lilac,pink,sky,muted"`
+	Dots     bool   `json:"dots,omitempty"`
 	Children Nodes  `json:"children"`
 	// Refresh 是多少秒后重新索取，0 表示不自动刷新，最短 5 秒。能推送时不要用它。
 	Refresh int `json:"refresh,omitempty"`
+}
+
+// NavItem 是应用的一个部分，To 是它的路径。现在的路径在它下面时显示成选中，几个都符合时取最长的。
+type NavItem struct {
+	Label string `json:"label" ui:"required"`
+	To    string `json:"to" ui:"required"`
+	Icon  string `json:"icon,omitempty"`
 }
 
 // 间距和尺寸只有几档，具体多大由 MofuBot 决定。

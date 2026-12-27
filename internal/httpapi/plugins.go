@@ -123,7 +123,7 @@ func (s *Server) pluginRoutes() {
 	s.screenRoutes(func(pattern string, h func(http.ResponseWriter, *http.Request, sdk.Viewer)) {
 		method, path, _ := strings.Cut(pattern, " ")
 		s.admin(method+" /v1/admin"+path, func(w http.ResponseWriter, r *http.Request) { h(w, r, sdk.Viewer{Audience: sdk.ForAdmin}) })
-	})
+	}, nil)
 	s.remove("DELETE /v1/admin/plugins/{id}", s.Plugins.Remove)
 	s.admin("GET /v1/admin/plugins/{id}/logs", func(w http.ResponseWriter, r *http.Request) {
 		lines, err := s.Plugins.Logs(r.PathValue("id"))

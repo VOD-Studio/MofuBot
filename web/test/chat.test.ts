@@ -31,7 +31,9 @@ test("移除后不再安排下一次提醒查询", async (t) => {
 	let asked = 0;
 	const api = {
 		signedIn: async () => true,
-		json: async () => {
+		json: async (_: string, path: string) => {
+			// 插件的入口和提醒一起查，不影响下一次什么时候查
+			if (path !== "/notices") return { screens: [] };
 			asked++;
 			return { conversation_id: "", next_in: 1 };
 		},

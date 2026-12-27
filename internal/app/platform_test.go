@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -42,6 +43,8 @@ type fakeTelegram struct {
 	settings map[string]any
 	children map[int]string
 	about    string
+	// members 是群里的人的状态，没有写的不在群里。
+	members map[string]string
 }
 
 func newFakeTelegram(t *testing.T) *fakeTelegram {
@@ -72,6 +75,11 @@ func (f *fakeTelegram) serve(w http.ResponseWriter, r *http.Request) {
 	switch method {
 	case "getMe":
 		_, _ = io.WriteString(w, `{"ok":true,"result":{"id":7,"is_bot":true,"first_name":"Mofu","username":"mofu_bot","can_read_all_group_messages":true}}`)
+	case "getChatMember":
+		f.mu.Lock()
+		status := f.members[in["user_id"].(string)]
+		f.mu.Unlock()
+		_, _ = fmt.Fprintf(w, `{"ok":true,"result":{"status":%q}}`, cmp.Or(status, "left"))
 	case "deleteWebhook", "sendChatAction":
 		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
 	case "getMyCommands":

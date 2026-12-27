@@ -15,7 +15,9 @@ const holes = (text: string) => [...new Set(text.match(/\{\d+/g))].sort().join()
 afterEach(() => use({ ui: {}, server: {} }));
 
 test("每一处文字都有译文，也没有多余的", () => {
-	const files = globSync(["admin/**/*.{ts,tsx}", "common/*.{ts,tsx}"], { cwd: src }).filter((f) => !f.endsWith("i18n.ts"));
+	const files = globSync(["admin/**/*.{ts,tsx}", "portal/**/*.{ts,tsx}", "common/*.{ts,tsx}"], { cwd: src }).filter(
+		(f) => !f.endsWith("i18n.ts"),
+	);
 	const ui = new Set(files.flatMap((file) => translate(readFileSync(src + file, "utf8"), file).messages));
 	for (const { name, table } of locales) {
 		for (const [part, wanted] of [

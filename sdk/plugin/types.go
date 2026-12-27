@@ -30,6 +30,8 @@ const (
 	MethodUIOpen  = "ui/open"
 	MethodUIAct   = "ui/act"
 	MethodUIClose = "ui/close"
+	// MethodAppCall 是独立前端用 host.call 发来的请求。
+	MethodAppCall = "app/call"
 	// MethodState 按需索取插件维护的角色状态快照，宿主按 ValidUntil 缓存。
 	MethodState = "state/snapshot"
 	// MethodDecide 在决定是否参与聊天之前征询插件的行为建议。
@@ -51,6 +53,8 @@ const (
 	MethodStorageWrite = "storage/write"
 	// MethodUIPush 更新已经打开的界面。
 	MethodUIPush = "ui/push"
+	// MethodHostLink 要一个能打开应用的网址。
+	MethodHostLink = "host/link"
 	// MethodHostStatePublish 发布或清除插件自己命名空间下的角色状态，不需要额外权限。
 	MethodHostStatePublish = "host/state.publish"
 	// MethodHostStateQuery 查询当前角色在各插件中的活跃状态，需要 state.read 权限。
@@ -65,7 +69,9 @@ const (
 const (
 	FeatureStorage = "storage/1"
 	// FeatureTree 是用组件树显示界面。
-	FeatureTree     = "ui.tree/1"
+	FeatureTree = "ui.tree/1"
+	// FeatureApp 是安装包里带着自己的前端，以及给网站和聊天室看的应用。
+	FeatureApp      = "ui.app/1"
 	FeatureState    = "state/1"
 	FeatureBehavior = "behavior/1"
 	FeatureVoice    = "voice/1"
