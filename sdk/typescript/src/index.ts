@@ -7,6 +7,7 @@ import {
 	type ChatCommandsRequest,
 	type ChatIncoming,
 	type ChatOutgoing,
+	type ChatPolicy,
 	type Confirmation,
 	type Document,
 	type FunctionSpec,
@@ -92,7 +93,8 @@ export interface MofuBotOptions {
 	onSong?: (request: SongRequest) => Promise<OriginalSong | null>;
 	/**
 	 * 查询、申请或撤回 MofuBot 在其他网站的权限，网站和别的网站互通时才需要。
-	 * 查询时返回互通的网站，申请和撤回时返回空数组即可，办不成时抛出 `SiteError`。
+	 * `list` 返回互通的网站，`room` 只返回指定网站和聊天室并带上 `room_id`。
+	 * 申请和撤回时返回空数组，不认识的动作要抛出 `SiteError`，不能按全站处理。
 	 */
 	onGrants?: (request: GrantsRequest) => Promise<GrantSite[]>;
 	onError?: (error: unknown, context: string) => void;
@@ -196,6 +198,16 @@ export class MofuBot {
 		}
 	}
 
+	/** 获得授权后仍需本人确认：发出第二张卡片，回传后继续用原 callId 提交结果 */
+	async awaitAsker(callId: string, confirmation: Confirmation): Promise<void> {
+		await this.#finish(callId, { status: "confirmation_required", confirmation });
+	}
+
+	/** 告知网站未能办成，例如原消息已撤回 */
+	async fail(callId: string, error: SiteError): Promise<void> {
+		await this.#finish(callId, { status: "error", error: { code: error.code, message: error.message } });
+	}
+
 	/** 回传需要确认的调用的最终结果 */
 	async complete(callId: string, content: unknown): Promise<void> {
 		await this.#finish(callId, { status: "ok", content });
@@ -209,6 +221,11 @@ export class MofuBot {
 	/** 转交一条聊天室消息 */
 	async chat(message: ChatIncoming): Promise<void> {
 		await this.#request("POST", "/v1/site/chat", message);
+	}
+
+	/** 在续办聊天室功能前读取当前设置。发话人的资格仍须由网站核对 */
+	async chatPolicy(): Promise<ChatPolicy> {
+		return (await this.#request("GET", "/v1/site/chat/policy", undefined)) as ChatPolicy;
 	}
 
 	/** 列出一个聊天室里现在能用的命令，用来在输入 / 时提示。结果随插件的安装和设置变化，不要长期保存 */

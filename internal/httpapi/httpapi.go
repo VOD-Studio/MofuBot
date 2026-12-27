@@ -306,6 +306,15 @@ func (s *Server) siteRoutes() {
 		}
 		noContent(w, r, s.Chat.Receive(r.Context(), current, in))
 	})
+	handle("GET /v1/site/chat/policy", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		config, err := s.Assistant.Settings.Get(r.Context(), current.ID)
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, protocol.ChatPolicy{Enabled: config.Chat.Enabled, AdminsOnly: config.Chat.AdminsOnly})
+	})
 	handle("POST /v1/site/chat/commands", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
 		var in protocol.ChatCommandsRequest
 		if !decode(w, r, 4<<10, &in) {
@@ -473,8 +482,10 @@ func (s *Server) adminRoutes() {
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 		go func() {
-			result, err := s.Broker.Do(ctx, broker.Request{SiteID: r.PathValue("id"), Function: *fn, Arguments: in.Arguments, Identity: in.Identity, UserID: "admin",
-				OnConfirmation: func(c protocol.Confirmation) { confirmation <- c }})
+			result, err := s.Broker.Do(ctx, broker.Request{
+				SiteID: r.PathValue("id"), Function: *fn, Arguments: in.Arguments, Identity: in.Identity, UserID: "admin",
+				OnConfirmation: func(c protocol.Confirmation) { confirmation <- c },
+			})
 			done <- outcome{result, err}
 		}()
 		select {
