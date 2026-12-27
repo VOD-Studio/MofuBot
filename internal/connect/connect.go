@@ -42,6 +42,8 @@ type Web struct {
 	assistant.Audience
 	// Read 允许打开网页。
 	Read bool `json:"read"`
+	// Images 让它也看网页里的图，需要能看图的模型。
+	Images bool `json:"images"`
 	// Search 是检索服务的种类，空表示不启用。
 	Search  string `json:"search"`
 	BaseURL string `json:"base_url"`
@@ -78,6 +80,8 @@ type Service struct {
 	Version string
 	// Source 是能联网的模型来源，可以为空。
 	Source Source
+	// See 用文字描述图片，图片使用 data URL。没有能看图的模型时返回空，可以不设置。
+	See func(ctx context.Context, siteID string, images []string) (string, error)
 	// Workspace 是外部智能体默认工作的文件夹。
 	Workspace string
 
@@ -363,7 +367,7 @@ func (s *Service) Tools(_ context.Context, scope assistant.Scope) []assistant.To
 	defer s.mu.Unlock()
 	var out []assistant.Tool
 	if s.settings.Web.Allows(scope) {
-		out = s.web.tools(online{s.settings.Web, s.Source, scope.SiteID, s.browser}, scope)
+		out = s.web.tools(online{s.settings.Web, s.Source, scope.SiteID, s.browser, s.See}, scope)
 	}
 	for _, v := range s.settings.Servers {
 		if c := s.servers[v.ID]; c != nil && v.Allows(scope) {

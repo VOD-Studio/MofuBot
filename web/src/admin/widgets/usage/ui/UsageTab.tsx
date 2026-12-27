@@ -4,12 +4,13 @@ import { cn } from "#admin/shared/lib/utils.ts";
 import { Digits } from "#admin/shared/ui/digits.tsx";
 import { Empty, Hint } from "#admin/shared/ui/display.tsx";
 import { Tape } from "#admin/shared/ui/icon.tsx";
-import { Card } from "#admin/shared/ui/page.tsx";
+import { Card, HeadActions } from "#admin/shared/ui/page.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
 import { about, number, yuan } from "#common/format.ts";
 import { type By, painter, slots, sum, trial } from "../lib/usage.ts";
 import { SPANS, USAGE_DAYS, type UsageFailure, type UsageRow, usageOf } from "../model/types.ts";
 import { Chart } from "./Chart.tsx";
+import { DayLimits } from "./DayLimits.tsx";
 import { Spending } from "./Entries.tsx";
 import { Failures } from "./Failures.tsx";
 
@@ -38,6 +39,9 @@ export function UsageTab() {
 	const failures = named(data.failures).filter((f) => !only || span === 1 || f.day === only.key);
 	return (
 		<>
+			<HeadActions>
+				<DayLimits />
+			</HeadActions>
 			<div className="flex flex-wrap items-start gap-3.5">
 				<p className="sr-only" aria-live="polite">
 					{label}，{calls} 次调用，{cost}

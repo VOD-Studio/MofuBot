@@ -1,9 +1,17 @@
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "../lib/utils.ts";
 import { Sheet, SheetContent, SheetTitle } from "./base/sheet.tsx";
 import { Icon, type IconName, Tape } from "./icon.tsx";
 import { Column, Scroll, useWide } from "./scroll.tsx";
 import { TONES, type Tone } from "./tone.ts";
+
+const Head = createContext<HTMLElement | null>(null);
+/** 放到标题栏右侧的操作，写在栏目里，跟着栏目出现和消失 */
+export const HeadActions = ({ children }: { children: ReactNode }) => {
+	const head = useContext(Head);
+	return head && createPortal(children, head);
+};
 
 /** 整个页面：标题行和内容。手机上标题直接写在格子布上，内容放在白卡片里 */
 export function Page({
@@ -22,6 +30,7 @@ export function Page({
 	view?: string;
 	children: ReactNode;
 }) {
+	const [head, setHead] = useState<HTMLElement | null>(null);
 	return (
 		<main className="flex min-w-0 flex-1 flex-col max-md:gap-5 max-md:px-2.5 max-md:pt-5 max-md:pb-32 md:my-4 md:mr-4 md:overflow-hidden md:rounded-[38px] md:bg-card md:shadow-[0_14px_30px_-14px_var(--shade)]">
 			<header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2.5 max-md:px-2.5 md:min-h-17.5 md:px-8 md:pt-6.5">
@@ -32,7 +41,10 @@ export function Page({
 					</h1>
 				</div>
 				{badge}
-				<div className="ml-auto flex max-w-full flex-wrap items-center gap-2.5">{actions}</div>
+				<div className="ml-auto flex max-w-full flex-wrap items-center gap-2.5">
+					{actions}
+					<div ref={setHead} className="contents" />
+				</div>
 			</header>
 			{/* 手机上跟着整个网页滚动，浏览器的地址栏才会收起来 */}
 			<Scroll
@@ -40,7 +52,7 @@ export function Page({
 				className="grow max-md:[&>.scroll-view]:overflow-visible"
 				inner="flex min-h-full min-w-0 flex-col gap-6 max-md:rounded-[34px] max-md:bg-card max-md:p-4 max-md:shadow-[0_14px_30px_-14px_var(--shade)] md:px-8 md:pt-5 md:pb-8"
 			>
-				{children}
+				<Head value={head}>{children}</Head>
 			</Scroll>
 		</main>
 	);

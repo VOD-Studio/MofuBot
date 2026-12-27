@@ -187,6 +187,11 @@ func (f *fetcher) tools(o online, scope assistant.Scope) []assistant.Tool {
 				if end < len(body) {
 					view["next_offset"] = end
 				}
+				if start == 0 {
+					if text := o.look(ctx, f, p.images); text != "" {
+						view["pictures"] = text
+					}
+				}
 				raw, err := json.Marshal(view)
 				return string(raw), err
 			},
@@ -269,6 +274,8 @@ func (o online) read(ctx context.Context, f *fetcher, target string) (*page, err
 type page struct {
 	title, url, text string
 	links            []string
+	// images 是正文里的图片地址，按出现的顺序。
+	images []string
 }
 
 func (f *fetcher) read(ctx context.Context, target string) (*page, error) {

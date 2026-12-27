@@ -46,13 +46,14 @@ export function WebCard({
 				</>
 			}
 		>
-			<div className="grid grid-cols-1 gap-x-9 sm:grid-cols-2">
+			<div className="grid grid-cols-1 gap-x-9 sm:grid-cols-2 2xl:grid-cols-3">
 				<Check
 					label="搜索"
 					value={web.search !== ""}
 					onChange={(on) => flip({ search: on ? (first?.id ?? "") : "", base_url: "", api_key: "" })}
 				/>
 				<Check label="读网页" value={web.read} onChange={(read) => flip({ read })} />
+				{web.read && <Check label="读网页里的图" value={web.images} onChange={(images) => flip({ images })} />}
 				<Check label="聊天室里也能联网" value={roomsOf(web) !== "off"} onChange={(on) => flip({ rooms: on ? ["*"] : [] })} />
 			</div>
 			<Hint>读过外面的内容之后，要改数据的操作都会先问本人。</Hint>

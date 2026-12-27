@@ -24,14 +24,14 @@ export function AddPage() {
 		<Page title="加一个地方" back={<Back />}>
 			<Columns className="lg:grid-cols-[minmax(0,1fr)_24rem] 2xl:grid-cols-[minmax(0,1fr)_30rem]">
 				<Column>
-					<Card title="去哪里">
+					<Card title="现在就能用">
 						<ul className="grid grid-cols-2 gap-3 pt-2 sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] sm:gap-3.5">
 							<Kind icon="site" label="网站" on={!kind} tone={5} robot={wanted}>
-								懂网站的内容，能替人办事
+								懂内容，能办事
 							</Kind>
 							{kinds.map((k, i) => (
 								<Kind key={k.id} id={k.id} icon={iconOf(k.id)} label={k.label} on={k === kind} tone={i + 1} robot={wanted}>
-									{k.help}
+									{k.brief}
 								</Kind>
 							))}
 						</ul>

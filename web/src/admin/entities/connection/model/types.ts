@@ -2,6 +2,8 @@ import type { Audience } from "#admin/entities/audience/model/audience.ts";
 
 export interface WebAccess extends Audience {
 	read: boolean;
+	/** 也看网页里的图 */
+	images: boolean;
 	search: string;
 	base_url: string;
 	api_key: string;

@@ -3,6 +3,8 @@ package connect
 import (
 	"io"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -41,6 +43,9 @@ func (p *page) parse(r io.Reader, base *url.URL) error {
 				return
 			case atom.Br:
 				b.WriteByte('\n')
+			case atom.Img:
+				p.picture(n, base)
+				return
 			case atom.A:
 				for _, a := range n.Attr {
 					if a.Key != "href" {
@@ -85,6 +90,33 @@ func (p *page) parse(r io.Reader, base *url.URL) error {
 	}
 	p.text = strings.Join(lines, "\n")
 	return nil
+}
+
+// maxFound 是一个网页里最多记下的图片数，前面几张可能取不到或太小。
+const maxFound = 12
+
+// picture 记下一张图片的地址。写明很小的是图标和统计用的像素，不看。
+func (p *page) picture(n *html.Node, base *url.URL) {
+	address := ""
+	for _, a := range n.Attr {
+		switch a.Key {
+		case "src":
+			if address == "" {
+				address = a.Val
+			}
+		case "data-src": // 滚动到才加载的图片，src 里是占位
+			address = a.Val
+		case "width", "height":
+			if size, err := strconv.Atoi(a.Val); err == nil && size < 100 {
+				return
+			}
+		}
+	}
+	u, err := base.Parse(strings.TrimSpace(address))
+	if err != nil || address == "" || (u.Scheme != "http" && u.Scheme != "https") || len(p.images) >= maxFound || slices.Contains(p.images, u.String()) {
+		return
+	}
+	p.images = append(p.images, u.String())
 }
 
 var blocks = map[atom.Atom]bool{
