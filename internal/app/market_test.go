@@ -160,10 +160,11 @@ func TestPluginVersions(t *testing.T) {
 	publish := func(list ...string) {
 		files["/index.json"] = []byte(`{"plugins":[{"id":"weather","name":"Weather","description":"Forecasts.","locales":{"zh":{"name":"天气","description":"天气预报"}},"versions":[` + strings.Join(list, ",") + `]}]}`)
 	}
-	list := []string{
+	list := make([]string, 0, 8) // 后面还要加一个版本
+	list = append(list,
 		release("1.0.0", "1.0.0", `,"date":"2026-10-28","notes":"First release.","notes_locales":{"zh":"第一个版本"}`, ""), release("1.10.0", "1.10.0", "", ""), release("1.9.0", "1.9.0", "", ""),
 		release("1.11.0-beta.1", "1.11.0-beta.1", "", ""), release("2.0.0", "2.0.0", `,"min_mofubot":"0.3.0"`, ""), release("1.8.0", "1.7.9", "", ""), `{"version":"1.7.0","download":"none.zip"}`,
-	}
+	)
 	publish(list...)
 	source := server.URL + "/index.json"
 	body, _ := json.Marshal(map[string][]string{"sources": {source}})
