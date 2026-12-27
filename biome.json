@@ -33,7 +33,7 @@
 		}
 	},
 	"files": {
-		"includes": ["**", "!**/*.md", "!**/dist"]
+		"includes": ["**", "!**/*.md", "!**/dist", "!sdk/typescript/test/ui-samples.ts"]
 	},
 	"overrides": [
 		{

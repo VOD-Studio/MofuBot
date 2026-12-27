@@ -26,6 +26,10 @@ const (
 	// MethodPage 在管理员打开插件带来的页面时索取内容，MethodAct 在点了页面里的按钮后调用。
 	MethodPage = "page/open"
 	MethodAct  = "page/act"
+	// MethodUIOpen 索取一个界面，MethodUIAct 执行里面的操作，MethodUIClose 是界面关掉后的通知。
+	MethodUIOpen  = "ui/open"
+	MethodUIAct   = "ui/act"
+	MethodUIClose = "ui/close"
 )
 
 // 插件调用 MofuBot 的方法。
@@ -35,6 +39,29 @@ const (
 	MethodHostGenerate = "host/generate"
 	MethodHostSearch   = "host/search"
 	MethodHostRender   = "host/render"
+	// 以下三个需要 storage 权限。
+	MethodStorageGet   = "storage/get"
+	MethodStorageList  = "storage/list"
+	MethodStorageWrite = "storage/write"
+	// MethodUIPush 更新已经打开的界面。
+	MethodUIPush = "ui/push"
+)
+
+// FeatureStorage 等是 MofuBot 提供的能力，插件离不开时写进 Manifest.Requires。
+const FeatureStorage = "storage/1"
+
+// 可以申请的权限。插件进程能自己联网和读写文件，权限只约束经过 MofuBot 的请求。
+const (
+	// PermissionStorage 保存自己的数据。
+	PermissionStorage = "storage"
+	// PermissionUsers 读取存在插件里的全部用户的数据，没有它时只能读写正在使用的人自己的。
+	PermissionUsers = "users.read"
+	// PermissionModels 使用后台配置的模型。
+	PermissionModels = "models"
+	// PermissionSearch 检索网站的公开内容。
+	PermissionSearch = "search"
+	// PermissionRender 把网页渲染成图片。
+	PermissionRender = "render"
 )
 
 // 可以声明的钩子。
@@ -67,6 +94,12 @@ type Manifest struct {
 	Network []string `json:"network,omitzero"`
 	// Protocol 是插件使用的协议版本。
 	Protocol int `json:"protocol"`
+	// Requires 是离不开的能力，例如 storage/1。缺少任何一项时装不了，并告诉管理员缺什么。
+	Requires []string `json:"requires,omitempty"`
+	// Permissions 是申请的权限，写了就只能用列出来的。省略时可以用 models、search 和 render。
+	Permissions []Permission `json:"permissions,omitzero"`
+	// DataVersion 是存储里数据格式的版本，改了格式就加一，需要 storage 权限。
+	DataVersion int `json:"data_version,omitempty"`
 	// Command 是启动命令，以 ./ 开头的程序相对插件目录查找。
 	Command []string `json:"command"`
 	// Platforms 按“系统/架构”覆盖 Command，用于同一个安装包支持多种平台。
@@ -75,6 +108,18 @@ type Manifest struct {
 	Config []ConfigField `json:"config,omitempty"`
 	// Pages 是插件给后台增加的页面。
 	Pages []PageInfo `json:"pages,omitempty"`
+	// UI 是插件的界面，出现在哪里、给谁看都写在里面。没有界面的插件不用写。
+	UI []UIInfo `json:"ui,omitempty"`
+}
+
+// Permission 是插件申请的一项权限。
+type Permission struct {
+	ID string `json:"id"`
+	// Reason 用英文说明为什么要，安装前给管理员看。
+	Reason  string            `json:"reason,omitempty"`
+	Locales map[string]string `json:"locales,omitempty"`
+	// Optional 表示管理员可以不给，有没有给看 InitializeParams.Granted。
+	Optional bool `json:"optional,omitempty"`
 }
 
 // ManifestText 是名称和说明的一种写法，没有写的沿用英文。
@@ -122,8 +167,15 @@ type InitializeParams struct {
 	Protocol int            `json:"protocol"`
 	Host     string         `json:"host"`
 	Config   map[string]any `json:"config"`
-	// DataDir 供插件保存自己的数据，升级和停用后保留。
+	// DataDir 供插件保存自己的数据，升级和停用后保留。能用存储时优先用存储，升级失败时会跟着换回去。
 	DataDir string `json:"data_dir"`
+	// Features 是这个 MofuBot 提供的能力。
+	Features []string `json:"features,omitempty"`
+	// Granted 是可以使用的权限。
+	Granted []string `json:"granted,omitempty"`
+	// MigrateFrom 不为空时，存储里还是这个版本的数据，插件要先改成清单里写的版本再返回。
+	// 返回错误时数据恢复原样。这期间可以指定 StorageRef.Owner，读写所有人的数据。
+	MigrateFrom *int `json:"migrate_from,omitempty"`
 }
 
 // Capabilities 是插件提供的能力，作为 initialize 的结果返回。
@@ -187,6 +239,8 @@ type Scope struct {
 	Admin    bool   `json:"admin,omitempty"`
 	Persona  string `json:"persona"`
 	Text     string `json:"text"`
+	// Call 代表这一次调用，读写这个人、聊天室或网站的数据时带上，调用结束后失效。Go 里不用管它。
+	Call string `json:"call,omitempty"`
 }
 
 // ToolParams 是 tool/call 的参数。

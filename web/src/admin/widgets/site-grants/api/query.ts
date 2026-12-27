@@ -1,9 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { read, refresh } from "#admin/shared/api/query.ts";
-import { nextGrantDeadline, ticketStatus } from "../model/permissions.ts";
+import { type Known, keepKnown, nextGrantDeadline, ticketStatus } from "../model/permissions.ts";
 import type { GrantSite } from "../model/types.ts";
 
+/** 离开页面再回来，查不到时也还能显示上次的结果 */
+const known = new Map<string, Known>();
+
+/** 读取权限。查不到时保留上次的结果，stale 是那次查到的时间 */
 export function useGrants<T>(path: string, scopes: (data: T) => readonly GrantSite[]) {
 	const query = useQuery({
 		...read<T>(path),
@@ -11,8 +15,13 @@ export function useGrants<T>(path: string, scopes: (data: T) => readonly GrantSi
 		refetchInterval: ({ state: { data } }) =>
 			data !== undefined && scopes(data).some(({ request }) => ticketStatus(request, Date.now()) === "pending") ? 15_000 : false,
 	});
+	const { data, dataUpdatedAt, isError } = query;
+	const sites = useMemo(
+		() => (data === undefined ? undefined : keepKnown(scopes(data), known, path, dataUpdatedAt)),
+		[data, dataUpdatedAt, path, scopes],
+	);
 	const [checkedAt, setCheckedAt] = useState(Date.now);
-	const deadline = query.data !== undefined ? nextGrantDeadline(scopes(query.data), checkedAt) : Infinity;
+	const deadline = sites ? nextGrantDeadline(sites, checkedAt) : Infinity;
 	useEffect(() => {
 		if (!Number.isFinite(deadline)) return;
 		const timer = window.setTimeout(
@@ -25,5 +34,5 @@ export function useGrants<T>(path: string, scopes: (data: T) => readonly GrantSi
 		);
 		return () => window.clearTimeout(timer);
 	}, [checkedAt, deadline, path]);
-	return query;
+	return { query, sites, stale: isError && data !== undefined ? dataUpdatedAt : undefined };
 }

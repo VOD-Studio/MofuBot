@@ -50,6 +50,7 @@ type Offer struct {
 	Homepage    string                         `json:"homepage"`
 	Network     []string                       `json:"network,omitzero"`
 	Pages       []plugin.PageInfo              `json:"pages,omitempty"`
+	Permissions []plugin.Permission            `json:"permissions,omitzero"`
 	// Capabilities 是装上以后会有的工具和命令，目录没有写时为空。
 	Capabilities plugin.Capabilities `json:"capabilities"`
 	// Release 是不挑版本时装的那一版，也是只写了一个版本的目录的写法。
@@ -230,7 +231,7 @@ func (m *Manager) AutoUpdate(ctx context.Context) error {
 		if err != nil || !v.Settings.AutoUpdate || o.Update == "" || o.Source == Bundled {
 			continue
 		}
-		if _, err := m.installOffer(ctx, o, o.Update, true); err != nil {
+		if _, err := m.installOffer(ctx, o, o.Update, wanted{auto: true}); err != nil {
 			slog.Warn("自动更新插件失败，继续使用原来的版本", "plugin", o.ID, "version", o.Update, "error", err)
 			continue
 		}
@@ -240,7 +241,8 @@ func (m *Manager) AutoUpdate(ctx context.Context) error {
 }
 
 // InstallOffer 安装 Market 列出的一个插件，已经装了的换成这一版。version 为空时装能装的最新一版。
-func (m *Manager) InstallOffer(ctx context.Context, source, id, version string) (View, error) {
+// restore 的意思见 Install。
+func (m *Manager) InstallOffer(ctx context.Context, source, id, version string, restore bool) (View, error) {
 	list, err := m.Market(ctx)
 	if err != nil {
 		return View{}, err
@@ -252,10 +254,10 @@ func (m *Manager) InstallOffer(ctx context.Context, source, id, version string) 
 	if source == Bundled {
 		return m.installBundled(ctx, id)
 	}
-	return m.installOffer(ctx, list.Plugins[i], cmp.Or(version, list.Plugins[i].Version), false)
+	return m.installOffer(ctx, list.Plugins[i], cmp.Or(version, list.Plugins[i].Version), wanted{restore: restore})
 }
 
-func (m *Manager) installOffer(ctx context.Context, o Offer, version string, auto bool) (View, error) {
+func (m *Manager) installOffer(ctx context.Context, o Offer, version string, want wanted) (View, error) {
 	i := slices.IndexFunc(o.Versions, func(r Release) bool { return r.Version == version })
 	if i < 0 {
 		return View{}, fmt.Errorf("%w: 目录里没有版本 %s", ErrInvalid, version)
@@ -271,7 +273,8 @@ func (m *Manager) installOffer(ctx context.Context, o Offer, version string, aut
 	if sum := sha256.Sum256(archive); !strings.EqualFold(hex.EncodeToString(sum[:]), r.SHA256) {
 		return View{}, fmt.Errorf("%w: 安装包与目录里的校验和不符，没有安装", ErrInvalid)
 	}
-	return m.install(ctx, wanted{source: o.Source, id: o.ID, version: version, auto: auto}, func(dir string) error { return unpack(archive, dir) })
+	want.source, want.id, want.version = o.Source, o.ID, version
+	return m.install(ctx, want, func(dir string) error { return unpack(archive, dir) })
 }
 
 func (m *Manager) installBundled(ctx context.Context, id string) (View, error) {
@@ -312,7 +315,7 @@ func (m *Manager) bundled() []Offer {
 			continue
 		}
 		out = append(out, Offer{Source: Bundled, ID: v.ID, Name: v.Name, Description: v.Description, Icon: v.Icon, Locales: v.Locales, Author: v.Author, Homepage: v.Homepage,
-			Network: v.Network, Pages: v.Pages, Capabilities: declared(filepath.Join(m.Bundle, v.ID)), Versions: []Release{{Version: v.Version}}, Release: Release{Version: v.Version}})
+			Network: v.Network, Pages: v.Pages, Permissions: v.Permissions, Capabilities: declared(filepath.Join(m.Bundle, v.ID)), Versions: []Release{{Version: v.Version}}, Release: Release{Version: v.Version}})
 	}
 	return out
 }

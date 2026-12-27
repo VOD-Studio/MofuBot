@@ -432,7 +432,7 @@ func TestChatUsesFunctionsOfferedWithTheMessage(t *testing.T) {
 	r.model.script(reply{tools: []toolUse{{"room_ask", `{}`}}}, reply{text: "还要本人点卡片"})
 	tell("小李", "@Mofu 处理好了吗", "", functions)
 	r.next()
-	if seen := r.model.lastMessages(); !strings.Contains(seen, "还在等他点卡片") || len(called) != 0 {
+	if seen := r.model.lastMessages(); !strings.Contains(seen, "还在等他在卡片上答复") || len(called) != 0 {
 		t.Fatalf("授权后应等本人，不得再次调用：%s", seen)
 	}
 	r.model.script(reply{text: "办好了"})
@@ -526,7 +526,7 @@ func TestChatReportsWhatWasDecided(t *testing.T) {
 	if len(asked) != 0 {
 		t.Fatal("还在等确认时不应再发一张卡片")
 	}
-	if seen := r.model.lastMessages(); !strings.Contains(seen, "还在等他点卡片上的“同意”") || !strings.Contains(seen, "没有再发一张") {
+	if seen := r.model.lastMessages(); !strings.Contains(seen, "还在等他在卡片上答复") || !strings.Contains(seen, "没有再发一张") {
 		t.Errorf("应知道卡片还没有处理：%s", seen)
 	}
 

@@ -36,6 +36,8 @@
 - `icon` 是[后台图标](../../web/src/admin/shared/ui/icons.ts)的名称，省略时用首字母代替。
 - `network` 列出会联系的域名，不联网写 `[]`。安装前会给管理员看，不作限制；省略时显示作者没有说明。
 - `min_mofubot` 是能运行它的最低 MofuBot 版本，低于它时装不了。
+- `requires` 是离不开的能力，例如 `["storage/1"]`，缺少时装不了，并告诉管理员缺哪一项。比 0.2.21 旧的版本不认识这个字段，要同时写 `min_mofubot`。
+- `permissions` 是申请的[权限](#权限)，`data_version` 是[存储](#保存数据)里数据格式的版本。
 - 配置项的 `help` 收在标题旁的问号里，不看就会填错的提醒写在 `note`，它一直显示。
 
 - `id` 安装后不变。从同一来源安装同一 `id` 的新包即为升级，设置与数据保留；来源不同时先停用并清空配置。
@@ -78,7 +80,7 @@
 
 - `download` 可以写相对地址。缺少标识、校验和或版本的不会列出，下载内容与校验和、标识或版本号不符时不会安装。
 - 版本号按[语义化版本](https://semver.org/lang/zh-CN/)比较，不必排好顺序。带连字符的（如 `1.2.0-beta.1`）是测试版，不会自动装上。
-- 每个版本可以写 `min_mofubot`。`name`、`icon`、`network`、`pages` 等与 `plugin.json` 相同。
+- 每个版本可以写 `min_mofubot`。`name`、`icon`、`network`、`permissions`、`pages` 等与 `plugin.json` 相同。
 - `capabilities` 用来在安装前告诉管理员会多出哪些工具和命令，内容与 `initialize` 的结果相同，省略时不显示。也可以把它存成 `capabilities.json` 放进安装包，停用时后台仍能列出用法。
 - 只有一个版本时，可以省略 `versions`，把 `version`、`download` 和 `sha256` 直接写在插件上。
 
@@ -124,7 +126,90 @@ zip -j toolbox.zip plugin examples/plugin-toolbox/plugin.json
 | `after` 钩子 | 回答保存后执行，聊天室里是发出之后 |
 | 模型来源 | 出现在后台“能力 → 模型”的来源种类中，支持流式输出、工具调用与内容检索用的文本向量 |
 
-钩子超过 5 秒没有结果会被跳过，工具和命令的上限是 2 分钟。插件能看到用户在该网站的标识、名称和对话内容，拿不到登录凭据。保存个人数据时用 `speaker` 区分：`owner` 在聊天室里是整个聊天室。
+钩子超过 5 秒没有结果会被跳过，工具和命令的上限是 2 分钟。插件能看到用户在该网站的标识、名称和对话内容，拿不到登录凭据。自己写文件保存个人数据时用 `speaker` 区分：`owner` 在聊天室里是整个聊天室。用[存储](#保存数据)时不用自己区分。
+
+## 保存数据
+
+申请 `storage` 权限后，数据交给 MofuBot 保存。它按正在处理的这次调用决定数据归谁，插件拿不到、也改不了别人的：
+
+```go
+type Show struct {
+	Title   string
+	Watched int
+}
+
+var shows = plugin.Collection[Show]{Name: "shows", Scope: plugin.PerUser}
+
+func watch(ctx context.Context, args string, _ plugin.Scope) (plugin.Result, error) {
+	err := shows.Update(ctx, host, args, func(s *Show) error { s.Watched++; return nil })
+	return plugin.Result{Text: "记下了"}, err
+}
+```
+
+`host` 在 `Init` 里收到。要把工具、命令或钩子收到的 `ctx` 原样传进去，这次调用结束后它就失效。
+
+| `Scope` | 归谁 | 什么时候能用 |
+| --- | --- | --- |
+| `PerUser` | 说话的人，窗口和聊天室里是同一份 | 处理调用时 |
+| `PerRoom` | 聊天室 | 处理聊天室里的调用时 |
+| `PerSite` | 网站 | 处理调用时 |
+| `PerPlugin` | 插件自己 | 随时 |
+
+- `Update` 读出来改过再写回，期间被别处改过会重新执行一次，不会丢掉别人的改动。`change` 返回错误时不写。
+- 一条最多 1 MB，每个人最多 8 MB，一个插件最多 512 MB。列表每页最多 500 条，用 `next` 翻页。
+- `All` 列出所有归属的数据，给定时整理这类后台工作用。读所有人的数据需要 `users.read` 权限。
+- 停用和升级后保留，卸载时删除，也会放进后台的备份。
+
+### 改数据格式
+
+改了格式就把 `data_version` 加一，并写 `Migrate`。升级后第一次启动时先执行它，再执行 `Init`：
+
+```go
+Migrate: func(ctx context.Context, h *plugin.Host, from int, p plugin.InitializeParams) error {
+	list, next, err := shows.All(ctx, h, "")
+	// 逐条改好，用 shows.PutFor(ctx, h, e.Owner, e.Key, v) 写回，next 不为空时继续
+},
+```
+
+- 执行前 MofuBot 会留一份底，返回错误或超过 5 分钟时恢复原样，并换回旧版。
+- `from` 是 0 时表示以前没有用过存储，可以把 `data_dir` 里的旧文件搬进来。旧文件别删，换回旧版时还要用。
+- 管理员换回读不了新格式的旧版时，要先同意恢复到升级前，之后的记录会丢掉。最多留 3 份底。
+- 第一次安装时不执行。只加可以省略的字段不用改版本。
+
+自己写在 `data_dir` 里的文件不会跟着留底和恢复。
+
+## 权限
+
+```json
+"permissions": [
+	{ "id": "storage", "reason": "Keeps each person's shows.", "locales": { "zh": "保存每个人追的番。" } },
+	{ "id": "models", "optional": true, "reason": "Writes a short recap." }
+]
+```
+
+| 权限 | 可以做什么 |
+| --- | --- |
+| `storage` | 保存数据 |
+| `users.read` | 读取存在这个插件里的所有人的数据，没有它时只能读写正在使用的人自己的 |
+| `models` | 用后台配置的模型，即 `host/generate` |
+| `search` | 检索网站的公开内容，即 `host/search` |
+| `render` | 把网页渲染成图片，即 `host/render` |
+
+- 写了 `permissions` 就只能用列出来的，没有权限的请求会失败。省略时可以用后三项。
+- `optional` 的权限默认没有，管理员给了才有，启动时从 `granted` 得知。
+- 新版比现在多要了必需的权限，或 `network` 里多了网站时，不会自动更新，要管理员手动更新。
+- 权限只约束经过 MofuBot 的请求。插件进程可以自己联网和读写文件，联网写在 `network` 里告诉管理员。
+
+## 测试
+
+`plugintest` 在测试里按真正的协议运行插件，数据也真的保存，不用安装：
+
+```go
+s := plugintest.Start(t, newPlugin(), plugintest.Options{Config: map[string]any{"sides": 6}})
+got, err := s.Command(t.Context(), plugin.Scope{SiteID: "site", Speaker: "user:1"}, "memo", "周六浇水")
+```
+
+用同一个 `StoreDir` 运行两次可以检查重启后的数据，写上 `MigrateFrom` 可以检查更新数据格式。完整的例子见 [`examples/plugin-toolbox/main_test.go`](../../examples/plugin-toolbox/main_test.go)。
 
 ## 后台页面
 
@@ -152,23 +237,114 @@ Pages: []plugin.PageHandler{{
 
 每一块可以有图片、标题、文字、数字、进度条、列表、表单和按钮。`lang` 是后台正在用的语言，文字按它写好再返回。点按钮时调用 `page/act`，带上 `action`、`value` 和这一块表单里填的内容，返回更新后的整个页面；`notice` 是执行后的一句提示，`confirm` 会先问一遍再执行。`refresh` 让页面定时重新索取，最短 5 秒。页面只有后台管理员能打开。完整示例见 [`plugins/checkin/page.go`](../../plugins/checkin/page.go)。
 
+## 组件界面
+
+> 协议、类型和测试工具已经可以用，后台和聊天窗口还不会显示这种界面。做好之前写法可能改变，要给人用的先写上面的后台页面。做好后 `features` 里会有 `ui.tree/1`。
+
+上面的后台页面适合看状态和做简单配置。需要自己安排布局、分页、筛选、弹窗，或让每个用户看到自己的内容时，用 `ui`：
+
+```json
+"ui": [
+  { "id": "sources", "at": "settings", "audience": "admin", "title": "Feeds", "locales": { "zh": "订阅源" } },
+  { "id": "shows", "at": "app", "audience": "user", "title": "Shows", "locales": { "zh": "追番" } }
+]
+```
+
+`at` 是出现的位置，`audience` 是给谁看，两者分开选。先想清楚要不要界面：只有命令和工具的插件不用写；再复杂的配置也放在 `settings`，不占导航；有独立业务的才用 `app`，每种观众最多一个，里面用路径分页。
+
+| `at` | 位置 | `audience` |
+| --- | --- | --- |
+| `settings` | 插件详情的设置 | `admin` |
+| `app` | 独立的应用 | `admin` 或 `user` |
+| `overview.card` | 概览的小组件 | `admin` |
+| `robot.tab` | 机器人编辑页的一栏 | `admin` |
+| `chat.toolbar` | 聊天窗口输入框旁的工具 | `user` |
+| `message.menu` | 聊天窗口里一条消息的菜单 | `user` |
+
+界面是一棵组件树，类型在 [`ui`](ui/nodes.go) 里，不同的插件可以摆成完全不同的样子：
+
+```go
+UI: []plugin.UIHandler{{
+	ID: "shows",
+	Open: func(ctx context.Context, r plugin.UIRequest) (ui.View, error) {
+		day := r.Param("day", "6")
+		var posters ui.Nodes
+		for _, s := range airing(day) {
+			posters = append(posters, ui.Press{ID: s.ID, Label: s.Name, Action: ui.Action{To: "/show/" + s.ID}, Children: ui.Nodes{
+				ui.Image{Src: ui.Source("remote:" + s.Poster), Ratio: "2:3"},
+				ui.Text{Text: s.Name, Style: "title", Lines: 2},
+			}})
+		}
+		return ui.View{Children: ui.Nodes{
+			ui.Tabs{ID: "day", Param: "day", Value: day, Items: week},
+			ui.Grid{Min: "poster", Children: posters},
+		}}, nil
+	},
+	Act: act,
+}},
+```
+
+### 谁记住什么
+
+| 内容 | 谁负责 |
+| --- | --- |
+| 在哪一页、选中哪一项、筛选、排序、页码 | 地址。控件写上 `Param`，点了就改地址并重新 `Open`，插件从 `r.Param` 读取，所以能返回、刷新和分享 |
+| 滚动位置、没提交的表单、打开的弹窗 | 浏览器 |
+| 业务数据 | 插件，用上面的[保存数据](#保存数据) |
+| 是谁在看 | MofuBot 认证后写在 `r.Viewer`，浏览器自报的不算 |
+
+一个进程同时服务所有人，不要用全局变量记“现在选了哪一个”，不然甲的选择会出现在乙那里。
+
+`user` 界面要登录才能打开，并且遵守插件“谁能用”的设置，每次操作都重新检查。`admin` 界面不代表任何用户，读写 `PerUser`、`PerSite` 和 `PerRoom` 的数据会失败，管理员因此看不到别人的私人数据。
+
+### 操作和更新
+
+`Action` 说明点下之后做什么，只写一项：`Do` 交给 `Act`，`To` 换路径，`Set` 改地址参数，`Open` 打开弹窗，`Href` 打开外面的网址。`Act` 返回的 `ui.Reply` 可以只换掉几个节点（`Ops`，按 ID 找）、提示一句（`Toast`）、标出表单哪一项不对（`Errors`），或重新索取整个界面（`Reload`）。
+
+- 换路径时没做完的 `Open` 会取消，后来的结果不会被先前的盖掉。`Open` 里不要改数据。
+- 双击和断线重试只执行一次。操作开始后，即使浏览器关了也会做完。
+- 每个插件同时处理 32 个界面请求，每人 8 个，再多的会提示稍等。一次操作最多 20 秒。更久的先返回一个 `ui.Job`，在后台做，用 `host.Push` 更新进度。
+- 数据变了用 `host.Push` 通知开着的界面。更新几个人时只能用 `Reload`，让每个人各自索取，免得把一个人的内容推给别人。
+- 界面关掉、5 分钟没人看、不能再用或插件停用时会收起来，前三种会调用 `Close`。
+
+### 上限
+
+超过上限的界面整个不显示，插件的日志里会写明是哪个节点。
+
+| 内容 | 上限 |
+| --- | --- |
+| 嵌套 | 24 层 |
+| 节点 | 4000 个 |
+| 一个列表 | 500 项，更多的用 `Paging` 分页 |
+| 编码后 | 1 MB |
+| 一次局部更新 | 200 处 |
+| 直接写在 `Source` 里的图片 | 256 KB，更大的放进安装包或写 `remote:` |
+
+外面的图片写成 `remote:https://…`，由 MofuBot 代取，访客的地址不会给到对方。文字都当作普通文字，Markdown 里的 HTML 不会执行。
+
+`plugintest` 的 `Open` 和 `Act` 可以按某个人的身份打开和操作界面，并做同样的检查，例子见 [`plugintest_test.go`](plugintest/plugintest_test.go)。用 TypeScript 写插件时，类型在 `@mofubot/sdk/ui`，由 Go 的类型生成。
+
 ## 协议
 
 其他语言按以下约定实现即可。消息是 [JSON-RPC 2.0](https://www.jsonrpc.org/specification)，通过标准输入输出传输，每条占一行，UTF-8 编码，不超过 32 MB。标准输出只能用于通信，日志写到标准错误。标准输入关闭时应退出。
 
-字段定义以 [`types.go`](types.go) 为准。
+字段定义以 [`types.go`](types.go) 为准，组件界面的在 [`interface.go`](interface.go) 和 [`ui`](ui/nodes.go)。
 
 | 方向 | 方法 | 作用 |
 | --- | --- | --- |
-| 到插件 | `initialize` | 第一个请求，携带配置与数据目录，20 秒内返回提供的能力 |
+| 到插件 | `initialize` | 第一个请求，携带配置、数据目录、`features`（MofuBot 有的能力）和 `granted`（可以用的权限），20 秒内返回提供的能力。有 `migrate_from` 时要先更新数据格式，时限是 5 分钟 |
 | 到插件 | `tool/call`、`command/run` | 返回 `{"text": "…", "image": "data:image/png;base64,…"}`，图片的 data URL 不超过 4 MB，太大或格式不对时使用者会看到没有发出来 |
 | 到插件 | `page/open`、`page/act` | 只发给声明了页面的插件，返回整个页面 |
+| 到插件 | `ui/open`、`ui/act` | 只发给声明了 `ui` 的插件，前者返回整棵组件树，后者返回要改的地方 |
+| 到插件 | `ui/close`（通知） | 界面关掉了 |
 | 到插件 | `hook/before`、`hook/context`、`hook/after` | 只发给声明了对应钩子的插件 |
 | 到插件 | `model/generate`、`model/embed` | 只发给提供模型来源的插件 |
 | 到 MofuBot | `model/delta`（通知） | `model/generate` 期间的流式增量，用 `stream` 对应到请求 |
 | 到 MofuBot | `host/generate` | 用后台配置的“判断与整理”模型完成一次调用 |
 | 到 MofuBot | `host/search` | 检索网站的公开内容 |
 | 到 MofuBot | `host/render` | 把 HTML 渲染成图片，返回 `{"image": "data:image/jpeg;base64,…"}`，后台没有配置浏览器时返回错误 |
+| 到 MofuBot | `storage/get`、`storage/list`、`storage/write` | 读写数据。`scope` 是 `plugin`、`site`、`room` 或 `user`，后三种要带上收到的 `scope.call`。`storage/write` 一次最多写 100 条，要么全部写入要么都不写；没有 `value` 表示删除；带 `rev` 时只在没有被改过时才写，否则返回错误码 `-32010` |
+| 到 MofuBot | `ui/push` | 更新开着的界面，返回 `{"reached": 2}` |
 | 双向 | `$/cancel`（通知） | 参数 `{"id": …}`，对方不再需要该请求的结果，仍须应答 |
 
 返回错误时，`error.message` 会作为失败原因交给模型或用户，不要写入密钥。

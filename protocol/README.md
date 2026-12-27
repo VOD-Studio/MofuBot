@@ -406,7 +406,7 @@ MofuBot 把副歌换成人设的声音，录好后（通常几分钟到十几分
     {
       "id": "b.example",
       "name": "小镇广播",
-      "rooms": [{ "id": "r1", "name": "花友群" }],
+      "rooms": [{ "id": "r1", "name": "花友群", "pending_until": "2026-01-08T00:00:00Z" }],
       "functions": [
         { "name": "member.kick", "title": "移出成员", "description": "把人移出聊天室", "granted": true, "permanent": true },
         { "name": "post.create", "title": "发公告", "confirm": true, "site_only": true }
@@ -415,6 +415,7 @@ MofuBot 把副歌换成人设的声音，录好后（通常几分钟到十几分
         "status": "pending",
         "functions": ["post.create"],
         "reason": "想帮忙发新歌公告",
+        "requested_by": "阿禾",
         "created_at": "2026-01-01T00:00:00Z",
         "expires_at": "2026-01-08T00:00:00Z"
       }
@@ -435,6 +436,9 @@ MofuBot 把副歌换成人设的声音，录好后（通常几分钟到十几分
 - 某个网站查不到时仍然列出它，用 `problem` 说明原因，不影响其他网站。最多列出 200 个网站，每个最多 100 项功能。
 - `status` 是 `pending`、`approved`、`rejected`、`withdrawn` 或 `expired`，只有 `pending` 表示还在等答复。
 - `functions[].expires_at` 是授权到期时间，`permanent: true` 表示直到被收回；都不传时期限未知。`site_only: true` 表示只能申请全站权限。`request.expires_at` 是答复期限，不是授权期限。
+- `rooms[].pending_until` 是该群待答复申请的期限，后台据此标出还在等答复的群。没有待答复的申请，或要逐群询问对方才知道时省略。
+- `request.requested_by` 是发起申请的人显示的名字，`request.retry_at` 是被拒绝后可以再次申请的时间，不知道时都省略。
+- `request.continue_until` 是申请背后那件事的截止时间：此前获准会接着办，之后获准只对以后有效。不会接着办时省略。
 - 不支持的动作应返回错误，不能把群查询或撤回当成全站操作。`request`、`withdraw` 不接受 `room_id`。不提供 `rooms` 的旧网站仍可使用全站视图。
 - 授权和操作资格由网站决定。后台没有申请不是不能使用，见[在群里按需授权](#在群里按需授权)。
 

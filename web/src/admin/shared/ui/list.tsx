@@ -14,6 +14,7 @@ export function Item({
 	media,
 	title,
 	hint,
+	tag,
 	end,
 	selected,
 	onClick,
@@ -21,6 +22,8 @@ export function Item({
 	media?: ReactNode;
 	title: ReactNode;
 	hint?: ReactNode;
+	/** 说明下面的标记，用于需要留意的情况 */
+	tag?: ReactNode;
 	end?: ReactNode;
 	selected: boolean;
 	onClick: () => void;
@@ -31,12 +34,13 @@ export function Item({
 				type="button"
 				aria-pressed={selected}
 				onClick={onClick}
-				className="relative flex h-18 w-full items-center gap-3.5 rounded-3xl px-3.5 text-left transition-colors not-aria-pressed:hover:bg-off"
+				className="relative flex min-h-18 w-full items-center gap-3.5 rounded-3xl px-3.5 py-2.5 text-left transition-colors not-aria-pressed:hover:bg-off"
 			>
 				{media}
 				<span className="min-w-0 flex-1">
 					<span className="block truncate font-cute text-lg/6.5">{title}</span>
 					{hint && <span className="block truncate text-mut text-sm">{hint}</span>}
+					{tag && <span className="mt-1 block">{tag}</span>}
 				</span>
 				{end}
 			</button>

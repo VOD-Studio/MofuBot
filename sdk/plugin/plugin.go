@@ -41,12 +41,16 @@ type PageHandler struct {
 
 // Plugin 汇总插件提供的能力，不需要的字段留空。
 type Plugin struct {
+	// Migrate 把存储里的数据从 from 版改成清单里的 data_version，在 Init 之前执行。from 为 0 表示还没有用过存储，
+	// 可以在这时把 DataDir 里的旧文件搬进来。返回错误时存储恢复原样，正在升级的话会换回旧版。
+	Migrate func(ctx context.Context, h *Host, from int, p InitializeParams) error
 	// Init 在其他能力可用之前执行，返回错误会使启动失败并显示在后台。
 	Init     func(ctx context.Context, h *Host, p InitializeParams) error
 	Tools    []Tool
 	Commands []Command
 	Models   []Model
 	Pages    []PageHandler
+	UI       []UIHandler
 	Before   func(ctx context.Context, s Scope) (BeforeResult, error)
 	Context  func(ctx context.Context, s Scope) (string, error)
 	After    func(ctx context.Context, s Scope, reply string) error
@@ -141,6 +145,14 @@ func (p *Plugin) handle(ctx context.Context, h *Host, method string, raw json.Ra
 		if err != nil {
 			return nil, err
 		}
+		if in.MigrateFrom != nil {
+			if p.Migrate == nil {
+				return nil, errors.New("插件没有说明怎么更新保存的数据")
+			}
+			if err := p.Migrate(ctx, h, *in.MigrateFrom, in); err != nil {
+				return nil, fmt.Errorf("更新保存的数据: %w", err)
+			}
+		}
 		if p.Init != nil {
 			if err := p.Init(ctx, h, in); err != nil {
 				return nil, err
@@ -156,7 +168,7 @@ func (p *Plugin) handle(ctx context.Context, h *Host, method string, raw json.Ra
 		if i < 0 {
 			return nil, notFound("工具", in.Name)
 		}
-		return p.Tools[i].Run(ctx, in.Arguments, in.Scope)
+		return p.Tools[i].Run(during(ctx, in.Scope), in.Arguments, in.Scope)
 	case MethodCommand:
 		in, err := decode[CommandParams](raw)
 		if err != nil {
@@ -166,12 +178,13 @@ func (p *Plugin) handle(ctx context.Context, h *Host, method string, raw json.Ra
 		if i < 0 {
 			return nil, notFound("命令", in.Name)
 		}
-		return p.Commands[i].Run(ctx, in.Args, in.Scope)
+		return p.Commands[i].Run(during(ctx, in.Scope), in.Args, in.Scope)
 	case MethodBefore, MethodContext, MethodAfter:
 		in, err := decode[HookParams](raw)
 		if err != nil {
 			return nil, err
 		}
+		ctx = during(ctx, in.Scope)
 		switch {
 		case method == MethodBefore && p.Before != nil:
 			return p.Before(ctx, in.Scope)
@@ -223,6 +236,46 @@ func (p *Plugin) handle(ctx context.Context, h *Host, method string, raw json.Ra
 			return nil, errors.New("这个页面没有按钮可以执行")
 		}
 		return run(ctx, in)
+	}
+	return p.handleUI(ctx, method, raw)
+}
+
+func (p *Plugin) handleUI(ctx context.Context, method string, raw json.RawMessage) (any, error) {
+	find := func(id string) (UIHandler, error) {
+		i := slices.IndexFunc(p.UI, func(v UIHandler) bool { return v.ID == id })
+		if i < 0 {
+			return UIHandler{}, notFound("界面", id)
+		}
+		return p.UI[i], nil
+	}
+	switch method {
+	case MethodUIOpen, MethodUIAct:
+		in, err := decode[UIRequest](raw)
+		if err != nil {
+			return nil, err
+		}
+		v, err := find(in.UI)
+		if err != nil {
+			return nil, err
+		}
+		ctx = during(ctx, Scope{Call: in.Call})
+		if method == MethodUIOpen {
+			return v.Open(ctx, in)
+		}
+		if v.Act == nil {
+			return nil, errors.New("这个界面没有可以执行的操作")
+		}
+		return v.Act(ctx, in)
+	case MethodUIClose:
+		in, err := decode[UICloseParams](raw)
+		if err != nil {
+			return nil, err
+		}
+		if v, err := find(in.UI); err == nil && v.Close != nil {
+			// 通知在读取循环里处理，不能让它拖住后面的消息。
+			go v.Close(in.Instance)
+		}
+		return nil, nil
 	}
 	return nil, notFound("方法", method)
 }

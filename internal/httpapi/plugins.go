@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/VOD-Studio/mofubot/internal/plugin"
 	sdk "github.com/VOD-Studio/mofubot/sdk/plugin"
@@ -19,7 +20,7 @@ func (s *Server) pluginRoutes() {
 			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "安装包过大或上传中断")
 			return
 		}
-		v, err := s.Plugins.Install(r.Context(), archive)
+		v, err := s.Plugins.Install(r.Context(), archive, r.URL.Query().Get("restore") == "1")
 		respond(w, r, v, err)
 	})
 	save(s, "PUT /v1/admin/plugins/{id}", 256<<10, func(ctx context.Context, r *http.Request, in plugin.Settings) (plugin.View, error) {
@@ -46,8 +47,10 @@ func (s *Server) pluginRoutes() {
 		ID     string `json:"id"`
 		// Version 为空时装能装的最新一版。
 		Version string `json:"version"`
+		// Restore 同意换回升级前留的底，丢掉之后的记录。
+		Restore bool `json:"restore"`
 	}) (plugin.View, error) {
-		return s.Plugins.InstallOffer(ctx, in.Source, in.ID, in.Version)
+		return s.Plugins.InstallOffer(ctx, in.Source, in.ID, in.Version, in.Restore)
 	})
 	s.admin("GET /v1/admin/plugins/{id}/pages/{page}", func(w http.ResponseWriter, r *http.Request) {
 		v, err := s.Plugins.Page(r.Context(), r.PathValue("id"), sdk.PageParams{Page: r.PathValue("page"), Lang: r.URL.Query().Get("lang")})
@@ -56,6 +59,10 @@ func (s *Server) pluginRoutes() {
 	save(s, "POST /v1/admin/plugins/{id}/pages/{page}", 256<<10, func(ctx context.Context, r *http.Request, in sdk.PageParams) (sdk.Page, error) {
 		in.Page = r.PathValue("page")
 		return s.Plugins.Page(ctx, r.PathValue("id"), in)
+	})
+	s.screenRoutes(func(pattern string, h func(http.ResponseWriter, *http.Request, sdk.Viewer)) {
+		method, path, _ := strings.Cut(pattern, " ")
+		s.admin(method+" /v1/admin"+path, func(w http.ResponseWriter, r *http.Request) { h(w, r, sdk.Viewer{Audience: sdk.ForAdmin}) })
 	})
 	s.remove("DELETE /v1/admin/plugins/{id}", s.Plugins.Remove)
 	s.admin("GET /v1/admin/plugins/{id}/logs", func(w http.ResponseWriter, r *http.Request) {

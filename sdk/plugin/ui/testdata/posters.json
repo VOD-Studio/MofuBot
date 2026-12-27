@@ -1,0 +1,31 @@
+{
+	"title": "本周放送",
+	"children": [
+		{
+			"type": "tabs",
+			"id": "day",
+			"param": "day",
+			"value": "6",
+			"items": [{ "value": "5", "label": "周五" }, { "value": "6", "label": "周六", "note": "8" }]
+		},
+		{
+			"type": "grid",
+			"id": "shows",
+			"min": "poster",
+			"gap": "m",
+			"children": [
+				{
+					"type": "press",
+					"id": "s400602",
+					"label": "葬送的芙莉莲",
+					"action": { "to": "/show/400602" },
+					"children": [
+						{ "type": "image", "src": "remote:https://img.example.com/400602.jpg", "alt": "", "ratio": "2:3" },
+						{ "type": "text", "text": "葬送的芙莉莲", "style": "title", "lines": 2 },
+						{ "type": "progress", "value": 0.57, "label": "看到 16 / 28" }
+					]
+				}
+			]
+		}
+	]
+}

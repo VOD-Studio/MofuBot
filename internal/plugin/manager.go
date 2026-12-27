@@ -26,6 +26,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/llm"
 	"github.com/VOD-Studio/mofubot/internal/logs"
 	"github.com/VOD-Studio/mofubot/internal/models"
+	"github.com/VOD-Studio/mofubot/internal/pluginstore"
 	"github.com/VOD-Studio/mofubot/internal/rpc"
 	"github.com/VOD-Studio/mofubot/internal/secret"
 	"github.com/VOD-Studio/mofubot/internal/store"
@@ -58,6 +59,8 @@ type Settings struct {
 	// AutoUpdate 有新版时自己更新，换回旧版后关闭。Beta 表示更新和版本列表里包括测试版。
 	AutoUpdate bool `json:"auto_update"`
 	Beta       bool `json:"beta"`
+	// Granted 是管理员给了的可选权限，保存时为空表示不改。
+	Granted []string `json:"granted"`
 }
 
 // View 是后台看到的插件。
@@ -86,6 +89,11 @@ type instance struct {
 	// cancel 停止守护循环，stopped 在循环完全退出后关闭。
 	cancel  context.CancelFunc
 	stopped chan struct{}
+	// first 在第一次尝试启动有了结果后关闭，之后 firstErr 才能读，成功时为空。
+	first    chan struct{}
+	firstErr error
+	// migrating 表示插件正在更新数据格式。
+	migrating bool
 }
 
 // Manager 管理全部插件。
@@ -99,6 +107,8 @@ type Manager struct {
 	MarketAge time.Duration
 	// Render 把 HTML 渲染成 JPEG。
 	Render func(ctx context.Context, html string, width int) ([]byte, error)
+	// Data 保存插件的数据。
+	Data *pluginstore.Store
 
 	db   *store.DB
 	box  *secret.Box
@@ -110,6 +120,10 @@ type Manager struct {
 	mu      sync.Mutex
 	items   map[string]*instance
 	streams map[string]func(llm.Delta)
+	calls   map[string]plugin.Scope
+	screens map[string]*screen
+	// asking 是插件和每个人没做完的界面请求数。
+	asking  map[string]int
 	next    int
 	indexes map[string]index
 }
@@ -120,7 +134,7 @@ func NewManager(db *store.DB, box *secret.Box, dataDir string, m *models.Service
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"),
+	return &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"), Data: pluginstore.New(filepath.Join(base, "plugin-store")), calls: map[string]plugin.Scope{}, screens: map[string]*screen{}, asking: map[string]int{},
 		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}}, nil
 }
 
@@ -148,7 +162,7 @@ func (m *Manager) Open(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		m.add(manifest, source, s)
+		m.add(manifest, source, s, true)
 	}
 	return nil
 }
@@ -165,13 +179,16 @@ func (m *Manager) Close() {
 		wg.Go(func() { m.stop(i) })
 	}
 	wg.Wait()
+	if err := m.Data.Close(); err != nil {
+		slog.Error("关闭插件的数据失败", "error", err)
+	}
 }
 
 func (m *Manager) load(ctx context.Context, id string) (s Settings, source string, err error) {
-	s = Settings{Audience: assistant.Audience{Access: assistant.AccessAll, Sites: []string{}, People: []string{}}, Config: map[string]any{}}
-	var sites, people, rooms, config string
-	err = m.db.Read.QueryRowContext(ctx, `SELECT enabled, access, sites, people, rooms, config, source, auto_update, beta FROM plugins WHERE id = ?`, id).
-		Scan(&s.Enabled, &s.Access, &sites, &people, &rooms, &config, &source, &s.AutoUpdate, &s.Beta)
+	s = Settings{Audience: assistant.Audience{Access: assistant.AccessAll, Sites: []string{}, People: []string{}}, Config: map[string]any{}, Granted: []string{}}
+	var sites, people, rooms, config, optional string
+	err = m.db.Read.QueryRowContext(ctx, `SELECT enabled, access, sites, people, rooms, config, source, auto_update, beta, granted FROM plugins WHERE id = ?`, id).
+		Scan(&s.Enabled, &s.Access, &sites, &people, &rooms, &config, &source, &s.AutoUpdate, &s.Beta, &optional)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, "", nil
 	}
@@ -181,7 +198,7 @@ func (m *Manager) load(ctx context.Context, id string) (s Settings, source strin
 	if config, err = m.box.Open(config); err != nil {
 		return s, source, fmt.Errorf("读取插件 %s 的配置: %w", id, err)
 	}
-	if err := errors.Join(json.Unmarshal([]byte(sites), &s.Sites), json.Unmarshal([]byte(people), &s.People), json.Unmarshal([]byte(rooms), &s.Rooms)); err != nil {
+	if err := errors.Join(json.Unmarshal([]byte(sites), &s.Sites), json.Unmarshal([]byte(people), &s.People), json.Unmarshal([]byte(rooms), &s.Rooms), json.Unmarshal([]byte(optional), &s.Granted)); err != nil {
 		return s, source, err
 	}
 	if config != "" {
@@ -194,23 +211,25 @@ func (m *Manager) store(ctx context.Context, id, source string, s Settings) erro
 	sites, err1 := json.Marshal(s.Sites)
 	people, err2 := json.Marshal(s.People)
 	rooms, err3 := json.Marshal(s.Rooms)
+	optional, err4 := json.Marshal(append([]string{}, s.Granted...))
 	config, err := json.Marshal(s.Config)
-	if err = errors.Join(err, err1, err2, err3); err != nil {
+	if err = errors.Join(err, err1, err2, err3, err4); err != nil {
 		return err
 	}
-	_, err = m.db.Write.ExecContext(ctx, `INSERT INTO plugins (id, enabled, access, sites, people, rooms, config, source, auto_update, beta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err = m.db.Write.ExecContext(ctx, `INSERT INTO plugins (id, enabled, access, sites, people, rooms, config, source, auto_update, beta, granted, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, access = excluded.access, sites = excluded.sites, people = excluded.people, rooms = excluded.rooms, config = excluded.config, source = excluded.source,
-			auto_update = excluded.auto_update, beta = excluded.beta`,
-		id, s.Enabled, s.Access, string(sites), string(people), string(rooms), m.box.Seal(string(config)), source, s.AutoUpdate, s.Beta, time.Now().Unix())
+			auto_update = excluded.auto_update, beta = excluded.beta, granted = excluded.granted`,
+		id, s.Enabled, s.Access, string(sites), string(people), string(rooms), m.box.Seal(string(config)), source, s.AutoUpdate, s.Beta, string(optional), time.Now().Unix())
 	return err
 }
 
-func (m *Manager) add(manifest *plugin.Manifest, source string, s Settings) *instance {
+// add 登记插件，start 为假时先不启动。
+func (m *Manager) add(manifest *plugin.Manifest, source string, s Settings, start bool) *instance {
 	i := &instance{manifest: manifest, source: source, settings: s, logs: &logs.Buffer{Limit: logLines, Stamp: true}, state: StateStopped, caps: declared(filepath.Join(m.dir, manifest.ID))}
 	m.mu.Lock()
 	m.items[manifest.ID] = i
 	m.mu.Unlock()
-	if s.Enabled {
+	if s.Enabled && start {
 		m.start(i)
 	}
 	return i
@@ -237,7 +256,7 @@ func (m *Manager) set(i *instance, state, message string, p *process) {
 // start 启动守护循环。调用方持有 change。
 func (m *Manager) start(i *instance) {
 	ctx, cancel := context.WithCancel(context.Background())
-	i.cancel, i.stopped = cancel, make(chan struct{})
+	i.cancel, i.stopped, i.first = cancel, make(chan struct{}), make(chan struct{})
 	m.set(i, StateStarting, "", nil)
 	go func() {
 		defer close(i.stopped)
@@ -259,15 +278,15 @@ func (m *Manager) stop(i *instance) {
 func (m *Manager) supervise(ctx context.Context, i *instance) {
 	id := i.manifest.ID
 	defer m.unregister(id)
+	defer m.closeScreens(id)
 	failures := 0
 	for ctx.Err() == nil {
 		m.set(i, StateStarting, "", nil)
 		started := time.Now()
-		p, err := launch(ctx, filepath.Join(m.dir, id), i.manifest, plugin.InitializeParams{
-			Protocol: plugin.ProtocolVersion, Host: "mofubot/" + m.Version, Config: withDefaults(i.manifest, i.settings.Config), DataDir: filepath.Join(m.data, id),
-		}, i.logs, m.serve)
+		p, err := m.launch(ctx, i)
 		if err == nil {
 			m.set(i, StateRunning, "", p)
+			report(i, nil)
 			m.register(i.manifest, p.caps.Models)
 			i.logs.Note("已启动，版本 %s", i.manifest.Version)
 			select {
@@ -292,6 +311,7 @@ func (m *Manager) supervise(ctx context.Context, i *instance) {
 		i.logs.Note("%s", err)
 		slog.Warn("插件异常", "plugin", id, "failures", failures, "error", err)
 		m.set(i, StateFailed, err.Error(), nil)
+		report(i, err)
 		if failures >= maxFailures {
 			i.logs.Note("连续 %d 次失败，不再自动重启", failures)
 			return
@@ -301,6 +321,69 @@ func (m *Manager) supervise(ctx context.Context, i *instance) {
 		case <-time.After(time.Second << (failures - 1)):
 		}
 	}
+}
+
+// report 记下第一次启动的结果，以后的不再管。只在守护循环里调用。
+func report(i *instance, err error) {
+	select {
+	case <-i.first:
+	default:
+		i.firstErr = err
+		close(i.first)
+	}
+}
+
+// settled 等第一次启动有结果，没有启动成功时返回原因。调用方持有 change，且插件已启用。
+func (i *instance) settled() error {
+	<-i.first
+	return i.firstErr
+}
+
+// launch 启动插件。保存的数据格式比清单里的旧时，先留底再让插件更新，没有成功就恢复原样。
+func (m *Manager) launch(ctx context.Context, i *instance) (*process, error) {
+	id := i.manifest.ID
+	params := plugin.InitializeParams{
+		Protocol: plugin.ProtocolVersion, Host: "mofubot/" + m.Version, Config: withDefaults(i.manifest, i.settings.Config), DataDir: filepath.Join(m.data, id),
+		Features: features, Granted: granted(i.manifest, i.settings.Granted),
+	}
+	serve := func(ctx context.Context, method string, raw json.RawMessage) (any, error) {
+		return m.serve(ctx, i, method, raw)
+	}
+	run := func(timeout time.Duration) (*process, error) {
+		return launch(ctx, filepath.Join(m.dir, id), i.manifest, params, timeout, i.logs, serve)
+	}
+	from, err := m.Data.Version(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	switch want := i.manifest.DataVersion; {
+	case from == want:
+		return run(initTimeout)
+	case from > want:
+		return nil, errors.New("保存的数据是更新的版本留下的，这个版本读不了")
+	}
+	saved, err := m.Data.Snapshot(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	params.MigrateFrom = &from
+	m.migrating(i, true)
+	p, err := run(migrateTimeout)
+	m.migrating(i, false)
+	if err == nil {
+		if err = m.Data.SetVersion(ctx, id, i.manifest.DataVersion); err == nil {
+			i.logs.Note("数据格式已从版本 %d 更新到 %d", from, i.manifest.DataVersion)
+			return p, nil
+		}
+		p.stop()
+	}
+	return nil, errors.Join(err, m.Data.Undo(id, saved))
+}
+
+func (m *Manager) migrating(i *instance, v bool) {
+	m.mu.Lock()
+	i.migrating = v
+	m.mu.Unlock()
 }
 
 func withDefaults(manifest *plugin.Manifest, values map[string]any) map[string]any {
@@ -366,8 +449,10 @@ func (m *Manager) Logs(id string) ([]string, error) {
 }
 
 // Install 安装或升级上传的插件。新插件默认停用，由管理员填写配置后启用；升级保留设置与数据。
-func (m *Manager) Install(ctx context.Context, archive []byte) (View, error) {
-	return m.install(ctx, wanted{source: Uploaded}, func(dir string) error { return unpack(archive, dir) })
+//
+// 换成读不了现有数据的旧版时，restore 表示换回升级前留的底，否则不安装。
+func (m *Manager) Install(ctx context.Context, archive []byte, restore bool) (View, error) {
+	return m.install(ctx, wanted{source: Uploaded, restore: restore}, func(dir string) error { return unpack(archive, dir) })
 }
 
 // wanted 说明要装的是什么。id 和 version 不为空时，安装包里的必须与它们相同。
@@ -375,11 +460,14 @@ type wanted struct {
 	source, id, version string
 	// auto 表示不是管理员点的，新版本有没填的必填配置时先不换，免得停用正在用的插件。
 	auto bool
+	// restore 表示旧版读不了现在的数据时，换回升级前留的底，之后的记录会丢掉。
+	restore bool
 }
 
 // install 安装 fill 放进文件夹里的插件。
 //
 // 标识相同但来源不同的可能是别人写的另一个插件，不能拿到原来的配置和密钥，也不能直接运行。
+// 正在运行的插件换版本后启动不了时，程序、设置和数据都换回原来的。
 func (m *Manager) install(ctx context.Context, want wanted, fill func(dir string) error) (View, error) {
 	m.change.Lock()
 	defer m.change.Unlock()
@@ -421,7 +509,29 @@ func (m *Manager) install(ctx context.Context, want wanted, fill func(dir string
 	}
 	old, _ := m.get(manifest.ID)
 	if !sameOrigin(old, from, want.source, manifest.Author) {
-		s.Config, s.Enabled, s.AutoUpdate, s.Beta = map[string]any{}, false, false, false
+		s.Config, s.Enabled, s.AutoUpdate, s.Beta, s.Granted = map[string]any{}, false, false, false, []string{}
+	}
+	if old != nil && want.auto {
+		if list := more(old.manifest, manifest, s.Granted); len(list) > 0 {
+			return View{}, fmt.Errorf("%w: 新版要的更多，需要管理员手动更新：%s", ErrInvalid, strings.Join(list, "、"))
+		}
+	}
+	s.Granted = allowOptional(manifest, s.Granted)
+	stored, err := m.Data.Version(ctx, manifest.ID)
+	if err != nil {
+		return View{}, err
+	}
+	backup := ""
+	if stored > manifest.DataVersion {
+		if backup, err = m.Data.Readable(manifest.ID, manifest.DataVersion); err != nil {
+			return View{}, err
+		}
+		if backup == "" {
+			return View{}, fmt.Errorf("%w: 这个版本读不了现在保存的数据，也没有升级前留的底", ErrInvalid)
+		}
+		if !want.restore {
+			return View{}, fmt.Errorf("%w: 这个版本读不了现在保存的数据，要换的话会恢复到升级前，之后的记录会丢掉", ErrInvalid)
+		}
 	}
 	if old != nil && newer(old.manifest.Version, manifest.Version) {
 		// 换回旧版说明新版不合用，不能过一会儿又升上去。
@@ -434,20 +544,59 @@ func (m *Manager) install(ctx context.Context, want wanted, fill func(dir string
 		// 新版本增加了必填配置，先停用，等管理员补齐。
 		s.Enabled = false
 	}
+	if old == nil && !m.Data.Exists(manifest.ID) && manifest.DataVersion > 0 {
+		// 新装的没有旧数据，不用更新格式。
+		if err := m.Data.SetVersion(ctx, manifest.ID, manifest.DataVersion); err != nil {
+			return View{}, err
+		}
+	}
+	// 换到一半不能停下来，否则程序、设置和数据会对不上。
+	ctx = context.WithoutCancel(ctx)
 	if err := m.store(ctx, manifest.ID, want.source, s); err != nil {
 		return View{}, err
 	}
+	worked := false
 	if old != nil {
+		if old.settings.Enabled && old.settled() == nil {
+			m.mu.Lock()
+			worked = old.state != StateFailed
+			m.mu.Unlock()
+		}
 		m.stop(old)
 	}
-	target := filepath.Join(m.dir, manifest.ID)
-	if err := os.Rename(target, filepath.Join(temporary, "old")); err != nil && !errors.Is(err, os.ErrNotExist) {
+	target, previous := filepath.Join(m.dir, manifest.ID), filepath.Join(temporary, "old")
+	if err := os.Rename(target, previous); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return View{}, err
 	}
 	if err := os.Rename(fresh, target); err != nil {
-		return View{}, errors.Join(err, os.Rename(filepath.Join(temporary, "old"), target))
+		return View{}, errors.Join(err, os.Rename(previous, target))
 	}
-	i := m.add(manifest, want.source, s)
+	latest := ""
+	if backup != "" {
+		if latest, err = m.Data.Snapshot(ctx, manifest.ID); err == nil {
+			err = m.Data.Restore(manifest.ID, backup)
+		}
+	}
+	i := m.add(manifest, want.source, s, err == nil)
+	if err == nil && worked && s.Enabled {
+		err = i.settled()
+	}
+	if err != nil && worked {
+		m.stop(i)
+		if latest != "" {
+			err = errors.Join(err, m.Data.Undo(manifest.ID, latest))
+		}
+		if undo := errors.Join(m.store(ctx, manifest.ID, old.source, old.settings), os.RemoveAll(target), os.Rename(previous, target)); undo != nil {
+			return View{}, errors.Join(err, undo)
+		}
+		back := m.add(old.manifest, old.source, old.settings, true)
+		back.logs.Note("版本 %s 没有启动成功，已换回：%s", manifest.Version, err)
+		_ = back.settled() // 等它起来再答复，后台才不会显示成停着
+		return View{}, fmt.Errorf("%w: 新版没有启动成功，已换回 %s：%w", ErrInvalid, old.manifest.Version, err)
+	}
+	if err != nil {
+		return View{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return view(i), nil
@@ -483,6 +632,10 @@ func (m *Manager) Save(ctx context.Context, id string, s Settings) (View, error)
 	if s.Config, err = mergeConfig(i.manifest, i.settings.Config, s.Config); err != nil {
 		return View{}, err
 	}
+	if s.Granted == nil {
+		s.Granted = i.settings.Granted
+	}
+	s.Granted = allowOptional(i.manifest, s.Granted)
 	if s.Enabled {
 		if err := required(i.manifest, s.Config); err != nil {
 			return View{}, err
@@ -492,13 +645,18 @@ func (m *Manager) Save(ctx context.Context, id string, s Settings) (View, error)
 		return View{}, err
 	}
 	m.mu.Lock()
-	restart := s.Enabled != i.settings.Enabled || i.state == StateFailed || !reflect.DeepEqual(s.Config, i.settings.Config)
+	restart := s.Enabled != i.settings.Enabled || i.state == StateFailed || !reflect.DeepEqual(s.Config, i.settings.Config) || !slices.Equal(s.Granted, i.settings.Granted)
 	m.mu.Unlock()
 	if restart {
 		m.stop(i)
 	}
 	m.mu.Lock()
 	i.settings = s
+	for _, v := range m.screens {
+		if v.plugin == id && !allows(i, v.viewer) {
+			m.closeScreen(v, true)
+		}
+	}
 	m.mu.Unlock()
 	if restart && s.Enabled {
 		m.start(i)
@@ -576,11 +734,14 @@ func (m *Manager) Remove(ctx context.Context, id string) error {
 	m.mu.Lock()
 	delete(m.items, id)
 	m.mu.Unlock()
-	return errors.Join(os.RemoveAll(filepath.Join(m.dir, id)), os.RemoveAll(filepath.Join(m.data, id)))
+	return errors.Join(m.Data.Remove(id), os.RemoveAll(filepath.Join(m.dir, id)), os.RemoveAll(filepath.Join(m.data, id)))
 }
 
 // serve 处理插件发来的请求。
-func (m *Manager) serve(ctx context.Context, method string, raw json.RawMessage) (any, error) {
+func (m *Manager) serve(ctx context.Context, i *instance, method string, raw json.RawMessage) (any, error) {
+	if err := m.permitted(i, method); err != nil {
+		return nil, err
+	}
 	invalid := func(err error) error { return &rpc.Error{Code: rpc.CodeInvalidParams, Message: err.Error()} }
 	switch method {
 	case plugin.MethodDelta:
@@ -589,7 +750,7 @@ func (m *Manager) serve(ctx context.Context, method string, raw json.RawMessage)
 			return nil, invalid(err)
 		}
 		m.mu.Lock()
-		emit := m.streams[in.Stream]
+		emit := m.streams[i.manifest.ID+"/"+in.Stream]
 		m.mu.Unlock()
 		if emit != nil {
 			emit(in.Delta)
@@ -632,6 +793,10 @@ func (m *Manager) serve(ctx context.Context, method string, raw json.RawMessage)
 			out = append(out, plugin.Hit{ID: h.ID, Title: h.Title, URL: h.URL, Excerpt: h.Excerpt})
 		}
 		return out, nil
+	case plugin.MethodStorageGet, plugin.MethodStorageList, plugin.MethodStorageWrite:
+		return m.storage(ctx, i, method, raw)
+	case plugin.MethodUIPush:
+		return m.pushUI(i.manifest.ID, raw)
 	}
 	return nil, &rpc.Error{Code: rpc.CodeMethodNotFound, Message: "不支持的方法 " + method}
 }

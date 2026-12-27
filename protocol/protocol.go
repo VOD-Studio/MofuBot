@@ -451,6 +451,8 @@ func (r GrantsResult) Validate() error {
 type GrantRoom struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// PendingUntil 是本群申请的答复期限，没有待答复的申请时为空。不确定时留空，不要为此逐群询问对方网站。
+	PendingUntil *time.Time `json:"pending_until,omitempty"`
 }
 
 // GrantSite 是一个互通的网站，以及 MofuBot 在那里的权限。
@@ -499,6 +501,12 @@ type GrantTicket struct {
 	Reason    string      `json:"reason,omitempty"`
 	CreatedAt time.Time   `json:"created_at"`
 	ExpiresAt time.Time   `json:"expires_at"`
+	// RequestedBy 是发起申请的人显示的名字，不知道时省略。
+	RequestedBy string `json:"requested_by,omitempty"`
+	// ContinueUntil 是申请背后那件事的截止时间：此前获准会接着办，之后只对以后有效。不会接着办时省略。
+	ContinueUntil *time.Time `json:"continue_until,omitempty"`
+	// RetryAt 是被拒绝后可以再次申请的时间，不知道时省略。
+	RetryAt *time.Time `json:"retry_at,omitempty"`
 }
 
 // SongRequest 是有人在聊天室里点的一首歌，MofuBot 想要它的原曲来翻唱。

@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/VOD-Studio/mofubot/sdk/plugin"
@@ -35,13 +34,39 @@ type toolbox struct {
 	sides    int
 	fortunes []string
 	zone     *time.Location
-	file     string
-
-	mu    sync.Mutex
-	notes map[string][]string // 键为说话的人，不同用户的备忘互相不可见
+	host     *plugin.Host
 }
 
-func (b *toolbox) init(_ context.Context, _ *plugin.Host, p plugin.InitializeParams) error {
+// memos 是每个人自己的备忘，都放在 memoKey 这一条里。
+var memos = plugin.Collection[[]string]{Name: "memos", Scope: plugin.PerUser}
+
+const memoKey = "all"
+
+// migrate 把 1.4.2 之前写在文件里的备忘搬进存储，文件里的键是“网站/说话的人”。文件留着，换回旧版时还能用。
+func migrate(ctx context.Context, h *plugin.Host, _ int, p plugin.InitializeParams) error {
+	raw, err := os.ReadFile(filepath.Join(p.DataDir, "notes.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var notes map[string][]string
+	if err := json.Unmarshal(raw, &notes); err != nil {
+		return err
+	}
+	for key, list := range notes {
+		if site, who, ok := strings.Cut(key, "/"); ok && len(list) > 0 {
+			if err := memos.PutFor(ctx, h, plugin.Owner{SiteID: site, ID: who}, memoKey, list); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (b *toolbox) init(_ context.Context, h *plugin.Host, p plugin.InitializeParams) error {
+	b.host = h
 	sides, _ := p.Config["sides"].(float64)
 	b.sides = max(int(sides), 2)
 	fortunes, _ := p.Config["fortunes"].(string)
@@ -51,15 +76,7 @@ func (b *toolbox) init(_ context.Context, _ *plugin.Host, p plugin.InitializePar
 	}
 	hours, _ := p.Config["zone"].(float64)
 	b.zone = time.FixedZone("", int(hours*3600))
-	b.file, b.notes = filepath.Join(p.DataDir, "notes.json"), map[string][]string{}
-	raw, err := os.ReadFile(b.file)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(raw, &b.notes)
+	return nil
 }
 
 func (b *toolbox) roll(_ context.Context, raw json.RawMessage, _ plugin.Scope) (plugin.Result, error) {
@@ -95,47 +112,38 @@ func (b *toolbox) fortune(s plugin.Scope, now time.Time) string {
 	return b.fortunes[binary.BigEndian.Uint64(sum[:])%uint64(len(b.fortunes))]
 }
 
-func (b *toolbox) addNote(_ context.Context, raw json.RawMessage, s plugin.Scope) (plugin.Result, error) {
+func (b *toolbox) addNote(ctx context.Context, raw json.RawMessage, s plugin.Scope) (plugin.Result, error) {
 	var in struct{ Text string }
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return plugin.Result{}, err
 	}
-	return b.save(in.Text, s)
+	return b.save(ctx, in.Text, s)
 }
 
-func (b *toolbox) save(text string, s plugin.Scope) (plugin.Result, error) {
+func (b *toolbox) save(ctx context.Context, text string, s plugin.Scope) (plugin.Result, error) {
 	switch text = strings.TrimSpace(text); {
 	case s.Speaker == "":
 		return plugin.Result{}, errors.New("不知道是谁要记备忘")
 	case text == "":
 		return plugin.Result{}, errors.New("备忘内容不能为空")
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	key := s.SiteID + "/" + s.Speaker
-	if len(b.notes[key]) >= maxNotes {
-		return plugin.Result{}, fmt.Errorf("最多记 %d 条，先用“/memo del 序号”去掉几条", maxNotes)
-	}
-	b.notes[key] = append(b.notes[key], text)
-	return plugin.Result{Text: "已记下"}, b.write()
+	return plugin.Result{Text: "已记下"}, memos.Update(ctx, b.host, memoKey, func(list *[]string) error {
+		if len(*list) >= maxNotes {
+			return fmt.Errorf("最多记 %d 条，先用“/memo del 序号”去掉几条", maxNotes)
+		}
+		*list = append(*list, text)
+		return nil
+	})
 }
 
-// write 保存全部备忘，中途断电也不会留下半个文件。调用方持有 mu。
-func (b *toolbox) write() error {
-	data, err := json.Marshal(b.notes)
-	if err != nil {
-		return err
+func (b *toolbox) listNotes(ctx context.Context, _ json.RawMessage, s plugin.Scope) (plugin.Result, error) {
+	var notes []string
+	if s.Speaker != "" {
+		var err error
+		if notes, _, err = memos.Get(ctx, b.host, memoKey); err != nil {
+			return plugin.Result{}, err
+		}
 	}
-	if err := os.WriteFile(b.file+".new", data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(b.file+".new", b.file)
-}
-
-func (b *toolbox) listNotes(_ context.Context, _ json.RawMessage, s plugin.Scope) (plugin.Result, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	notes := b.notes[s.SiteID+"/"+s.Speaker]
 	if len(notes) == 0 {
 		return plugin.Result{Text: "还没有备忘"}, nil
 	}
@@ -153,17 +161,16 @@ func (b *toolbox) memo(ctx context.Context, args string, s plugin.Scope) (plugin
 	}
 	m := removal.FindStringSubmatch(args)
 	if m == nil {
-		return b.save(args, s)
+		return b.save(ctx, args, s)
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	key := s.SiteID + "/" + s.Speaker
 	n, _ := strconv.Atoi(m[1])
-	if n < 1 || n > len(b.notes[key]) {
-		return plugin.Result{}, errors.New("没有这一条，发 /memo 看序号")
-	}
-	b.notes[key] = slices.Delete(b.notes[key], n-1, n)
-	return plugin.Result{Text: "删掉了"}, b.write()
+	return plugin.Result{Text: "删掉了"}, memos.Update(ctx, b.host, memoKey, func(list *[]string) error {
+		if n < 1 || n > len(*list) {
+			return errors.New("没有这一条，发 /memo 看序号")
+		}
+		*list = slices.Delete(*list, n-1, n)
+		return nil
+	})
 }
 
 // dice 是 /dice 命令，写法与跑团习惯相同，例如 2d20+3。
@@ -195,10 +202,12 @@ func decodeToolArguments(raw json.RawMessage, dst any) error {
 	return nil
 }
 
-func main() {
+func main() { newPlugin().Serve() }
+
+func newPlugin() *plugin.Plugin {
 	b := &toolbox{}
-	(&plugin.Plugin{
-		Init: b.init,
+	return &plugin.Plugin{
+		Migrate: migrate, Init: b.init,
 		Tools: []plugin.Tool{
 			{ToolInfo: plugin.ToolInfo{Name: "roll", Title: "Roll dice", Locales: map[string]string{"zh": "掷骰子", "ja": "サイコロを振る"}, ReadOnly: true, Description: "掷出真正随机的骰子。需要随机数时也可以使用。",
 				Parameters: json.RawMessage(`{"type":"object","properties":{"count":{"type":"integer","minimum":1,"maximum":20},"sides":{"type":"integer","minimum":2},"bonus":{"type":"integer","description":"加在合计上的数，可以是负数"}}}`)}, Run: b.roll},
@@ -220,5 +229,5 @@ func main() {
 			{CommandInfo: plugin.CommandInfo{Name: "convert", Aliases: []string{"换算"}, Description: "Convert common units, for example /convert 5 km m", Locales: map[string]string{"zh": "换算常用单位，例如 /convert 5 km m", "ja": "単位を換算。例：/convert 5 km m"}}, Run: convertCommand},
 			{CommandInfo: plugin.CommandInfo{Name: "choose", Aliases: []string{"选择"}, Description: "Pick one of several options, for example /choose tea | coffee", Locales: map[string]string{"zh": "从多个候选中随机选一个，例如 /choose 茶 | 咖啡", "ja": "候補から一つ選ぶ。例：/choose お茶 | コーヒー"}}, Run: chooseCommand},
 		},
-	}).Serve()
+	}
 }
