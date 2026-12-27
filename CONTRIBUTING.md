@@ -40,9 +40,9 @@ make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 | Check repository rules | 仓库边界、工作流、更新文件和版本递增、检查计划、提交说明和 PR 标题。改完 PR 标题后重跑这个任务 |
 | Go and SDK | Go 测试与静态检查，用 TypeScript SDK 连一次真正的服务，本地是 `make test-go test-sdk lint-go` |
 | Web and site | 全部 TypeScript 的类型与格式检查，后台和官网的测试，本地是 `make lint-web test-web` |
-| Test the cover service | 翻唱服务的测试 |
+| Test the cover service | 翻唱服务的测试；改动 `cover/` 的 PR 还会试建镜像，离线检查模型加载接口 |
 | Build the image | 核对镜像内的版本和构建提交，启动服务并检查健康状态 |
-| Scan dependencies | 发现依赖漏洞时提醒；扫描工具运行出错会拦截合并 |
+| Scan dependencies | 检查 Go 和整个 pnpm 工作区（包括官网构建依赖），发现依赖漏洞时提醒；扫描工具运行出错会拦截合并 |
 
 ## 官网
 
