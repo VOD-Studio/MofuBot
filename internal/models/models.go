@@ -118,6 +118,8 @@ type Model struct {
 	Retired string `json:"retired,omitempty"`
 	// Levels 是能选的思考档位，由浅到深，不清楚时为空。只用于读取。
 	Levels []string `json:"levels,omitempty"`
+	// Speech 是语音模型的演绎能力设置（情绪指令、音频标签、表现力与语言），由后台管理。
+	Speech llm.SpeechCapabilities `json:"speech,omitempty"`
 }
 
 // Service 是模型配置与调用的入口。
@@ -403,8 +405,8 @@ func (s *Service) SaveModel(ctx context.Context, m Model) (*Model, error) {
 		}
 		m.ID, m.PriceListed, m.PriceWritten = newID(), false, 0
 		list()
-		_, err = s.db.Write.ExecContext(ctx, `INSERT INTO models (id, provider_id, name, model, max_tokens, vision, thinking, extra, price_input, price_output, price_cached, price_written, price_listed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			m.ID, m.ProviderID, m.Name, m.Model, m.MaxTokens, m.Vision, m.Thinking, jsonText(m.Extra), m.PriceInput, m.PriceOutput, m.PriceCached, m.PriceWritten, m.PriceListed, time.Now().Unix())
+		_, err = s.db.Write.ExecContext(ctx, `INSERT INTO models (id, provider_id, name, model, max_tokens, vision, thinking, extra, speech, price_input, price_output, price_cached, price_written, price_listed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			m.ID, m.ProviderID, m.Name, m.Model, m.MaxTokens, m.Vision, m.Thinking, jsonText(m.Extra), jsonText(m.Speech), m.PriceInput, m.PriceOutput, m.PriceCached, m.PriceWritten, m.PriceListed, time.Now().Unix())
 	} else {
 		old, err := s.model(ctx, m.ID)
 		if err != nil {
@@ -430,8 +432,8 @@ func (s *Service) SaveModel(ctx context.Context, m Model) (*Model, error) {
 			m.PriceWritten = old.PriceWritten
 		}
 		list()
-		err = store.MustAffect(s.db.Write.ExecContext(ctx, `UPDATE models SET provider_id = ?, name = ?, model = ?, max_tokens = ?, vision = ?, thinking = ?, extra = ?, price_input = ?, price_output = ?, price_cached = ?, price_written = ?, price_listed = ? WHERE id = ?`,
-			m.ProviderID, m.Name, m.Model, m.MaxTokens, m.Vision, m.Thinking, jsonText(m.Extra), m.PriceInput, m.PriceOutput, m.PriceCached, m.PriceWritten, m.PriceListed, m.ID))
+		err = store.MustAffect(s.db.Write.ExecContext(ctx, `UPDATE models SET provider_id = ?, name = ?, model = ?, max_tokens = ?, vision = ?, thinking = ?, extra = ?, speech = ?, price_input = ?, price_output = ?, price_cached = ?, price_written = ?, price_listed = ? WHERE id = ?`,
+			m.ProviderID, m.Name, m.Model, m.MaxTokens, m.Vision, m.Thinking, jsonText(m.Extra), jsonText(m.Speech), m.PriceInput, m.PriceOutput, m.PriceCached, m.PriceWritten, m.PriceListed, m.ID))
 		if err != nil {
 			return nil, err
 		}
@@ -479,17 +481,26 @@ func (s *Service) DeleteModel(ctx context.Context, id string) error {
 	return store.MustAffect(s.db.Write.ExecContext(ctx, `DELETE FROM models WHERE id = ?`, id))
 }
 
-const modelColumns = `m.id, m.provider_id, m.name, m.model, m.max_tokens, m.vision, m.thinking, m.extra, m.price_input, m.price_output, m.price_cached, m.price_written, m.price_listed`
+const modelColumns = `m.id, m.provider_id, m.name, m.model, m.max_tokens, m.vision, m.thinking, m.extra, m.speech, m.price_input, m.price_output, m.price_cached, m.price_written, m.price_listed`
 
 func scanModel(row *sql.Rows) (Model, error) {
 	var (
-		m     Model
-		extra string
+		m      Model
+		extra  string
+		speech string
 	)
-	if err := row.Scan(&m.ID, &m.ProviderID, &m.Name, &m.Model, &m.MaxTokens, &m.Vision, &m.Thinking, &extra, &m.PriceInput, &m.PriceOutput, &m.PriceCached, &m.PriceWritten, &m.PriceListed); err != nil {
+	if err := row.Scan(&m.ID, &m.ProviderID, &m.Name, &m.Model, &m.MaxTokens, &m.Vision, &m.Thinking, &extra, &speech, &m.PriceInput, &m.PriceOutput, &m.PriceCached, &m.PriceWritten, &m.PriceListed); err != nil {
 		return m, err
 	}
-	return m, json.Unmarshal([]byte(extra), &m.Extra)
+	if err := json.Unmarshal([]byte(extra), &m.Extra); err != nil {
+		return m, err
+	}
+	if strings.TrimSpace(speech) != "" {
+		if err := json.Unmarshal([]byte(speech), &m.Speech); err != nil {
+			return m, err
+		}
+	}
+	return m, nil
 }
 
 // Models 列出全部模型。
@@ -926,6 +937,21 @@ type Timbre struct {
 	Like llm.Likeness
 	// Manner 描述用怎样的声音和语气，可以为空。
 	Manner string
+	// Direction 是结构化的本次演绎指令（情绪、语速、声音事件等），由支持它的适配器转换。
+	Direction *llm.SpeechDirection
+}
+
+// SpeechProfile 返回当前“说话”任务主模型的能力设置与来源种类，供语音层探测能力，不按模型名称硬编码。
+func (s *Service) SpeechProfile(ctx context.Context) (caps llm.SpeechCapabilities, kind string, ok bool) {
+	list, err := s.routed(ctx, TaskSpeech)
+	if err != nil || len(list) == 0 {
+		return caps, "", false
+	}
+	p, err := s.provider(ctx, list[0].ProviderID)
+	if err != nil {
+		return list[0].Speech, "", true
+	}
+	return list[0].Speech, p.Kind, true
 }
 
 // Speak 朗读一段文字，前一个模型失败时换下一个，音色随模型更换。
@@ -951,7 +977,7 @@ func (s *Service) inVoice(ctx context.Context, client llm.Provider, m Model, as 
 		s.forgetMatches(ctx, m.ID, &as.Like)
 	}
 	slog.Warn("人设的音色用不了，改用模型的音色", "model", m.Name, "error", err)
-	return s.across(ctx, client, m, Timbre{Manner: as.Manner}, run)
+	return s.across(ctx, client, m, Timbre{Manner: as.Manner, Direction: as.Direction}, run)
 }
 
 // Audition 用指定的模型试听一种声线。
@@ -979,7 +1005,20 @@ func (s *Service) speak(ctx context.Context, client llm.Provider, m Model, text 
 	if err != nil {
 		return nil, llm.Usage{}, err
 	}
-	sound, usage, err := speaker.Speak(ctx, m.Model, text, as.Manner, extra)
+	say := func() (*llm.Sound, llm.Usage, error) {
+		if as.Direction != nil {
+			dir := *as.Direction
+			dir.Caps = mergeSpeechCaps(m.Speech, dir.Caps)
+			if es, ok := client.(llm.ExpressiveSpeaker); ok {
+				return es.SpeakDirected(ctx, m.Model, text, dir, extra)
+			}
+			if dir.Caps.AllowInstructions(true) && dir.Instructions != "" {
+				return speaker.Speak(ctx, m.Model, text, dir.Instructions, extra)
+			}
+		}
+		return speaker.Speak(ctx, m.Model, text, as.Manner, extra)
+	}
+	sound, usage, err := say()
 	if !outbound.Dropped(err) {
 		return sound, usage, err
 	}
@@ -989,7 +1028,27 @@ func (s *Service) speak(ctx context.Context, client llm.Provider, m Model, text 
 		return nil, usage, err
 	case <-time.After(time.Second):
 	}
-	return speaker.Speak(ctx, m.Model, text, as.Manner, extra)
+	return say()
+}
+
+func mergeSpeechCaps(modelCaps, callCaps llm.SpeechCapabilities) llm.SpeechCapabilities {
+	out := modelCaps
+	if callCaps.Instructions != nil {
+		out.Instructions = callCaps.Instructions
+	}
+	if callCaps.AudioTags != nil {
+		out.AudioTags = callCaps.AudioTags
+	}
+	if callCaps.TagDialect != "" {
+		out.TagDialect = callCaps.TagDialect
+	}
+	if callCaps.Expressiveness != "" {
+		out.Expressiveness = callCaps.Expressiveness
+	}
+	if len(callCaps.Languages) > 0 {
+		out.Languages = callCaps.Languages
+	}
+	return out
 }
 
 // voiceOf 返回这次用的音色，没有时为空。

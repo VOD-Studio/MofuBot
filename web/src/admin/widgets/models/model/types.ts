@@ -23,6 +23,8 @@ export interface CatalogModel {
 	refused?: string;
 	/** 能选的思考档位，由浅到深，不清楚时没有 */
 	levels?: ThinkingLevel[];
+	/** 语音来源声明的支持语言 */
+	languages?: string[];
 }
 /** 自动选择模型的结果 */
 export interface Detected {

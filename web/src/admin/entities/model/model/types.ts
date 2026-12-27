@@ -49,6 +49,13 @@ export interface ProviderKey {
 	trouble?: "limited" | "broke" | "refused";
 }
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export interface SpeechCapabilities {
+	instructions?: boolean;
+	audio_tags?: boolean;
+	tag_dialect?: string;
+	expressiveness?: "steady" | "vivid" | "";
+	languages?: string[];
+}
 export interface Model {
 	id: string;
 	provider_id: string;
@@ -60,6 +67,7 @@ export interface Model {
 	thinking: "" | ThinkingLevel;
 	/** 能选的思考档位，由浅到深，不清楚时没有 */
 	levels?: ThinkingLevel[];
+	speech?: SpeechCapabilities;
 	extra?: Record<string, unknown>;
 	price_input: number;
 	price_output: number;
