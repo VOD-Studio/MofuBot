@@ -83,7 +83,8 @@ type Options struct {
 	// OnSong 在有人点歌时提供原曲，供 MofuBot 翻唱，留空表示不提供。只给有权使用的歌，没有时返回错误。
 	OnSong func(context.Context, protocol.SongRequest) (*protocol.SongResult, error)
 	// OnGrants 查询、申请或撤回 MofuBot 在其他网站的权限，留空表示网站不和别的网站互通。
-	// 查询时列出互通的网站，申请和撤回时返回空列表即可，办不成时返回错误。
+	// GrantsList 列出互通的网站；GrantsRoom 只返回指定网站和聊天室，带上 RoomID。
+	// 申请和撤回时返回空列表即可，不支持的动作要返回错误，不能当作全站操作。
 	OnGrants func(context.Context, protocol.GrantsRequest) ([]protocol.GrantSite, error)
 }
 
@@ -272,6 +273,11 @@ func (c *Client) ChatCommands(ctx context.Context, in protocol.ChatCommandsReque
 	var out protocol.ChatCommands
 	err := c.do(ctx, http.MethodPost, "/v1/site/chat/commands", in, &out)
 	return out.Commands, err
+}
+
+// AwaitAsker 在别人授权后还需本人确认时，回传网站已发出的第二张卡片。之后仍用同一个 callID 提交结果。
+func (c *Client) AwaitAsker(ctx context.Context, callID string, card protocol.Confirmation) error {
+	return c.finish(ctx, callID, protocol.CallResult{Status: protocol.ResultConfirmation, Confirmation: &card})
 }
 
 // Complete 回传需要确认的调用的最终结果。

@@ -352,6 +352,16 @@ MofuBot 分享时发出 `"card": { "type": "song", "id": "186016" }`，单独成
 
 使用 SDK 时设置 `OnChatFunction`（TypeScript 是 `onChatFunction`）处理这类调用。
 
+#### 在群里按需授权
+
+支持跨站授权的网站不必等管理员预先申请。把发话人有资格提出、且允许在本群申请的**实际操作**随消息提供。不要让模型选择授权范围、发起全站申请或自己重试操作。
+
+1. 收到调用后，按 `asker` 找到原消息，核对群、发起人和参数。权限足够就按原流程处理。缺少权限时，只为当前群的当前功能发一张授权卡，保存原调用编号、已解析的目标和操作参数；同范围已有申请时不要覆盖。返回 `confirmation_required`，用 `confirmation.approver` 说明谁能授权，例如“群主或对方站长”。
+2. 申请获准不是操作完成。网站只取用一次保存的原操作，核对这张卡批准了所需功能，原消息仍有效，发起人、群、机器人和权限仍符合要求。能直接执行的，执行后向原调用提交最终结果。需要本人确认的，先在群里发给原发话人第二张卡，再向**同一个调用**提交一次 `confirmation_required`，换用新的卡片 `id` 和 `expires_at`，省略 `approver`。只允许从等待他人授权转入等待本人确认一次。
+3. 确认由网站接收和校验，MofuBot 不会重新投递调用。最终只提交一次 `ok`、`rejected` 或 `error`。拒绝、撤回、超时或资格变化时不执行；不要因回传失败重做写操作。原消息的办理时限、卡片的答复期限和授权的有效期互相独立。
+
+Go SDK 用 `AwaitAsker(ctx, callID, card)` 切换到本人确认，最后用 `Complete` 或 `Reject`。TypeScript 用 `awaitAsker(callId, card)`，最后用 `complete`、`reject` 或 `fail`。初次等待仍在处理函数中返回或抛出 `ConfirmationRequired`。
+
 ### 点歌
 
 登记网站时写明 `"songs": true` 后，有人点了 MofuBot 不会的歌，网站会收到 `type` 为 `song` 的事件：
@@ -393,9 +403,10 @@ MofuBot 把副歌换成人设的声音，录好后（通常几分钟到十几分
     {
       "id": "b.example",
       "name": "小镇广播",
+      "rooms": [{ "id": "r1", "name": "花友群" }],
       "functions": [
-        { "name": "member.kick", "title": "移出成员", "description": "把人移出聊天室", "granted": true },
-        { "name": "post.create", "title": "发公告", "confirm": true }
+        { "name": "member.kick", "title": "移出成员", "description": "把人移出聊天室", "granted": true, "permanent": true },
+        { "name": "post.create", "title": "发公告", "confirm": true, "site_only": true }
       ],
       "request": {
         "status": "pending",
@@ -411,14 +422,18 @@ MofuBot 把副歌换成人设的声音，录好后（通常几分钟到十几分
 
 | `action` | 要做的事 |
 | --- | --- |
-| `list` | 列出互通的网站、它们开放的功能，以及 MofuBot 现在有哪些 |
-| `request` | 向 `site` 的站长申请 `functions` 里的功能；`all` 为真时申请现在的全部功能。`reason` 给对方站长看 |
-| `withdraw` | 撤回向 `site` 提出、还没有答复的申请 |
+| `list` | 列出互通网站、全站授权和全站申请。可附带 `rooms`，列出机器人在对方加入的群，每站最多 200 个，用接入网站的本地 `id` 和 `name` |
+| `room` | 查询 `site` 和 `room_id` 指定的群。核实归属和成员资格，`sites` 只返回这一项，回显 `id` 和 `room_id`。功能列出本群有效权限（含全站授权），`request` 只指本群最近一次申请 |
+| `withdraw_room` | 只撤回 `site`、`room_id` 指定的本群待答复申请 |
+| `request` | 可选的提前申请，面向 `site` 全站。`functions` 指明申请项；`all` 为真时只申请现在列出的全部功能。`reason` 给站长看 |
+| `withdraw` | 撤回向 `site` 提出、还没有答复的全站申请 |
 
 - 申请和撤回办好后提交 `{}`，后台会重新查询。办不成时提交 `{ "error": { "code": "…", "message": "…" } }`，`message` 会直接显示给管理员。
 - 某个网站查不到时仍然列出它，用 `problem` 说明原因，不影响其他网站。最多列出 200 个网站，每个最多 100 项功能。
 - `status` 是 `pending`、`approved`、`rejected`、`withdrawn` 或 `expired`，只有 `pending` 表示还在等答复。
-- 能不能用由对方网站决定，MofuBot 只负责显示和转达。获准的功能随聊天消息提供，见[聊天室功能](#聊天室功能)。
+- `functions[].expires_at` 是授权到期时间，`permanent: true` 表示直到被收回；都不传时期限未知。`site_only: true` 表示只能申请全站权限。`request.expires_at` 是答复期限，不是授权期限。
+- 不支持的动作应返回错误，不能把群查询或撤回当成全站操作。`request`、`withdraw` 不接受 `room_id`。不提供 `rooms` 的旧网站仍可使用全站视图。
+- 授权和操作资格由网站决定。后台没有申请不是不能使用，见[在群里按需授权](#在群里按需授权)。
 
 使用 SDK 时设置 `OnGrants`（TypeScript 是 `onGrants`）即可，`grants` 会自动登记。
 

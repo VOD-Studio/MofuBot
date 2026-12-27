@@ -250,10 +250,12 @@ export interface SiteEvent {
 /** 管理员在后台查询或申请 MofuBot 在其他网站的权限 */
 export interface GrantsRequest {
 	id: string;
-	/** `list` 列出互通的网站，`request` 向 `site` 的站长申请，`withdraw` 撤回还没有答复的申请 */
-	action: "list" | "request" | "withdraw";
+	/** `request` 和 `withdraw` 针对整个网站；`room` 和 `withdraw_room` 只查询或撤回指定群的申请 */
+	action: "list" | "request" | "withdraw" | "room" | "withdraw_room";
 	/** 对方网站的编号，来自 `GrantSite.id`，`list` 时没有 */
 	site?: string;
+	/** 接入网站的本地聊天室编号，只用于 `room` 和 `withdraw_room` */
+	room_id?: string;
 	/** 要申请的功能；`all` 为真时申请现在的全部功能，不含以后新增的 */
 	functions?: string[];
 	all?: boolean;
@@ -267,6 +269,9 @@ export interface GrantSite {
 	id: string;
 	name: string;
 	functions: GrantFunction[];
+	rooms?: { id: string; name: string }[];
+	/** 指定时 functions 是群里有效的权限，request 是该群最近一次申请 */
+	room_id?: string;
 	/** 最近一次申请，没有申请过时省略 */
 	request?: GrantTicket;
 	/** 为什么查不到，例如对方没有开放权限 */
@@ -280,6 +285,10 @@ export interface GrantFunction {
 	/** 每次执行前都要请人确认 */
 	confirm?: boolean;
 	granted?: boolean;
+	/** 已授权但未提供期限和长期标记时，期限未知 */
+	expires_at?: string;
+	permanent?: boolean;
+	site_only?: boolean;
 }
 
 export interface GrantTicket {

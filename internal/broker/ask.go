@@ -72,12 +72,11 @@ func (b *Broker) logAsk(id, siteID string, p *pending, c protocol.Confirmation) 
 	b.mu.Lock()
 	delete(b.calls, id)
 	b.mu.Unlock()
-	select {
-	case r := <-p.result:
-		if r.Status != protocol.ResultConfirmation {
-			return b.decide(siteID, id, r)
+	// 已从 calls 移除，不会再有新回执进入队列。
+	for len(p.result) > 0 {
+		if err := b.decide(siteID, id, <-p.result); err != nil {
+			return err
 		}
-	default:
 	}
 	return nil
 }
@@ -86,6 +85,21 @@ func (b *Broker) logAsk(id, siteID string, p *pending, c protocol.Confirmation) 
 func (b *Broker) decide(siteID, id string, r protocol.CallResult) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	if r.Status == protocol.ResultConfirmation {
+		// 授权只是放行。只有从等别人授权转到等本人确认才允许再发卡，不重新投递调用。
+		c := r.Confirmation
+		if c == nil || c.Approver != "" || !c.ExpiresAt.After(b.now()) {
+			return ErrUnknownCall
+		}
+		row := b.db.Write.QueryRowContext(ctx, `UPDATE call_log SET approver = '', expires_at = ?
+			WHERE id = ? AND site_id = ? AND room_id <> '' AND status = ? AND approver <> '' RETURNING id`,
+			c.ExpiresAt.Unix(), id, siteID, string(protocol.ResultConfirmation))
+		err := row.Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrUnknownCall
+		}
+		return err
+	}
 	a, err := scanAsk(b.db.Write.QueryRowContext(ctx, `UPDATE call_log SET status = ?, message = ?, finished_at = ? WHERE id = ? AND site_id = ? AND room_id <> '' AND status = ? RETURNING `+askColumns,
 		string(r.Status), reason(r), b.now().Unix(), id, siteID, string(protocol.ResultConfirmation)))
 	if errors.Is(err, sql.ErrNoRows) {

@@ -248,12 +248,17 @@ test("执行随聊天消息提供的功能", async () => {
 	const done = site.run(stopCalls.signal);
 	const result = (name: string) => received[`/v1/site/calls/call_${name}/result`];
 	await until(async () => Boolean(result("room_redact") && result("room_ask") && result("room_deny")));
+	assert.deepEqual(result("room_ask"), { status: "confirmation_required", confirmation });
+	const personal = { id: "c2", title: "本人确认", expires_at: confirmation.expires_at };
+	await site.awaitAsker("call_room_ask", personal);
+	assert.deepEqual(result("room_ask"), { status: "confirmation_required", confirmation: personal });
+	await site.fail("call_room_ask", new SiteError("expired", "原消息已过期"));
 	stopCalls.abort();
 	await done;
 	fake.closeAllConnections();
 	await new Promise((resolve) => fake.close(resolve));
 	assert.deepEqual(result("room_redact"), { status: "ok", content: { done: true } });
-	assert.deepEqual(result("room_ask"), { status: "confirmation_required", confirmation });
+	assert.deepEqual(result("room_ask"), { status: "error", error: { code: "expired", message: "原消息已过期" } });
 	assert.deepEqual(result("room_deny"), { status: "error", error: { code: "forbidden", message: "你不能用这项功能" } });
 });
 
@@ -261,6 +266,8 @@ test("后台查询和申请其他网站的权限", async () => {
 	const requests = [
 		{ id: "grants_1", action: "list" },
 		{ id: "grants_2", action: "request", site: "b.example", all: true },
+		{ id: "grants_3", action: "room", site: "b.example", room_id: "r1" },
+		{ id: "grants_4", action: "withdraw_room", site: "b.example", room_id: "r1" },
 	];
 	const received: Record<string, unknown> = {};
 	const stopGrants = new AbortController();
@@ -277,24 +284,31 @@ test("后台查询和申请其他网站的权限", async () => {
 	await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
 	const address = fake.address();
 	assert.ok(address && typeof address !== "string");
-	const sites = [{ id: "b.example", name: "小镇广播", functions: [{ name: "post", title: "发公告", granted: true }] }];
+	const peer = { id: "b.example", name: "小镇广播", functions: [{ name: "post", title: "发公告", granted: true }] };
+	const sites = [peer];
 	const site = new MofuBot({
 		endpoint: `http://127.0.0.1:${address.port}`,
 		siteKey,
 		site: { name: "书店", url: "https://books.example", origins: [] },
-		onGrants: async ({ action }) => {
+		onGrants: async ({ action, site, room_id }) => {
 			if (action === "list") return sites;
+			if (site === "b.example" && room_id === "r1") {
+				if (action === "room") return [{ ...peer, room_id }];
+				if (action === "withdraw_room") return [];
+			}
 			throw new SiteError("peer_not_allowed", "对方没有开放权限");
 		},
 	});
 	const done = site.run(stopGrants.signal);
-	await until(async () => "/v1/site/grants/grants_1/result" in received && "/v1/site/grants/grants_2/result" in received);
+	await until(async () => [1, 2, 3, 4].every((id) => `/v1/site/grants/grants_${id}/result` in received));
 	stopGrants.abort();
 	await done;
 	fake.closeAllConnections();
 	await new Promise((resolve) => fake.close(resolve));
 	assert.equal((received["/v1/site"] as { grants: boolean }).grants, true);
 	assert.deepEqual(received["/v1/site/grants/grants_1/result"], { sites });
+	assert.deepEqual(received["/v1/site/grants/grants_3/result"], { sites: [{ ...peer, room_id: "r1" }] });
+	assert.deepEqual(received["/v1/site/grants/grants_4/result"], { sites: [] });
 	assert.deepEqual(received["/v1/site/grants/grants_2/result"], {
 		error: { code: "peer_not_allowed", message: "对方没有开放权限" },
 	});
