@@ -209,6 +209,10 @@ type Capabilities struct {
 	Commands []CommandInfo `json:"commands,omitempty"`
 	Hooks    []string      `json:"hooks,omitempty"`
 	Models   []ModelInfo   `json:"models,omitempty"`
+	// Schedules 是定时任务，Events 是订阅的事件，Health 表示可以检查依赖的数据来源。
+	Schedules []ScheduleInfo `json:"schedules,omitempty"`
+	Events    []string       `json:"events,omitempty"`
+	Health    bool           `json:"health,omitempty"`
 }
 
 // ToolInfo 描述一个交给模型使用的工具。
@@ -264,7 +268,7 @@ type Scope struct {
 	Admin    bool   `json:"admin,omitempty"`
 	Persona  string `json:"persona"`
 	Text     string `json:"text"`
-	// Call 代表这一次调用，读写这个人、聊天室或网站的数据时带上，调用结束后失效。Go 里不用管它。
+	// Call 代表这一次调用，读写这个人、聊天室或网站的数据时带上，调用结束后失效，call/hold 可以延长。Go 里不用管它。
 	Call string `json:"call,omitempty"`
 }
 

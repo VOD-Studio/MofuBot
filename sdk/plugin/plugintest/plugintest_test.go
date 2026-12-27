@@ -3,6 +3,7 @@ package plugintest_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/VOD-Studio/mofubot/sdk/plugin"
@@ -69,5 +70,58 @@ func TestScreen(t *testing.T) {
 	admin := plugin.UIRequest{UI: "shows", Viewer: plugin.Viewer{Audience: plugin.ForAdmin}}
 	if _, err := s.Open(t.Context(), admin); err == nil {
 		t.Error("后台的管理员不能读个人数据")
+	}
+}
+
+// 定时检查全部用户，提醒该看的人；导入在返回以后继续，写的仍是本人的数据。
+func TestTasks(t *testing.T) {
+	var host *plugin.Host
+	done := make(chan struct{})
+	p := &plugin.Plugin{
+		Init: func(_ context.Context, h *plugin.Host, _ plugin.InitializeParams) error { host = h; return nil },
+		Commands: []plugin.Command{{CommandInfo: plugin.CommandInfo{Name: "import"}, Run: func(ctx context.Context, _ string, _ plugin.Scope) (plugin.Result, error) {
+			return plugin.Result{Text: "开始导入"}, host.Background(ctx, func(ctx context.Context) {
+				defer close(done)
+				if err := watched.Put(ctx, host, "frieren", 5); err != nil {
+					t.Error(err)
+				}
+			})
+		}}},
+		Schedules: []plugin.Schedule{{ScheduleInfo: plugin.ScheduleInfo{ID: "remind", Every: 10}, Run: func(ctx context.Context) error {
+			list, _, err := watched.All(ctx, host, "")
+			for _, e := range list {
+				_, err = host.Notify(ctx, plugin.NotifyParams{StorageRef: plugin.StorageRef{Scope: plugin.PerUser, Owner: &e.Owner}, Text: "更新了"})
+			}
+			return err
+		}}},
+		OnMessage: func(ctx context.Context, s plugin.Scope, id string) error {
+			_, err := host.Notify(ctx, plugin.NotifyParams{StorageRef: plugin.StorageRef{Scope: plugin.PerRoom}, Text: s.Text + id})
+			return err
+		},
+		Health: func(context.Context) []plugin.Health { return []plugin.Health{{Name: "来源", OK: true}} },
+	}
+	var sent []string
+	s := plugintest.Start(t, p, plugintest.Options{Users: true, Notify: func(n plugin.NotifyParams) plugin.NotifyResult {
+		sent = append(sent, n.Owner.ID+" "+n.Text)
+		return plugin.NotifyResult{Sent: true}
+	}})
+	if out, err := s.Command(t.Context(), plugin.Scope{SiteID: "site", Speaker: "user:alice"}, "import", ""); err != nil || out.Text != "开始导入" {
+		t.Fatal(out, err)
+	}
+	<-done
+	if err := s.Schedule(t.Context(), "remind"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Message(t.Context(), plugin.Scope{SiteID: "site", Room: true, Owner: "room:r1", Speaker: "user:bob", Text: "早"}, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(sent, "|"); got != "user:alice 更新了|room:r1 早m1" {
+		t.Error(got)
+	}
+	if out, err := s.Health(t.Context()); err != nil || len(out) != 1 || !out[0].OK {
+		t.Error(out, err)
+	}
+	if c := s.Capabilities; len(c.Schedules) != 1 || len(c.Events) != 1 || !c.Health {
+		t.Errorf("%+v", c)
 	}
 }

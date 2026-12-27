@@ -54,6 +54,13 @@ type Plugin struct {
 	Before   func(ctx context.Context, s Scope) (BeforeResult, error)
 	Context  func(ctx context.Context, s Scope) (string, error)
 	After    func(ctx context.Context, s Scope, reply string) error
+
+	// Schedules 是定时任务，需要 schedule 权限。
+	Schedules []Schedule
+	// OnMessage 在聊天室里有人说话时执行，按先后一条一条来，需要 rooms.read 权限。每次最长 10 秒。
+	OnMessage func(ctx context.Context, s Scope, messageID string) error
+	// Health 检查依赖的数据来源，启动后和之后每 10 分钟执行一次，最长 1 分钟。
+	Health func(ctx context.Context) []Health
 }
 
 // Host 用于在插件中使用 MofuBot 的能力。
@@ -124,6 +131,13 @@ func (p *Plugin) capabilities() Capabilities {
 	if p.After != nil {
 		c.Hooks = append(c.Hooks, HookAfter)
 	}
+	for _, s := range p.Schedules {
+		c.Schedules = append(c.Schedules, s.ScheduleInfo)
+	}
+	if p.OnMessage != nil {
+		c.Events = append(c.Events, EventMessage)
+	}
+	c.Health = p.Health != nil
 	return c
 }
 
@@ -236,6 +250,8 @@ func (p *Plugin) handle(ctx context.Context, h *Host, method string, raw json.Ra
 			return nil, errors.New("这个页面没有按钮可以执行")
 		}
 		return run(ctx, in)
+	case MethodSchedule, MethodEvent, MethodHealth:
+		return p.handleTask(ctx, method, raw)
 	}
 	return p.handleUI(ctx, method, raw)
 }
