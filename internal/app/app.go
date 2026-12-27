@@ -111,11 +111,12 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	quota, songs := &models.Quota{Models: modelService}, &songbook.Service{DB: db}
 	changes := &updates.Service{Sites: sites, Own: updates.Parse(mofubot.Changelog)}
 	singer := &voice.Service{Models: modelService, Settings: siteSettings, Quota: quota, Songs: songs}
+	painter := &draw.Service{Models: modelService, Settings: siteSettings, Quota: quota}
 	bot := &assistant.Assistant{
 		Moods: &mood.Service{DB: db, Models: modelService},
 		DB:    db, Sites: sites, Broker: calls, Models: modelService, Knowledge: index,
 		Personas: persona.NewService(db), Settings: siteSettings,
-		Extensions: []assistant.Extension{memories, stickers, reminders, connections, documents, &draw.Service{Models: modelService, Settings: siteSettings, Quota: quota},
+		Extensions: []assistant.Extension{memories, stickers, reminders, connections, documents, painter,
 			singer, &spend.Service{Models: modelService, Settings: siteSettings, Sites: sites}, changes, plugins},
 	}
 	reminders.Assistant, bot.Met = bot, connections.Met
@@ -123,7 +124,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	bot.Extensions = append(bot.Extensions, rooms)
 	calls.Decided, changes.Chat = rooms.Decided, rooms
 	platforms := &platform.Service{DB: db, Box: box, Sites: sites, Chat: rooms, Settings: bot.Settings, Broker: calls, Version: cfg.Version}
-	rooms.Outlet = platforms
+	rooms.Outlet, painter.Outlet = platforms, platforms
 	covers := &cover.Service{DB: db, Models: modelService, Songs: songs, Personas: bot.Personas, Sites: sites, Chat: rooms, Broker: calls, Timbre: voice.Of}
 	singer.Covers = covers
 	diary := &journal.Service{DB: db, Assistant: bot, Broker: calls, Chat: rooms}

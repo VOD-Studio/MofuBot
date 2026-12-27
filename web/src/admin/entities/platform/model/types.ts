@@ -21,6 +21,13 @@ export interface PlatformAccount {
 	enabled: boolean;
 	direct: "all" | "linked" | "none";
 	groups: boolean;
+	/** 收集这里的表情 */
+	stickers: boolean;
+	/** 记住在这里聊过的事 */
+	remember: boolean;
+	/** 每人每天最多回应的消息数和画的图数，0 表示不限 */
+	day_messages: number;
+	day_pictures: number;
 	config: Record<string, string>;
 }
 export interface Platform extends PlatformAccount {

@@ -89,7 +89,22 @@ type Outlet interface {
 	Linkable(ctx context.Context, siteID string) (bool, error)
 	// Code 发给网站用户一个验证码，用来在平台上证明是同一个人。网站没有接入平台时返回空。
 	Code(ctx context.Context, siteID, person string) (string, error)
+	// UsedUp 表示这个人今天在平台上已经用到上限。day 是网站时区的日期。
+	UsedUp(ctx context.Context, roomID, person string, use Use, day string) (bool, error)
+	// Used 记下这个人用了一次。
+	Used(ctx context.Context, roomID, person string, use Use, day string) error
 }
+
+// Use 是平台上按人计数的一种使用。
+type Use string
+
+// 按人计数的使用。
+const (
+	UseMessage Use = "message"
+	UsePicture Use = "picture"
+)
+
+const usedUp = "今天和你聊到上限啦，明天再来找我吧"
 
 // Reach 是一个聊天室所在的平台和它支持的内容。
 type Reach struct {
@@ -99,6 +114,8 @@ type Reach struct {
 	Online bool
 	// Pictures 与 Voice 表示能发图片和语音。
 	Pictures, Voice bool
+	// Stickers 与 Remember 表示可以收集这里的表情、记住聊过的事。
+	Stickers, Remember bool
 	// Persona 是平台账号自己的人设，从 PersonaSince 起使用，为空时跟着网站。
 	Persona      string
 	PersonaSince time.Time
@@ -106,12 +123,17 @@ type Reach struct {
 
 func (s *Service) reach(current *site.Site, roomID string) Reach {
 	if !strings.HasPrefix(roomID, ExternalPrefix) {
-		return Reach{Online: s.Broker.Online(current.ID), Pictures: true, Voice: current.Hello.Voice}
+		return Reach{Online: s.Broker.Online(current.ID), Pictures: true, Voice: current.Hello.Voice, Stickers: true, Remember: true}
 	}
 	if s.Outlet == nil {
 		return Reach{Platform: "其他平台"}
 	}
 	return s.Outlet.Reach(roomID)
+}
+
+// remembers 表示可以记住这个聊天室里的事，平台账号可以单独关闭。
+func (s *Service) remembers(roomID string) bool {
+	return s.Outlet == nil || !strings.HasPrefix(roomID, ExternalPrefix) || s.Outlet.Reach(roomID).Remember
 }
 
 // live 是一个聊天室的运行状态。
@@ -123,7 +145,9 @@ type live struct {
 	since time.Time
 	// unseen 是上次考虑之后的新消息数，silent 是连续决定不说话的次数。
 	unseen, silent int
-	spokeAt        time.Time
+	// told 是哪天告诉过谁用到上限了。
+	told    map[string]string
+	spokeAt time.Time
 	// idle 在聊天停下来之后再看一次，quiet 表示正在进行的就是这一次。
 	idle  *time.Timer
 	quiet bool
@@ -160,6 +184,20 @@ type live struct {
 
 // call 是一条点名消息。
 type call struct{ id, sender string }
+
+// tell 表示今天还没有告诉过这个人用到上限了，同一天只说一次。
+func (l *live) tell(person, day string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.told[person] == day {
+		return false
+	}
+	if l.told == nil || len(l.told) > 1000 {
+		l.told = map[string]string{}
+	}
+	l.told[person] = day
+	return true
+}
 
 // maxCallers 是同时排队等回应的人数，更早的不再回应。
 const maxCallers = 3
@@ -318,7 +356,7 @@ func (s *Service) Receive(ctx context.Context, current *site.Site, in protocol.C
 		return nil
 	}
 	level := notice(*room, said, toSelf || (m.Quote != nil && m.Quote.Self), append([]string{p.Name}, p.Aliases...), config.Chat, time.Now())
-	if len(m.Images) > 0 && !m.Sender.Automated && !m.Sender.Self && !room.Direct {
+	if len(m.Images) > 0 && !m.Sender.Automated && !m.Sender.Self && !room.Direct && s.reach(current, room.ID).Stickers {
 		s.collect(ctx, current.ID, m.Images)
 	}
 	// 能回应时马上让对方知道看到了，之后还要等他说完、看图和听语音。
@@ -331,7 +369,7 @@ func (s *Service) Receive(ctx context.Context, current *site.Site, in protocol.C
 	if room.Learn && !m.Sender.Self && !m.Sender.Automated {
 		s.wg.Go(func() { s.learn(current, *room, l, config.Chat) })
 	}
-	if !config.Memory {
+	if !config.Memory || !s.remembers(room.ID) {
 		// 关闭期间说的话，重新开启后也不整理。
 		if _, err := s.DB.Write.ExecContext(ctx, `UPDATE chat_rooms SET remembered_seq = (SELECT MAX(seq) FROM chat_messages) WHERE site_id = ? AND id = ?`, current.ID, room.ID); err != nil {
 			return err
@@ -740,6 +778,7 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 		return skipped, err
 	}
 	now, reach := time.Now(), s.reach(current, roomID)
+	room.Remember = room.Remember && s.remembers(roomID)
 	if !config.Chat.Enabled || now.Before(room.PausedUntil) || !s.Assistant.Models.Ready(ctx, models.TaskChat) || !reach.Online {
 		return away, nil
 	}
@@ -810,6 +849,20 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	if indicate && level != called {
 		idle = s.typing(ctx, current.ID, roomID)
 	}
+	person, today := messages[target-1].Sender, config.Today().Format(time.DateOnly)
+	limited := level == called && !report && reach.Platform != ""
+	if limited {
+		over, err := s.Outlet.UsedUp(ctx, roomID, person.ID, UseMessage, today)
+		if err != nil {
+			return passed, err
+		}
+		if over {
+			if l.tell(person.ID, today) {
+				s.send(current.ID, protocol.ChatOutgoing{RoomID: roomID, Text: usedUp, ReplyTo: messages[target-1].ID})
+			}
+			return passed, nil
+		}
+	}
 	started := time.Now()
 	images, from := s.picturesFor(ctx, l, messages, target)
 	situation := situation(reach.Platform, *room, config, t, target, level, why)
@@ -866,6 +919,11 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	}
 	result, err := s.deliver(ctx, current.ID, *room, config.Chat, t, said, level, target, time.Since(started), d)
 	if result == spoke {
+		if limited {
+			if err := s.Outlet.Used(ctx, roomID, person.ID, UseMessage, today); err != nil {
+				slog.Warn("记录今天聊了几次失败", "site", current.ID, "error", err)
+			}
+		}
 		s.wg.Go(func() {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), speakTimeout)
 			defer cancel()
