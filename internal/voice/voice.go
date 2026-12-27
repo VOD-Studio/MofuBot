@@ -79,10 +79,13 @@ func (s *Service) Tools(ctx context.Context, t assistant.Scope) []assistant.Tool
 		tools = append(tools, once(assistant.Tool{
 			Name: "mofu_say", Title: "发语音", Icon: protocol.IconVoice, Last: true, Commits: true, Hint: wantsVoice, Claim: posted, Settles: true, Alone: true, Regret: "语音发不出来，先打字",
 			Description: "发一条说话的语音，每次最多一条。对方想听你的声音、让你读一段话，或者打招呼、道早晚安、喊人、安慰、撒娇、起哄这类说出来更有感觉的话时使用，不用等对方开口要；当前情况提示适合时也用。其余时候打字。要你唱歌时用 mofu_sing。代码、链接和长篇内容念不出来，一律打字。发完这次就说完了，还有别的事要办就先办完再发。",
-			Parameters:  json.RawMessage(`{"type":"object","properties":{"text":{"type":"string","description":"要说出口的话。像平时发语音那样一两句就好，越长对方等得越久；对方要你读长一点的内容时才写长，最多 300 字。只写能念出来的内容，不要表情符号、链接和动作描写"}},"required":["text"]}`),
+			Parameters:  json.RawMessage(`{"type":"object","properties":{"text":{"type":"string","description":"要说出口的话。像平时发语音那样一两句就好，越长对方等得越久；对方要你读长一点的内容时才写长，最多 300 字。只写能念出来的内容，不要表情符号、链接和动作描写"},"emotion":{"type":"string","description":"可选：说这句话时此刻的简短情绪感受（例如“被夸得有点不好意思又开心”），不超过 24 字"},"tone":{"type":"string","enum":["bright","warm","gentle","shy","teasing","sleepy","sad","annoyed","comforting","surprised"],"description":"可选：本次语气倾向"},"cue":{"type":"string","enum":["chuckle","sigh","yawn","sniff","cough","whisper"],"description":"可选：贴合当前情绪或状态的声音细节"}},"required":["text"]}`),
 			Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var in struct {
-					Text string `json:"text"`
+					Text    string `json:"text"`
+					Emotion string `json:"emotion"`
+					Tone    string `json:"tone"`
+					Cue     string `json:"cue"`
 				}
 				text := ""
 				if json.Unmarshal(args, &in) == nil {
@@ -93,6 +96,9 @@ func (s *Service) Tools(ctx context.Context, t assistant.Scope) []assistant.Tool
 				}
 				if unspeakable.MatchString(text) {
 					return "", failure("代码和链接念不出来，改成打字发出去")
+				}
+				if t.RecordEmotion != nil && (strings.TrimSpace(in.Emotion) != "" || strings.TrimSpace(in.Tone) != "" || strings.TrimSpace(in.Cue) != "") {
+					t.RecordEmotion(strings.TrimSpace(in.Emotion), strings.TrimSpace(in.Tone), strings.TrimSpace(in.Cue))
 				}
 				return say(ctx, text)
 			},
@@ -162,9 +168,12 @@ func Sample(p persona.Persona) string {
 
 func failure(message string) error { return &assistant.ToolError{Status: "error", Message: message} }
 
-// Context 实现 assistant.Extension，按人设的概率提示这次可以用语音说。
+// Context 实现 assistant.Extension，按人设的概率与当前角色状态倍率提示这次可以用语音说。
 func (s *Service) Context(ctx context.Context, t assistant.Scope) string {
 	chance := t.Persona.Talkative()
+	if t.VoiceBias > 0 {
+		chance = min(max(chance*t.VoiceBias, 0), 1)
+	}
 	if t.AddVoice == nil || chance <= 0 || unspeakable.MatchString(t.Text) || !s.Models.Ready(ctx, models.TaskSpeech) {
 		return ""
 	}

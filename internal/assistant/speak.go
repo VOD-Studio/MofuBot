@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/VOD-Studio/mofubot/internal/llm"
+	"github.com/VOD-Studio/mofubot/internal/mood"
 	"github.com/VOD-Studio/mofubot/internal/persona"
 	"github.com/VOD-Studio/mofubot/internal/settings"
 	"github.com/VOD-Studio/mofubot/internal/site"
@@ -39,6 +40,17 @@ type Speech struct {
 	Text string
 	// Called 表示对方在叫它，而不是它主动接话。
 	Called bool
+	// Direct 表示私聊，Comments 表示评论区，Scene 说明具体交互场景。
+	Direct   bool
+	Comments bool
+	Scene    string
+	// TurnEmotion 是本轮已知的即时情绪（如旁听 consider 产出），零额外模型调用。
+	TurnEmotion mood.TurnEmotion
+	// VoiceBias、VoiceCues、BehaviorNotes、LengthHint 来自发言前行为决策聚合。
+	VoiceBias     float64
+	VoiceCues     []VoiceCue
+	BehaviorNotes []string
+	LengthHint    string
 	// Images 是需要直接给模型看的图片，使用 data URL。模型不能看图时不要提供。
 	Images []string
 	// NoPictures 表示这里不能发图片。
@@ -88,6 +100,8 @@ type Spoken struct {
 	Steps []protocol.Step
 	// Published 是这次用 MofuBot 的账号发布的内容。
 	Published []Publication
+	// TurnEmotion 记录本轮中模型通过工具（如 mofu_say）给出的即时情绪。
+	TurnEmotion mood.TurnEmotion
 
 	finished func(ctx context.Context, reply string)
 }
@@ -128,9 +142,20 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 		return Spoken{}, err
 	}
 	owner := "room:" + s.RoomID
+	moodKey := cmp.Or(s.Mood, s.Site.ID)
+	var recorded mood.TurnEmotion
 	r := &run{Assistant: a, turn: newTurn("", func() {}), req: Request{Site: s.Site, Owner: owner, Text: s.Text}, settings: config, persona: p, own: s.Own, asker: s.Asker, offered: s.Functions, arguments: s.Arguments, askerAdmin: s.Admin, commit: s.Commit, once: s.Once, called: s.Called, watch: s.Watch}
-	r.scope = Scope{SiteID: s.Site.ID, Owner: owner, Admin: s.Admin, Persona: p, Text: s.Text,
-		SetSticker: r.setSticker, Room: true, RoomID: s.RoomID, MessageID: s.MessageID, Speaker: s.Speaker}
+	r.scope = Scope{
+		SiteID: s.Site.ID, Owner: owner, Admin: s.Admin, Persona: p, Text: s.Text, CleanText: CleanText(s.Text),
+		SetSticker: r.setSticker, Room: true, RoomID: s.RoomID, Direct: s.Direct, Comments: s.Comments,
+		Scene: s.Scene, VoiceBias: s.VoiceBias, VoiceCues: s.VoiceCues, MoodKey: moodKey,
+		MessageID: s.MessageID, Speaker: s.Speaker,
+		RecordEmotion: func(feeling, tone, cue string) {
+			r.mu.Lock()
+			recorded = mood.TurnEmotion{Feeling: feeling, Tone: tone, Cue: cue}
+			r.mu.Unlock()
+		},
+	}
 	if !s.NoPictures {
 		r.scope.AddPicture = func(_ context.Context, mime string, data []byte) error {
 			r.mu.Lock()
@@ -165,10 +190,15 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 		toolbox = append(toolbox, r.cardTool())
 	}
 
-	if line := a.Moods.Line(ctx, cmp.Or(s.Mood, s.Site.ID), p); line != "" {
+	if line := a.Moods.LineWithTurn(ctx, moodKey, p, s.TurnEmotion); line != "" {
 		situation = line + "\n" + situation
 	}
-	if notes := r.notes(ctx); len(notes) > 0 {
+	notes := append([]string{}, s.BehaviorNotes...)
+	if s.LengthHint == "brief" && !s.Admin {
+		notes = append(notes, "此刻精力或空闲有限，普通闲聊可以自然简短些，一两句就好；但有正事时照常认真回答。")
+	}
+	notes = append(notes, r.notes(ctx)...)
+	if len(notes) > 0 {
 		situation = strings.Join(notes, "\n") + "\n" + situation
 	}
 	note := ""
@@ -195,7 +225,7 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 	if config.Process != settings.ProcessOff {
 		steps = r.process.steps
 	}
-	return Spoken{Steps: steps, Text: strings.TrimSpace(text), Sticker: r.extra.Sticker, Pictures: r.drawn, Voice: voice, Cards: r.cards, Published: r.published, finished: r.finished}, err
+	return Spoken{Steps: steps, Text: strings.TrimSpace(text), Sticker: r.extra.Sticker, Pictures: r.drawn, Voice: voice, Cards: r.cards, Published: r.published, TurnEmotion: recorded, finished: r.finished}, err
 }
 
 // wantsSong 匹配可能想听歌的话。

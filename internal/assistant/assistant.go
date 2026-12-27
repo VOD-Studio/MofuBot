@@ -83,6 +83,23 @@ type Scope struct {
 	Room bool
 	// RoomID 是所在的聊天室，不在聊天室里或没有对应的聊天室时为空。
 	RoomID string
+	// Direct 表示私聊，Comments 表示评论区。
+	Direct   bool
+	Comments bool
+	// Scene 说明当前对话场景（overheard、mentioned、direct、widget、comment、proactive）。
+	Scene string
+	// CleanText 是去掉前导 @提及 后的文本。
+	CleanText string
+	// Lang 是语言代码，如 zh、en、ja。
+	Lang string
+	// VoiceBias 是行为建议对主动语音概率的倍率，<=0 时视为不调整（1.0）。
+	VoiceBias float64
+	// VoiceCues 是角色状态对本次声音表现的轻量提示。
+	VoiceCues []VoiceCue
+	// RecordEmotion 在本轮模型输出即时情绪（如调用 mofu_say）时记下，供本轮语音和回复后情绪平滑融合使用。
+	RecordEmotion func(feeling, tone, cue string)
+	// MoodKey 是宿主内部使用的心情隔离键（见 mood.Key / mood.WidgetKey），不暴露给插件。
+	MoodKey string
 	// MessageID 是聊天室里正在回应的消息，没有明确回应谁时为空。
 	MessageID string
 	// Speaker 是聊天室里正在回应的人，窗口里为空，看 Owner 即可。
@@ -229,8 +246,16 @@ func (a *Assistant) Start(ctx context.Context, req Request) (*Turn, error) {
 		return nil, err
 	}
 	r := &run{Assistant: a, turn: turn, req: req, conversation: c, settings: config, persona: p, asked: asked, images: images}
-	r.scope = Scope{SiteID: req.Site.ID, ConversationID: c.ID, Owner: req.Owner, Identity: req.Identity, Admin: req.Identity != nil && req.Identity.Admin, Persona: p, Text: req.Text,
-		SetSticker: r.setSticker, AddPicture: r.addPicture}
+	moodKey := mood.WidgetKey(req.Site.ID, req.Owner, "")
+	r.scope = Scope{
+		SiteID: req.Site.ID, ConversationID: c.ID, Owner: req.Owner, Identity: req.Identity,
+		Admin: req.Identity != nil && req.Identity.Admin, Persona: p,
+		Direct: true, Scene: "widget", Text: req.Text, CleanText: CleanText(req.Text), MoodKey: moodKey,
+		SetSticker: r.setSticker, AddPicture: r.addPicture,
+		RecordEmotion: func(feeling, tone, cue string) {
+			a.Moods.ApplyTurn(ctx, moodKey, p, mood.TurnEmotion{Feeling: feeling, Tone: tone, Cue: cue})
+		},
+	}
 	turn.emit(Event{Type: EventStart, ConversationID: c.ID})
 	a.wg.Go(func() {
 		defer release()
@@ -474,8 +499,15 @@ func (r *run) reply(ctx context.Context, past []StoredMessage) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	beh := r.Advise(ctx, BehaviorRequest{Scope: r.scope, Timezone: r.settings.Timezone})
+	r.scope.VoiceBias = beh.VoiceBias
+	r.scope.VoiceCues = beh.VoiceCues
 	toolbox := r.toolbox(ctx, functions)
-	notes := r.notes(ctx)
+	notes := append([]string{}, beh.ContextNotes...)
+	if beh.LengthHint == "brief" && !r.scope.Admin {
+		notes = append(notes, "此刻精力或空闲有限，普通闲聊可以自然简短些，一两句就好；但有正事时照常认真回答。")
+	}
+	notes = append(notes, r.notes(ctx)...)
 	if r.conversation.summary != "" {
 		notes = append(notes, "这段对话更早的内容概括："+r.conversation.summary)
 	}
@@ -483,7 +515,7 @@ func (r *run) reply(ctx context.Context, past []StoredMessage) (string, error) {
 	if note != "" {
 		notes = append(notes, note)
 	}
-	asking := llm.Message{Role: llm.RoleUser, Parts: append(pictures(images), llm.Part{Text: r.contextBlock(r.Moods.Line(ctx, r.req.Site.ID, r.persona), notes) + r.req.Text})}
+	asking := llm.Message{Role: llm.RoleUser, Parts: append(pictures(images), llm.Part{Text: r.contextBlock(r.Moods.Line(ctx, r.scope.MoodKey, r.persona), notes) + r.req.Text})}
 	messages := append(history(past), asking)
 	messages = mergeUsers(messages)
 	return r.converse(ctx, systemPrompt(r.persona, r.req.Site.Hello, overview, r.hidden, r.settings.Prompt(settings.PromptWindow, WindowRules)), messages, toolbox)
