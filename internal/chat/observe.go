@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/VOD-Studio/mofubot/internal/assistant"
 	"github.com/VOD-Studio/mofubot/internal/store"
 )
 
@@ -16,9 +17,11 @@ const (
 
 // Look 是旁听时的一次考虑：开不开口，为什么。只保存在内存里，重启后清空。
 type Look struct {
-	At    time.Time `json:"at"`
-	Spoke bool      `json:"spoke"`
-	Why   string    `json:"why"`
+	At      time.Time                  `json:"at"`
+	Spoke   bool                       `json:"spoke"`
+	Why     string                     `json:"why"`
+	Source  string                     `json:"source,omitempty"`
+	Reasons []assistant.DecisionReason `json:"reasons,omitempty"`
 }
 
 func (l *live) look(v Look) {
