@@ -51,6 +51,10 @@ func geminiContents(messages []Message) []map[string]any {
 				if mime, data, ok := splitDataURL(p.Image); ok {
 					parts = append(parts, map[string]any{"inlineData": map[string]any{"mimeType": mime, "data": data}})
 				}
+			case p.File != nil:
+				if mime, data, ok := splitDataURL(p.File.Data); ok {
+					parts = append(parts, map[string]any{"inlineData": map[string]any{"mimeType": mime, "data": data}})
+				}
 			case p.Text != "":
 				parts = append(parts, map[string]any{"text": p.Text})
 			}

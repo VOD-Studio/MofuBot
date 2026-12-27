@@ -62,6 +62,7 @@ func TestResponsesProtocol(t *testing.T) {
 			`"custom_option":1`, `"instructions":"你是 Mofu"`, `"store":false`, `"strict":false`, `"max_output_tokens":16`,
 			`"reasoning":{"effort":"max","summary":"auto"}`, `"include":["reasoning.encrypted_content"]`,
 			`{"image_url":"data:image/png;base64,QUJD","type":"input_image"}`,
+			`{"file_data":"data:application/pdf;base64,JVBERg==","filename":"doc.pdf","type":"input_file"}`,
 			string(opaque.Data) + `,{"arguments":"{\"a\":1}","call_id":"t1","name":"add","type":"function_call"},{"call_id":"t1","output":"2","type":"function_call_output"},{"content":[{"text":"次数已到上限"`,
 		} {
 			if !strings.Contains(body, w) {
