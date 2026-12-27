@@ -1,6 +1,6 @@
 # 插件平台：审计与方案
 
-状态：阶段 1 已实施，做法以[编写插件](../../sdk/plugin/README.md)为准。界面部分等设计稿确认后实施。审计里的源码位置对应 `0.2.20`。
+状态：阶段 1 和阶段 2 已实施，做法以[编写插件](../../sdk/plugin/README.md)为准。显示界面的部分等设计稿确认后实施。审计里的源码位置对应 `0.2.20`。
 
 ## 结论
 
@@ -79,7 +79,7 @@
 | --- | --- | --- |
 | `sdk/plugin` | 协议类型和 Go 封装 | 不含界面组件 |
 | `sdk/plugin/ui` | 组件树的 Go 类型、校验和限制。宿主与插件用同一份校验 | 不含样式 |
-| `sdk/plugin-ui`（TypeScript） | 独立应用的桥接、主题变量和类型；组件树类型给用 TypeScript 写的插件 | 不含宿主内部接口 |
+| `sdk/plugin-ui`（TypeScript） | 独立应用的桥接、主题变量和类型。组件树的类型在 `@mofubot/sdk/ui`，由 Go 的类型生成 | 不含宿主内部接口 |
 | `internal/plugin` | 安装、运行、权限、实例、存储、任务 | 不判断具体是哪个插件 |
 | `internal/httpapi` | 把会话或身份换成 `Viewer` | 不接受请求里自报的身份 |
 | `web/src/common/tree` | 组件树渲染器，后台与个人应用共用 | 不认识插件 ID |
@@ -120,7 +120,7 @@
 
 | 问题 | 选择 | 没有选的 |
 | --- | --- | --- |
-| 组件树格式 | 自己定的带 `type` 的联合类型，Go 与 TypeScript 各一份，用同一组样例测试 | 万能 Section：越加越多可选字段。直接传 HTML：无法统一样式也不安全 |
+| 组件树格式 | 自己定的带 `type` 的联合类型，TypeScript 的由 Go 的生成，用同一组样例测试 | 万能 Section：越加越多可选字段。直接传 HTML：无法统一样式也不安全 |
 | 局部更新 | 按节点 `id` 替换、插入、删除 | JSON Patch：按路径定位，列表一变就错位 |
 | 独立应用隔离 | `sandbox` iframe，不给 `allow-same-origin`，用 `MessageChannel` 通信 | 模块联邦、Web Component：与宿主同源，能读到凭据 |
 | 存储 | 每个插件一个 SQLite 文件，宿主负责读写、快照和清理 | 放进主库：一个插件写坏会影响全部，也难以单独回退 |
@@ -168,12 +168,11 @@
 ```go
 // Viewer 是正在看界面的人，由宿主认证。
 type Viewer struct {
-	Audience string `json:"audience"`          // admin、user、site 或 room
-	SiteID   string `json:"site_id,omitempty"`  // admin 没有
-	RoomID   string `json:"room_id,omitempty"`  // 只有 room 有
-	UserID   string `json:"user_id,omitempty"`  // 与 Scope.Speaker 相同，命令和界面看到同一份数据
+	Audience string `json:"audience"`          // admin 或 user，阶段 4 加上 site 和 room
+	SiteID   string `json:"site_id,omitempty"` // admin 没有
+	UserID   string `json:"user_id,omitempty"` // 与 Scope.Speaker 相同，命令和界面看到同一份数据
 	Name     string `json:"name,omitempty"`
-	Manage   bool   `json:"manage,omitempty"`   // site、room 里能不能管理
+	Admin    bool   `json:"admin,omitempty"`   // 是网站管理员
 }
 ```
 
@@ -181,7 +180,7 @@ type Viewer struct {
 | --- | --- |
 | `admin` | 后台会话。看不到任何人的个人数据，`viewer` 里也没有用户 |
 | `user` | 网站签发的短期身份令牌，默认要求登录；聊天平台用一次性登录链接 |
-| `site` | 同一张令牌。`manage` 取自令牌里的网站管理员标记 |
+| `site` | 同一张令牌。能不能管理取自令牌里的网站管理员标记 |
 | `room` | 令牌加上每次向网站核对“能不能看这个聊天室、能不能管理”。网站没有实现核对时，不提供聊天室应用 |
 
 打开、每次操作和建立推送时都重新认证。管理员需要处理个人数据时，只能看到条数和占用，并能按人删除，不能查看内容。
@@ -192,21 +191,21 @@ type Viewer struct {
 
 | 类别 | 节点 |
 | --- | --- |
-| 布局 | `stack` `row` `grid` `split` `sidebar` `container` |
+| 布局 | `stack` `row` `grid` `split` `sidebar` `container` `press` |
 | 导航 | `tabs` `breadcrumbs` `link` |
 | 内容 | `text` `heading` `markdown` `image` `banner` `gallery` `avatar` `icon` |
 | 数据 | `list` `table` `tree` `timeline` `calendar` `chart` `stat` `progress` `tag` |
 | 输入 | `form` `field` `search` `filter` |
 | 操作 | `button` `menu` `dialog` `drawer` `popover` |
-| 状态 | `empty` `error` `loading` `job` |
+| 状态 | `empty` `failed` `loading` `job` |
 
-响应式不写断点宽度，只写意图：`grid` 给每格最小宽度，`split` 说明窄屏时先显示哪一栏，`sidebar` 说明窄屏时收成抽屉还是顶部标签。
+响应式不写断点宽度，只写意图：`grid` 给每格最小宽度，`split` 说明窄屏时先显示哪一栏，`sidebar` 说明窄屏时收成抽屉还是放到上面。
 
 海报墙和三栏阅读器的写法：
 
 ```json
 { "type": "grid", "id": "shows", "min": "poster", "gap": "m", "children": [
-  { "type": "stack", "id": "s400602", "action": { "to": "/show/400602" }, "children": [
+  { "type": "press", "id": "s400602", "label": "葬送的芙莉莲", "action": { "to": "/show/400602" }, "children": [
     { "type": "image", "src": "remote:https://lain.bgm.tv/…/400602.jpg", "ratio": "2:3", "alt": "葬送的芙莉莲" },
     { "type": "text", "text": "葬送的芙莉莲", "style": "title", "lines": 2 },
     { "type": "progress", "value": 0.57, "label": "看到 16 / 28" }
@@ -215,12 +214,11 @@ type Viewer struct {
 ```
 
 ```json
-{ "type": "split", "id": "reader", "panes": ["feeds", "articles", "body"], "widths": ["s", "m", "fill"], "narrow": "drill", "active": "articles",
-  "children": [
-    { "type": "tree", "id": "feeds", "nodes": [] },
-    { "type": "list", "id": "articles", "select": "article", "items": [] },
-    { "type": "markdown", "id": "body", "text": "" }
-  ]}
+{ "type": "split", "id": "reader", "narrow": "drill", "active": 1, "panes": [
+  { "width": "s", "children": [{ "type": "tree", "id": "feeds", "param": "feed", "branches": [] }] },
+  { "width": "m", "children": [{ "type": "list", "id": "articles", "param": "article", "items": [] }] },
+  { "width": "fill", "children": [{ "type": "markdown", "id": "body", "text": "", "reading": true }] }
+]}
 ```
 
 Go 里每种节点是一个类型，写错字段在编译时就会发现：
@@ -228,17 +226,18 @@ Go 里每种节点是一个类型，写错字段在编译时就会发现：
 ```go
 return ui.View{
 	Title: "本周放送",
-	Root: ui.Stack{Gap: ui.M, Children: ui.Nodes{
+	Children: ui.Nodes{
 		ui.Tabs{ID: "day", Param: "day", Items: weekdays, Value: r.Param("day", today)},
-		ui.Grid{ID: "shows", Min: ui.Poster, Children: posters(shows)},
-	}},
+		ui.Grid{ID: "shows", Min: "poster", Children: posters(shows)},
+	},
 }, nil
 ```
 
 用其他语言写的插件和独立应用使用同样的类型：
 
 ```ts
-import { connect, type View } from "@mofubot/plugin-ui";
+import type { View } from "@mofubot/sdk/ui";
+import { connect } from "@mofubot/plugin-ui";
 
 const host = await connect();
 const queue = await host.call<Queue>("queue/list");
@@ -252,9 +251,9 @@ host.theme.subscribe((t) => document.documentElement.toggleAttribute("data-dark"
 
 | 状态 | 归谁 | 放在哪里 |
 | --- | --- | --- |
-| 实例编号、请求序号、滚动、焦点、打开的抽屉 | 宿主 | 浏览器内存 |
+| 实例编号、滚动、焦点、打开的抽屉 | 宿主 | 浏览器内存 |
 | 路由和查询参数 | 当前访问者 | 地址，可以分享和返回 |
-| 筛选、选中、分页 | 当前访问者 | 请求里的 `state`，插件声明键名，最多 16 KB |
+| 筛选、选中、分页 | 当前访问者 | 也在地址的参数里，控件用 `param` 说明改哪一个，共 2 KB |
 | 没提交的表单 | 当前访问者 | 浏览器内存，按节点 `id` 保留，局部更新不会冲掉 |
 | 业务数据 | 插件 | 存储，按宿主给的 `viewer` 分开 |
 
@@ -280,26 +279,25 @@ host.theme.subscribe((t) => document.documentElement.toggleAttribute("data-dark"
 
 ```json
 { "method": "ui/act", "params": {
-  "ui": "home", "instance": "k3v9", "seq": 14,
+  "ui": "home", "instance": "ui_k3v9", "call": "call_…",
   "viewer": { "audience": "user", "site_id": "site_1", "user_id": "user:42", "name": "阿禾" },
-  "lang": "zh", "size": "phone",
-  "route": { "path": "/show/400602", "query": {} },
-  "state": { "filter": "watching" },
+  "lang": "zh",
+  "route": { "path": "/show/400602", "query": { "filter": "watching" } },
   "action": "progress", "args": { "id": 400602 }, "form": { "episode": 17 } } }
 ```
 
 ```json
 { "result": {
-  "ops": [{ "op": "replace", "id": "s400602", "node": { "type": "stack", "id": "s400602", "children": [] } }],
-  "toast": { "text": "记下了，看到第 17 集", "tone": "good" } } }
+  "ops": [{ "op": "replace", "id": "s400602", "nodes": [{ "type": "progress", "id": "s400602", "value": 0.61, "label": "看到 17 / 28" }] }],
+  "toast": { "text": "记下了，看到第 17 集", "tone": "mint" } } }
 ```
 
 次序与并发：
 
-- 每个实例的请求带递增的 `seq`。同一组件的新操作会取消旧的；响应的 `seq` 比已应用的小就丢弃。
+- 同一个实例的新 `ui/open` 会取消没做完的旧的，旧的结果不会再给浏览器。`ui/act` 之间不取消，因为可能已经写了数据。
 - 操作默认在完成前禁用自己。写操作带 `key`，同一个 `key` 60 秒内只执行一次，双击和断线重试不会做两遍。
 - 找不到更新里的 `id` 时，宿主重新 `ui/open`，不会显示拼错的界面。
-- 换路由、关闭页面、切换插件和停用都会取消未完成的请求并发 `ui/close`。5 分钟没有心跳的实例自动关闭。
+- 换路由、关闭页面、切换插件和停用都会取消未完成的请求并发 `ui/close`。5 分钟没有请求、也没有连着推送的实例自动关闭。
 
 ### 存储、任务和通知
 
@@ -365,7 +363,7 @@ err := shows.Update(ctx, host, "400602", func(s *show) error { s.Watched = 17; r
 
 ### 资源限制
 
-每个插件同时最多 32 个请求，每个访客 4 个；界面 20 秒超时，任务另算。安装包 128 MB，其中前端 32 MB；上传单个 20 MB。存储默认每插件 512 MB，每人 8 MB。Linux 上给进程设内存上限，默认 512 MB，超出后按崩溃处理并写明原因。
+每个插件同时最多 32 个界面请求，每个人 8 个；界面 20 秒超时，任务另算。安装包 128 MB，其中前端 32 MB；上传单个 20 MB。存储默认每插件 512 MB，每人 8 MB。Linux 上给进程设内存上限，默认 512 MB，超出后按崩溃处理并写明原因。
 
 ### 停用与卸载
 
@@ -396,4 +394,4 @@ err := shows.Update(ctx, host, "400602", func(s *show) error { s.Watched = 17; r
 | 5 后台任务 | 定时、任务进度、通知、事件、健康检查、持久日志 | 状态界面要等 |
 | 6 案例 | 三个案例、示例插件、开发文档、真实安装包的浏览器测试 | 是 |
 
-每阶段单独发版。前一阶段发布后，旧插件的行为都不变。
+每阶段单独合并，使用者能察觉到变化时才发版。前一阶段发布后，旧插件的行为都不变。
