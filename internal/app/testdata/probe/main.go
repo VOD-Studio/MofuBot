@@ -72,6 +72,17 @@ func main() {
 				}
 				return &plugin.Response{Message: plugin.Message{Parts: []plugin.Part{{Text: text}}}, Usage: plugin.Usage{Input: 7, Output: 3}}, nil
 			}}},
+		Pages: []plugin.PageHandler{{ID: "words",
+			Open: func(_ context.Context, p plugin.PageParams) (plugin.Page, error) {
+				return plugin.Page{Refresh: 1, Sections: []plugin.Section{{Title: p.Lang + word, Image: "https://example.com/a.png", Fields: []plugin.ConfigField{{Key: "word", Type: "text", Default: word}, {Key: "x", Type: "html"}}}}}, nil
+			},
+			Act: func(_ context.Context, p plugin.PageParams) (plugin.Page, error) {
+				if p.Action != "save" {
+					return plugin.Page{}, errors.New("没有 " + p.Action)
+				}
+				word, _ = p.Fields["word"].(string)
+				return plugin.Page{Notice: "记住了 " + p.Value, Sections: []plugin.Section{{Title: word}}}, nil
+			}}},
 		Before: func(_ context.Context, s plugin.Scope) (plugin.BeforeResult, error) {
 			if s.Text == "暗号" {
 				return plugin.BeforeResult{Reply: "对上了"}, nil

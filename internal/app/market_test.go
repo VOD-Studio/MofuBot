@@ -19,7 +19,7 @@ func TestPluginMarket(t *testing.T) {
 	manifest := func(id, version string) string {
 		return `{"id":"` + id + `","name":"` + id + `","version":"` + version + `","protocol":1,"command":["./run"]}`
 	}
-	h.app.Plugins.Bundle = t.TempDir()
+	h.app.Plugins.Bundle, h.app.Plugins.MarketAge = t.TempDir(), 0
 	for name, body := range map[string]string{"plugin.json": manifest("dice", "1"), "run": "#!/bin/sh"} {
 		if err := os.MkdirAll(filepath.Join(h.app.Plugins.Bundle, "dice"), 0o750); err != nil {
 			t.Fatal(err)
@@ -141,5 +141,100 @@ func TestPluginMarket(t *testing.T) {
 	files["/p/index.json"] = []byte(`{"plugins":[{"id":"weather","name":"天气","version":"2","download":"weather.zip","sha256":"` + hex.EncodeToString(sum[:]) + `"}]}`)
 	if code := install(source, "weather"); code != 400 {
 		t.Errorf("安装包里是另一个插件时不应安装：%d", code)
+	}
+}
+
+// 目录里有很多版本时，可以挑一个装、换回旧版、自动更新。
+func TestPluginVersions(t *testing.T) {
+	h := newHarness(t)
+	h.app.Plugins.MarketAge, h.app.Plugins.Version = 0, "0.2.16"
+	files := map[string][]byte{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(files[r.URL.Path]) }))
+	defer server.Close()
+	release := func(version, inside, extra, config string) string {
+		archive := pack(t, map[string][]byte{"plugin.json": []byte(`{"id":"weather","name":"Weather","version":"` + inside + `","protocol":1,"command":["./run"],"config":[` + config + `]}`), "run": []byte("#!/bin/sh\nexec cat")})
+		files["/"+version+".zip"] = archive
+		sum := sha256.Sum256(archive)
+		return `{"version":"` + version + `","download":"` + version + `.zip","sha256":"` + hex.EncodeToString(sum[:]) + `"` + extra + `}`
+	}
+	publish := func(list ...string) {
+		files["/index.json"] = []byte(`{"plugins":[{"id":"weather","name":"Weather","description":"Forecasts.","locales":{"zh":{"name":"天气","description":"天气预报"}},"versions":[` + strings.Join(list, ",") + `]}]}`)
+	}
+	list := []string{
+		release("1.0.0", "1.0.0", `,"date":"2026-10-28","notes":"First release.","notes_locales":{"zh":"第一个版本"}`, ""), release("1.10.0", "1.10.0", "", ""), release("1.9.0", "1.9.0", "", ""),
+		release("1.11.0-beta.1", "1.11.0-beta.1", "", ""), release("2.0.0", "2.0.0", `,"min_mofubot":"0.3.0"`, ""), release("1.8.0", "1.7.9", "", ""), `{"version":"1.7.0","download":"none.zip"}`,
+	}
+	publish(list...)
+	source := server.URL + "/index.json"
+	body, _ := json.Marshal(map[string][]string{"sources": {source}})
+	var market plugin.Market
+	look := func() plugin.Offer {
+		t.Helper()
+		if code := h.admin("GET", "market", nil, &market); code != 200 || len(market.Plugins) != 1 {
+			t.Fatalf("%d %+v", code, market)
+		}
+		return market.Plugins[0]
+	}
+	if code := h.admin("PUT", "market/sources", body, nil); code != 200 {
+		t.Fatal(code)
+	}
+	offer, got := look(), []string{}
+	for _, r := range offer.Versions {
+		got = append(got, r.Version)
+	}
+	if want := "2.0.0 1.11.0-beta.1 1.10.0 1.9.0 1.8.0 1.0.0"; strings.Join(got, " ") != want {
+		t.Errorf("版本应从新到旧，缺少校验和的不列出：%v", got)
+	}
+	if !offer.Versions[0].Blocked || !offer.Versions[1].Beta || offer.Version != "1.10.0" || offer.Versions[5].NotesLocales["zh"] != "第一个版本" {
+		t.Errorf("应说明装不了的和测试版，默认装能用的正式版：%+v", offer)
+	}
+
+	install := func(version string) (int, plugin.View) {
+		body, _ := json.Marshal(map[string]string{"source": source, "id": "weather", "version": version})
+		var v plugin.View
+		return h.admin("POST", "market/install", body, &v), v
+	}
+	for _, version := range []string{"2.0.0", "1.8.0", "3.0.0"} {
+		if code, _ := install(version); code != 400 {
+			t.Errorf("版本太新、与包里的不符或不存在时不应安装：%s %d", version, code)
+		}
+	}
+	if code, v := install("1.9.0"); code != 200 || v.Manifest.Version != "1.9.0" || v.Settings.Enabled {
+		t.Fatalf("应装上选中的版本：%d %+v", code, v)
+	}
+	save := func(s plugin.Settings) {
+		t.Helper()
+		s.Access = "all"
+		body, _ := json.Marshal(s)
+		if code := h.admin("PUT", "plugins/weather", body, nil); code != 200 {
+			t.Fatal(code)
+		}
+	}
+	update := func() string {
+		t.Helper()
+		if err := h.app.Plugins.AutoUpdate(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		v, _ := h.app.Plugins.Get("weather")
+		return v.Manifest.Version
+	}
+	if offer := look(); offer.Update != "1.10.0" || update() != "1.9.0" {
+		t.Errorf("没有打开自动更新时只提示：%+v", offer)
+	}
+	save(plugin.Settings{AutoUpdate: true, Beta: true})
+	if offer := look(); offer.Update != "1.11.0-beta.1" || update() != "1.11.0-beta.1" {
+		t.Errorf("要测试版时更新到测试版：%+v", offer)
+	}
+	if offer := look(); offer.Update != "" {
+		t.Errorf("装不了的版本不提示更新：%+v", offer)
+	}
+	if code, v := install("1.0.0"); code != 200 || v.Settings.AutoUpdate || !v.Settings.Beta || update() != "1.0.0" {
+		t.Errorf("换回旧版后不应再自动升上去：%d %+v", code, v)
+	}
+
+	save(plugin.Settings{AutoUpdate: true})
+	publish(append(list, release("1.12.0", "1.12.0", "", `{"key":"token","label":"Token","type":"secret","required":true}`))...)
+	if got := update(); got != "1.0.0" {
+		t.Errorf("新版要先填配置时不应自动换上：%s", got)
 	}
 }

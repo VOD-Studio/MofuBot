@@ -53,13 +53,13 @@ func newPlugin() *plugin.Plugin {
 			return nil
 		},
 		Commands: []plugin.Command{
-			{CommandInfo: plugin.CommandInfo{Name: "poll", Aliases: []string{"投票"}, Description: "发起群投票：/poll 问题 选项1 选项2；不带参数查看"}, Run: p.openOrShow},
-			{CommandInfo: plugin.CommandInfo{Name: "vote", Aliases: []string{"投"}, Description: "给当前群投票投一票：/vote 序号"}, Run: p.vote},
-			{CommandInfo: plugin.CommandInfo{Name: "endpoll", Aliases: []string{"结束投票"}, Description: "结束当前群投票并公布计票结果"}, Run: p.finish(false)},
-			{CommandInfo: plugin.CommandInfo{Name: "cancelpoll", Aliases: []string{"取消投票"}, Description: "取消当前群投票"}, Run: p.finish(true)},
+			{CommandInfo: plugin.CommandInfo{Name: "poll", Aliases: []string{"投票"}, Description: "Start a poll: /poll question option1 option2. Without arguments, show the current one", Locales: map[string]string{"zh": "发起群投票：/poll 问题 选项1 选项2；不带参数查看", "ja": "投票を始める：/poll 質問 選択肢1 選択肢2。何も書かなければ今の投票を表示"}}, Run: p.openOrShow},
+			{CommandInfo: plugin.CommandInfo{Name: "vote", Aliases: []string{"投"}, Description: "Vote in the current poll: /vote number", Locales: map[string]string{"zh": "给当前群投票投一票：/vote 序号", "ja": "今の投票に一票：/vote 番号"}}, Run: p.vote},
+			{CommandInfo: plugin.CommandInfo{Name: "endpoll", Aliases: []string{"结束投票"}, Description: "End the poll and announce the result", Locales: map[string]string{"zh": "结束当前群投票并公布计票结果", "ja": "投票を締め切って結果を発表"}}, Run: p.finish(false)},
+			{CommandInfo: plugin.CommandInfo{Name: "cancelpoll", Aliases: []string{"取消投票"}, Description: "Cancel the current poll", Locales: map[string]string{"zh": "取消当前群投票", "ja": "今の投票を取り消す"}}, Run: p.finish(true)},
 		},
 		Tools: []plugin.Tool{{
-			ToolInfo: plugin.ToolInfo{Name: "poll_status", Title: "查看群投票", Description: "查看当前聊天室的投票进度和最近一次结果，不查看个人选票。", ReadOnly: true},
+			ToolInfo: plugin.ToolInfo{Name: "poll_status", Title: "Check the poll", Locales: map[string]string{"zh": "查看群投票", "ja": "投票を確認"}, Description: "查看当前聊天室的投票进度和最近一次结果，不查看个人选票。", ReadOnly: true},
 			Run: func(_ context.Context, _ json.RawMessage, scope plugin.Scope) (plugin.Result, error) {
 				return p.show(scope)
 			},

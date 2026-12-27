@@ -23,6 +23,9 @@ const (
 	MethodAfter      = "hook/after"
 	MethodGenerate   = "model/generate"
 	MethodEmbed      = "model/embed"
+	// MethodPage 在管理员打开插件带来的页面时索取内容，MethodAct 在点了页面里的按钮后调用。
+	MethodPage = "page/open"
+	MethodAct  = "page/act"
 )
 
 // 插件调用 MofuBot 的方法。
@@ -47,12 +50,19 @@ const (
 // Manifest 是插件目录中的 plugin.json。
 type Manifest struct {
 	// ID 由小写字母、数字和连字符组成，安装后不能改变。
-	ID          string `json:"id"`
+	ID string `json:"id"`
+	// Name 和 Description 用英文，其他语言写在 Locales 里。
 	Name        string `json:"name"`
 	Version     string `json:"version"`
 	Description string `json:"description,omitempty"`
-	Author      string `json:"author,omitempty"`
-	Homepage    string `json:"homepage,omitempty"`
+	// Locales 是名称和说明的其他写法，键是 zh、ja 这样的语言代码。
+	Locales  map[string]ManifestText `json:"locales,omitempty"`
+	Author   string                  `json:"author,omitempty"`
+	Homepage string                  `json:"homepage,omitempty"`
+	// MinMofuBot 是能运行它的最低 MofuBot 版本，留空表示都可以。
+	MinMofuBot string `json:"min_mofubot,omitempty"`
+	// Network 是会联系的域名，空列表表示不联网，省略表示没有说明。只用来告诉管理员，不作限制。
+	Network []string `json:"network,omitzero"`
 	// Protocol 是插件使用的协议版本。
 	Protocol int `json:"protocol"`
 	// Command 是启动命令，以 ./ 开头的程序相对插件目录查找。
@@ -61,6 +71,14 @@ type Manifest struct {
 	Platforms map[string][]string `json:"platforms,omitempty"`
 	// Config 是可以在后台填写的配置项。
 	Config []ConfigField `json:"config,omitempty"`
+	// Pages 是插件给后台增加的页面。
+	Pages []PageInfo `json:"pages,omitempty"`
+}
+
+// ManifestText 是名称和说明的一种写法，没有写的沿用英文。
+type ManifestText struct {
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // ConfigField 是一个配置项。
@@ -68,11 +86,33 @@ type ConfigField struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
 	// Type 为 text、secret、number、boolean 或 select。secret 加密保存且不会再次显示。
-	Type     string   `json:"type"`
-	Help     string   `json:"help,omitempty"`
-	Required bool     `json:"required,omitempty"`
-	Default  any      `json:"default,omitempty"`
-	Options  []string `json:"options,omitempty"`
+	Type string `json:"type"`
+	// Help 收在标题旁的问号里，点开才看到。
+	Help string `json:"help,omitempty"`
+	// Note 一直显示在配置项下面，用来写不看会出错的提醒。
+	Note     string               `json:"note,omitempty"`
+	Locales  map[string]FieldText `json:"locales,omitempty"`
+	Required bool                 `json:"required,omitempty"`
+	Default  any                  `json:"default,omitempty"`
+	Options  []string             `json:"options,omitempty"`
+}
+
+// FieldText 是配置项文字的一种写法，没有写的沿用英文。
+type FieldText struct {
+	Label string `json:"label,omitempty"`
+	Help  string `json:"help,omitempty"`
+	Note  string `json:"note,omitempty"`
+}
+
+// PageInfo 是插件给后台增加的一个页面。
+type PageInfo struct {
+	// ID 由小写字母、数字和连字符组成，会出现在地址里。
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Locales 是标题的其他写法。
+	Locales map[string]string `json:"locales,omitempty"`
+	// Icon 是后台图标的名称，不认识的显示成拼图。
+	Icon string `json:"icon,omitempty"`
 }
 
 // InitializeParams 是启动后的第一个请求。
@@ -94,8 +134,11 @@ type Capabilities struct {
 
 // ToolInfo 描述一个交给模型使用的工具。
 type ToolInfo struct {
-	Name        string `json:"name"`
-	Title       string `json:"title"`
+	Name  string `json:"name"`
+	Title string `json:"title"`
+	// Locales 是标题的其他写法。
+	Locales map[string]string `json:"locales,omitempty"`
+	// Description 只给模型看，不需要翻译。
 	Description string `json:"description"`
 	// Parameters 是 JSON Schema，留空表示没有参数。
 	Parameters json.RawMessage `json:"parameters,omitempty"`
@@ -110,9 +153,11 @@ type ToolInfo struct {
 
 // CommandInfo 描述一个以 / 开头的命令。命令由用户在窗口或聊天室里直接输入，不经过模型。
 type CommandInfo struct {
-	// Name 建议用英文，Description 用使用者的语言。
+	// Name 和 Description 用英文。
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	// Locales 是说明的其他写法，聊天里的命令列表优先用 zh。
+	Locales map[string]string `json:"locales,omitempty"`
 	// Aliases 是也能使用、但不列出的名称。执行时插件收到的仍是 Name。
 	Aliases []string `json:"aliases,omitempty"`
 	Admin   bool     `json:"admin,omitempty"`
@@ -256,4 +301,84 @@ type Hit struct {
 	Title   string `json:"title"`
 	URL     string `json:"url"`
 	Excerpt string `json:"excerpt"`
+}
+
+// PageParams 是 page/open 和 page/act 的参数。
+type PageParams struct {
+	Page string `json:"page"`
+	// Lang 是后台正在用的语言，zh、en 或 ja。页面里的文字由插件按它写好。
+	Lang string `json:"lang"`
+	// Action 和 Value 来自被点的按钮，打开页面时为空。
+	Action string `json:"action,omitempty"`
+	Value  string `json:"value,omitempty"`
+	// Fields 是按钮所在那一块里填写的内容。
+	Fields map[string]any `json:"fields,omitempty"`
+}
+
+// Page 是页面的内容。样子由后台决定，在深色、手机上都能看，插件只给文字、数字和按钮。
+type Page struct {
+	Sections []Section `json:"sections"`
+	// Refresh 是多少秒后重新索取内容，0 表示不自动刷新，最短 5 秒。
+	Refresh int `json:"refresh,omitempty"`
+	// Notice 是按钮执行后的一句提示。
+	Notice string `json:"notice,omitempty"`
+}
+
+// Section 是页面里的一块，用到哪些就写哪些，按下面的顺序显示。
+type Section struct {
+	// Wide 让这一块占满剩下的宽度，适合长列表。
+	Wide bool `json:"wide,omitempty"`
+	// Image 是 data:image/ 开头的图片，最长 4 MB。
+	Image    string    `json:"image,omitempty"`
+	Title    string    `json:"title,omitempty"`
+	Text     string    `json:"text,omitempty"`
+	Stats    []Stat    `json:"stats,omitempty"`
+	Progress *Progress `json:"progress,omitempty"`
+	// Numbered 给列表加上序号。
+	Numbered bool   `json:"numbered,omitempty"`
+	Items    []Item `json:"items,omitempty"`
+	// Fields 是表单，Default 是现在的值。点这一块里的按钮时一起交给插件。
+	Fields  []ConfigField `json:"fields,omitempty"`
+	Buttons []Button      `json:"buttons,omitempty"`
+}
+
+// Stat 是一个数字和它的说明。
+type Stat struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+// Progress 是进度条，Value 在 0 到 1 之间，Start 和 End 写在两端。
+type Progress struct {
+	Value float64 `json:"value"`
+	Start string  `json:"start,omitempty"`
+	End   string  `json:"end,omitempty"`
+}
+
+// Item 是列表里的一行。
+type Item struct {
+	Title string `json:"title"`
+	Text  string `json:"text,omitempty"`
+	Tag   *Tag   `json:"tag,omitempty"`
+	// Buttons 只显示图标，Label 用作说明。
+	Buttons []Button `json:"buttons,omitempty"`
+}
+
+// Tag 是一行后面的状态，Tone 为 mint、lemon、lilac、pink 或 sky。
+type Tag struct {
+	Text string `json:"text"`
+	Tone string `json:"tone,omitempty"`
+}
+
+// Button 点下后调用 page/act。
+type Button struct {
+	Action string `json:"action"`
+	Value  string `json:"value,omitempty"`
+	Label  string `json:"label"`
+	// Primary 是这一块里最主要的按钮。
+	Primary bool `json:"primary,omitempty"`
+	// Icon 是列表里的图标，默认是叉。
+	Icon string `json:"icon,omitempty"`
+	// Confirm 不为空时，先用它问一遍再执行。
+	Confirm string `json:"confirm,omitempty"`
 }

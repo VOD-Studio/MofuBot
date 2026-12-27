@@ -20,7 +20,7 @@ const BUNDLED = [
 	["plugins/quiz", "/答题"],
 	["plugins/cards", "/卡片 周末见"],
 	["plugins/meme", "/新梗"],
-].map(([dir, use]) => ({ ...(JSON.parse(read(`${dir}/plugin.json`)) as { name: string; description: string }), use }));
+].map(([dir, use]) => ({ name: (JSON.parse(read(`${dir}/plugin.json`)) as { locales: { zh: { name: string } } }).locales.zh.name, use }));
 const SAMPLE = `(&plugin.Plugin{
 	Tools: []plugin.Tool{{
 		ToolInfo: plugin.ToolInfo{Name: "ping", Title: "问候", ReadOnly: true},

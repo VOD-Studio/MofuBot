@@ -47,3 +47,17 @@ func (s *Store[T]) Do(scope plugin.Scope, f func(*T) (reply string, changed bool
 	}
 	return plugin.Result{Text: reply}, nil
 }
+
+// Each 依次读取全部存档，只能查看。文件名是散列，看不出是哪个网站和对话；读不到的跳过。
+func (s *Store[T]) Each(f func(*T)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	files, err := filepath.Glob(filepath.Join(s.Dir, "*.json"))
+	for _, file := range files {
+		var state T
+		if raw, err := os.ReadFile(file); err == nil && json.Unmarshal(raw, &state) == nil { // #nosec G304 -- 只读插件自己的数据目录
+			f(&state)
+		}
+	}
+	return err
+}

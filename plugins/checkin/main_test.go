@@ -200,3 +200,37 @@ func TestCalendarLeapMonthAndConfiguredZone(t *testing.T) {
 		checkReply(t, p, scope, "stamps", invalid, "用法", "YYYY-MM")
 	}
 }
+
+func TestBoardAddsUpRooms(t *testing.T) {
+	now := time.Date(2024, 4, 1, 8, 0, 0, 0, time.UTC)
+	p := openCheckin(t, t.TempDir(), "UTC", func() time.Time { return now })
+	open := func() plugin.Page {
+		t.Helper()
+		page, err := p.Pages[0].Open(t.Context(), plugin.PageParams{Lang: "zh"})
+		if err != nil || len(page.Sections) != 2 {
+			t.Fatalf("%+v %v", page, err)
+		}
+		return page
+	}
+	if page := open(); page.Sections[1].Text == "" || page.Sections[0].Stats[0].Value != "0" {
+		t.Errorf("没有人签到时应说明：%+v", page)
+	}
+	andrew := plugin.Scope{SiteID: "one", Owner: "room-a", Speaker: "user:andrew-id", Room: true, UserName: "安德鲁"}
+	bob := plugin.Scope{SiteID: "one", Owner: "room-a", Speaker: "user:bob-id", Room: true, UserName: "鲍勃"}
+	checkReply(t, p, andrew, "checkin", "", "签到成功")
+	checkReply(t, p, bob, "checkin", "", "签到成功")
+	now = now.AddDate(0, 0, 1)
+	checkReply(t, p, bob, "checkin", "", "连续 2 天")
+	bob.Owner = "room-b"
+	checkReply(t, p, bob, "checkin", "", "签到成功")
+	checkReply(t, p, privateScope("one", "user:quiet-id"), "checkin", "", "签到成功")
+
+	page := open()
+	if s := page.Sections[0].Stats; s[0].Value != "2" || s[1].Value != "3" || s[2].Value != "5" {
+		t.Errorf("人数和积分不对：%+v", s)
+	}
+	items := page.Sections[1].Items
+	if len(items) != 2 || items[0].Title != "鲍勃" || items[0].Tag.Text != "3 分" || items[0].Text != "连续 2 天" || items[1].Text != "连续 1 天" {
+		t.Errorf("私聊里签到的人没有名字，不列出：%+v", items)
+	}
+}

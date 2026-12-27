@@ -21,6 +21,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/models"
 	"github.com/VOD-Studio/mofubot/internal/plugin"
 	"github.com/VOD-Studio/mofubot/protocol"
+	sdk "github.com/VOD-Studio/mofubot/sdk/plugin"
 )
 
 func buildPlugin(t *testing.T, source string) []byte {
@@ -56,7 +57,8 @@ func pack(t *testing.T, files map[string][]byte) []byte {
 }
 
 const probeManifest = `{"id":"my-probe","name":"探针","version":"1","protocol":1,"command":["./plugin"],
-	"config":[{"key":"word","label":"词","type":"text","default":"默认"},{"key":"key","label":"密钥","type":"secret","required":true}]}`
+	"config":[{"key":"word","label":"词","type":"text","default":"默认"},{"key":"key","label":"密钥","type":"secret","required":true}],
+	"pages":[{"id":"words","title":"Words","locales":{"zh":"词"},"icon":"doc"},{"id":"gone","title":"Gone"}]}`
 
 // admin 调用后台接口并返回状态码。
 func (h *harness) admin(method, path string, body []byte, out any) int {
@@ -118,6 +120,28 @@ func TestPluginLifecycle(t *testing.T) {
 	h.pluginState(plugin.StateRunning)
 
 	alice := h.user("alice")
+	t.Run("插件带来的页面", func(t *testing.T) {
+		var page sdk.Page
+		if code := h.admin("GET", "plugins/my-probe/pages/words?lang=zh", nil, &page); code != 200 || len(page.Sections) != 1 {
+			t.Fatalf("%d %+v", code, page)
+		}
+		if s := page.Sections[0]; s.Title != "zh你好" || s.Image != "" || len(s.Fields) != 1 || page.Refresh != 5 {
+			t.Errorf("外面的图片和不认识的输入框不应显示，刷新不能太快：%+v", page)
+		}
+		for _, word := range []string{"新词", "你好"} {
+			if code := h.admin("POST", "plugins/my-probe/pages/words", []byte(`{"lang":"zh","action":"save","value":"1","fields":{"word":"`+word+`"}}`), &page); code != 200 || page.Notice != "记住了 1" || page.Sections[0].Title != word {
+				t.Errorf("%d %+v", code, page)
+			}
+		}
+		for path, want := range map[string]int{"plugins/my-probe/pages/other": 400, "plugins/my-probe/pages/gone": 400, "plugins/none/pages/words": 404} {
+			if code := h.admin("GET", path, nil, nil); code != want {
+				t.Errorf("%s：%d", path, code)
+			}
+		}
+		if code := h.admin("POST", "plugins/my-probe/pages/words", []byte(`{"action":"drop"}`), nil); code != 400 {
+			t.Errorf("插件给出的原因应交给后台：%d", code)
+		}
+	})
 	t.Run("工具与背景", func(t *testing.T) {
 		h.model.script(reply{tools: []toolUse{{"my_probe__look", "{}"}}}, reply{text: "看到了"})
 		done := last(t, alice.say("", "看看原词", nil), assistant.EventDone)
@@ -247,7 +271,12 @@ func TestPluginLifecycle(t *testing.T) {
 	})
 
 	t.Run("停用后立即不可用", func(t *testing.T) {
-		h.configurePlugin(plugin.Settings{})
+		if _, v := h.configurePlugin(plugin.Settings{}); len(v.Capabilities.Commands) == 0 {
+			t.Error("停用后仍应能查看用法")
+		}
+		if code := h.admin("GET", "plugins/my-probe/pages/words", nil, nil); code != 502 {
+			t.Errorf("停用后页面打不开：%d", code)
+		}
 		h.model.script(reply{text: "嗯"})
 		alice.say("", "暗号", nil)
 		if strings.Contains(h.model.lastMessages(), "my_probe__") {

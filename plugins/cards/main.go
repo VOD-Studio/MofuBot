@@ -53,7 +53,7 @@ func main() {
 			return nil
 		},
 		Commands: []plugin.Command{{
-			CommandInfo: plugin.CommandInfo{Name: "card", Aliases: []string{"卡片"}, Description: "把一段话做成图片，可写成 标题 | 正文"},
+			CommandInfo: plugin.CommandInfo{Name: "card", Aliases: []string{"卡片"}, Description: "Turn a short text into a picture; write it as title | text if you like", Locales: map[string]string{"zh": "把一段话做成图片，可写成 标题 | 正文", "ja": "短い文章を画像にする。「タイトル | 本文」とも書ける"}},
 			Run: func(ctx context.Context, args string, _ plugin.Scope) (plugin.Result, error) {
 				title, text, ok := strings.Cut(args, "|")
 				if !ok {
@@ -64,7 +64,7 @@ func main() {
 		}},
 		Tools: []plugin.Tool{{
 			ToolInfo: plugin.ToolInfo{
-				Name: "make_card", Title: "制作图片卡片", ReadOnly: true,
+				Name: "make_card", Title: "Make a picture card", Locales: map[string]string{"zh": "制作图片卡片", "ja": "画像カードを作る"}, ReadOnly: true,
 				Description: "仅在对方想把一段文字排成图片时使用。原样保留正文，不能画图。",
 				Parameters:  json.RawMessage(`{"type":"object","properties":{"title":{"type":"string","maxLength":24},"text":{"type":"string","maxLength":240}},"required":["text"]}`),
 			},

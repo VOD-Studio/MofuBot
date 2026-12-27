@@ -37,10 +37,11 @@ func newCheckin(now func() time.Time) *plugin.Plugin {
 	return &plugin.Plugin{
 		Init: c.init,
 		Commands: []plugin.Command{
-			{CommandInfo: plugin.CommandInfo{Name: "checkin", Description: "每日签到，每天积 1 分。", Aliases: []string{"签到"}}, Run: c.sign},
-			{CommandInfo: plugin.CommandInfo{Name: "rank", Description: "查看本群累计积分前 10 位，私聊只看自己的积分。", Aliases: []string{"排行"}}, Run: c.rank},
-			{CommandInfo: plugin.CommandInfo{Name: "stamps", Description: "查看自己的月签到日历。可指定 YYYY-MM，默认本月。", Aliases: []string{"签到日历"}}, Run: c.stamps},
+			{CommandInfo: plugin.CommandInfo{Name: "checkin", Description: "Check in once a day for 1 point", Locales: map[string]string{"zh": "每日签到，每天积 1 分。", "ja": "毎日のチェックイン。1 日 1 ポイント"}, Aliases: []string{"签到"}}, Run: c.sign},
+			{CommandInfo: plugin.CommandInfo{Name: "rank", Description: "Top 10 of this chat room; in private, your own points", Locales: map[string]string{"zh": "查看本群累计积分前 10 位，私聊只看自己的积分。", "ja": "このルームの上位 10 人。個別の会話では自分のポイントだけ"}, Aliases: []string{"排行"}}, Run: c.rank},
+			{CommandInfo: plugin.CommandInfo{Name: "stamps", Description: "Your check-in calendar for a month, YYYY-MM or the current one", Locales: map[string]string{"zh": "查看自己的月签到日历。可指定 YYYY-MM，默认本月。", "ja": "自分のチェックイン帳。YYYY-MM で月を選べる。省略すると今月"}, Aliases: []string{"签到日历"}}, Run: c.stamps},
 		},
+		Pages: []plugin.PageHandler{{ID: "board", Open: c.board}},
 	}
 }
 
