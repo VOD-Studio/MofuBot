@@ -75,7 +75,7 @@ type Service struct {
 }
 
 // ExternalPrefix 开头的聊天室在网站以外的平台上，网站不能使用这样的编号。
-const ExternalPrefix = "platform:"
+const ExternalPrefix = assistant.ExternalPrefix
 
 // Outlet 是网站以外的聊天平台。
 type Outlet interface {

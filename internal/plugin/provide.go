@@ -40,12 +40,17 @@ func (m *Manager) available(s assistant.Scope) []active {
 	defer m.mu.Unlock()
 	var out []active
 	for id, i := range m.items {
-		if i.process != nil && i.settings.Allows(s) {
+		if i.process != nil && m.usable(i, s) {
 			out = append(out, active{id, chatName(i.manifest), m, i.process})
 		}
 	}
 	slices.SortFunc(out, func(a, b active) int { return strings.Compare(a.id, b.id) })
 	return out
+}
+
+// usable 判断插件在当前对话里能不能用，由调用方持有 mu。
+func (m *Manager) usable(i *instance, s assistant.Scope) bool {
+	return i.settings.Allows(s) && !m.off[assistant.PlaceOf(s.SiteID, s.RoomID)][i.manifest.ID]
 }
 
 // chatName 是聊天里用的名称。聊天里的文字都是中文，插件写了中文名就用中文名。

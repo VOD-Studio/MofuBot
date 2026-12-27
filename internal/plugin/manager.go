@@ -126,6 +126,8 @@ type Manager struct {
 	asking  map[string]int
 	next    int
 	indexes map[string]index
+	// off 是各个渠道关掉的插件，见 TurnAt。
+	off map[string]map[string]bool
 }
 
 // NewManager 创建插件管理器，插件程序与数据都放在 dataDir 下。
@@ -135,13 +137,16 @@ func NewManager(db *store.DB, box *secret.Box, dataDir string, m *models.Service
 		return nil, err
 	}
 	return &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"), Data: pluginstore.New(filepath.Join(base, "plugin-store")), calls: map[string]plugin.Scope{}, screens: map[string]*screen{}, asking: map[string]int{},
-		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}}, nil
+		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}, off: map[string]map[string]bool{}}, nil
 }
 
 // Open 读取已安装的插件并在后台启动已启用的。单个插件损坏不影响其他插件。
 func (m *Manager) Open(ctx context.Context) error {
 	m.change.Lock()
 	defer m.change.Unlock()
+	if err := m.readOff(ctx); err != nil {
+		return err
+	}
 	entries, err := os.ReadDir(m.dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -652,11 +657,7 @@ func (m *Manager) Save(ctx context.Context, id string, s Settings) (View, error)
 	}
 	m.mu.Lock()
 	i.settings = s
-	for _, v := range m.screens {
-		if v.plugin == id && !allows(i, v.viewer) {
-			m.closeScreen(v, true)
-		}
-	}
+	m.recheck()
 	m.mu.Unlock()
 	if restart && s.Enabled {
 		m.start(i)
@@ -733,6 +734,9 @@ func (m *Manager) Remove(ctx context.Context, id string) error {
 	}
 	m.mu.Lock()
 	delete(m.items, id)
+	for _, off := range m.off {
+		delete(off, id)
+	}
 	m.mu.Unlock()
 	return errors.Join(m.Data.Remove(id), os.RemoveAll(filepath.Join(m.dir, id)), os.RemoveAll(filepath.Join(m.data, id)))
 }

@@ -30,6 +30,19 @@ func (s *Server) pluginRoutes() {
 		v, err := s.Plugins.Restart(r.Context(), r.PathValue("id"))
 		respond(w, r, v, err)
 	})
+	s.admin("GET /v1/admin/places/{place}/plugins", func(w http.ResponseWriter, r *http.Request) {
+		respond(w, r, map[string]any{"off": s.Plugins.OffAt(r.PathValue("place"))}, nil)
+	})
+	save(s, "PUT /v1/admin/places/{place}/plugins", 64<<10, func(ctx context.Context, r *http.Request, in struct {
+		Plugins []string `json:"plugins"`
+		On      bool     `json:"on"`
+	}) (map[string]any, error) {
+		if err := s.Plugins.TurnAt(ctx, r.PathValue("place"), in.Plugins, in.On); err != nil {
+			return nil, err
+		}
+		s.Platforms.Refresh() // 平台上的命令菜单跟着换
+		return map[string]any{"off": s.Plugins.OffAt(r.PathValue("place"))}, nil
+	})
 	s.admin("GET /v1/admin/market", func(w http.ResponseWriter, r *http.Request) {
 		v, err := s.Plugins.Market(r.Context())
 		respond(w, r, v, err)

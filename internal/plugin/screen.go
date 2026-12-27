@@ -146,7 +146,7 @@ func (m *Manager) visible(id, name string, v plugin.Viewer) (*instance, plugin.U
 		return nil, plugin.UIInfo{}, store.ErrNotFound
 	}
 	at := slices.IndexFunc(i.manifest.UI, func(u plugin.UIInfo) bool { return u.ID == name && u.Audience == v.Audience })
-	if at < 0 || !allows(i, v) {
+	if at < 0 || !m.allows(i, v) {
 		return nil, plugin.UIInfo{}, store.ErrNotFound
 	}
 	if i.process == nil {
@@ -155,8 +155,18 @@ func (m *Manager) visible(id, name string, v plugin.Viewer) (*instance, plugin.U
 	return i, i.manifest.UI[at], nil
 }
 
-func allows(i *instance, v plugin.Viewer) bool {
-	return v.Audience == plugin.ForAdmin || i.settings.Allows(assistant.Scope{SiteID: v.SiteID, Identity: &protocol.Identity{Subject: strings.TrimPrefix(v.UserID, "user:"), Admin: v.Admin}})
+// allows 判断一个人能不能打开插件的界面，由调用方持有 mu。
+func (m *Manager) allows(i *instance, v plugin.Viewer) bool {
+	return v.Audience == plugin.ForAdmin || m.usable(i, assistant.Scope{SiteID: v.SiteID, Identity: &protocol.Identity{Subject: strings.TrimPrefix(v.UserID, "user:"), Admin: v.Admin}})
+}
+
+// recheck 在使用范围变化后收起不能再看的界面，由调用方持有 mu。
+func (m *Manager) recheck() {
+	for _, v := range m.screens {
+		if i := m.items[v.plugin]; i != nil && !m.allows(i, v.viewer) {
+			m.closeScreen(v, true)
+		}
+	}
 }
 
 // Entry 是一个人可以打开的界面。
@@ -173,7 +183,7 @@ func (m *Manager) Entries(v plugin.Viewer) []Entry {
 	defer m.mu.Unlock()
 	out := []Entry{}
 	for id, i := range m.items {
-		if i.process == nil || !allows(i, v) {
+		if i.process == nil || !m.allows(i, v) {
 			continue
 		}
 		for _, u := range i.manifest.UI {
