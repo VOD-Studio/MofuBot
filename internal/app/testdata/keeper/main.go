@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/VOD-Studio/mofubot/sdk/plugin"
+	"github.com/VOD-Studio/mofubot/sdk/plugin/ui"
 )
 
 func main() {
@@ -22,7 +24,59 @@ func main() {
 		board   = plugin.Collection[string]{Name: "board", Scope: plugin.PerRoom}
 	)
 	say := func(text string, err error) (plugin.Result, error) { return plugin.Result{Text: text}, err }
+	var (
+		mu   sync.Mutex
+		acts int
+	)
+	screen := func(ctx context.Context, r plugin.UIRequest) (ui.View, error) {
+		v, _, err := notes.Get(ctx, host, "mine")
+		return ui.View{Title: r.Viewer.Name, Children: ui.Nodes{
+			ui.Text{ID: "note", Text: v}, ui.Text{Text: r.Route.Path + " " + r.Param("day", "今天") + " " + r.Viewer.UserID},
+			ui.Button{ID: "add", Label: "加一句", Action: ui.Action{Do: "add"}},
+		}}, err
+	}
 	(&plugin.Plugin{
+		UI: []plugin.UIHandler{
+			{ID: "home", Open: func(ctx context.Context, r plugin.UIRequest) (ui.View, error) {
+				switch r.Route.Path {
+				case "/broken":
+					return ui.View{Children: ui.Nodes{ui.Button{Label: "没有 id"}}}, nil
+				case "/slow":
+					_ = os.WriteFile("slow", nil, 0o600)
+					<-ctx.Done()
+					return ui.View{}, os.WriteFile("canceled", nil, 0o600)
+				}
+				return screen(ctx, r)
+			}, Act: func(ctx context.Context, r plugin.UIRequest) (ui.Reply, error) {
+				mu.Lock()
+				acts++
+				n := acts
+				mu.Unlock()
+				switch r.Action {
+				case "add":
+					text, _ := r.Form["text"].(string)
+					if text == "" {
+						return ui.Reply{}, errors.New("先写点什么")
+					}
+					err := notes.Update(ctx, host, "mine", func(v *string) error { *v += text; return nil })
+					return ui.Reply{Toast: &ui.Toast{Text: fmt.Sprint("第 ", n, " 次")}, Reload: true}, err
+				case "push":
+					who := plugin.UIPushParams{UI: "home", SiteID: r.Viewer.SiteID, UserID: r.Viewer.UserID, Ops: []ui.Op{{Op: ui.Remove, ID: "note"}}}
+					if r.Args["everyone"] == true {
+						who.UserID = ""
+					}
+					reached, err := host.Push(ctx, who)
+					return ui.Reply{Toast: &ui.Toast{Text: fmt.Sprint("推给 ", reached)}}, err
+				}
+				return ui.Reply{}, errors.New("没有这个操作")
+			}, Close: func(instance string) { _ = os.WriteFile("closed", []byte(instance), 0o600) }},
+			{ID: "sources", Open: func(ctx context.Context, r plugin.UIRequest) (ui.View, error) {
+				if r.Route.Path == "/peek" {
+					return screen(ctx, r)
+				}
+				return ui.View{Children: ui.Nodes{ui.Text{Text: r.Viewer.Audience + r.Viewer.UserID}}}, nil
+			}},
+		},
 		Migrate: func(ctx context.Context, h *plugin.Host, from int, _ plugin.InitializeParams) error {
 			list, _, err := notes.All(ctx, h, "")
 			if err != nil {

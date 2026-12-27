@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/VOD-Studio/mofubot/internal/assistant"
 	"github.com/VOD-Studio/mofubot/internal/pluginstore"
 	"github.com/VOD-Studio/mofubot/internal/rpc"
 	"github.com/VOD-Studio/mofubot/sdk/plugin"
@@ -96,8 +95,7 @@ func (m *Manager) permitted(i *instance, method string) error {
 }
 
 // begin 登记一次调用，插件凭 Scope.Call 读写这个人的数据。调用结束后要执行 end。
-func (m *Manager) begin(id string, s assistant.Scope) (out plugin.Scope, end func()) {
-	out = scope(s)
+func (m *Manager) begin(id string, out plugin.Scope) (_ plugin.Scope, end func()) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.next++

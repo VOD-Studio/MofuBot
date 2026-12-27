@@ -1,0 +1,68 @@
+{
+	"title": "阅读",
+	"children": [
+		{
+			"type": "split",
+			"id": "reader",
+			"narrow": "drill",
+			"active": 1,
+			"panes": [
+				{
+					"title": "订阅",
+					"width": "s",
+					"children": [
+						{
+							"type": "tree",
+							"id": "feeds",
+							"param": "feed",
+							"value": "all",
+							"branches": [
+								{ "key": "all", "text": "全部", "count": 12 },
+								{ "key": "tech", "text": "技术", "open": true, "branches": [{ "key": "f1", "text": "网线日报" }] }
+							]
+						}
+					]
+				},
+				{
+					"width": "m",
+					"children": [
+						{
+							"type": "row",
+							"justify": "between",
+							"children": [
+								{ "type": "search", "id": "q", "param": "q", "placeholder": "找一篇" },
+								{
+									"type": "filter",
+									"id": "state",
+									"param": "state",
+									"label": "状态",
+									"value": "new",
+									"options": [{ "value": "new", "label": "未读" }, { "value": "star", "label": "收藏" }]
+								}
+							]
+						},
+						{
+							"type": "list",
+							"id": "articles",
+							"param": "article",
+							"selected": "a3",
+							"items": [
+								{
+									"key": "a3",
+									"title": "一条海底电缆是怎么修好的",
+									"text": "网线日报",
+									"unread": true,
+									"trail": [{ "type": "text", "text": "00:10", "style": "note" }],
+									"menu": [{ "label": "标为已读", "action": { "do": "read", "args": { "id": "a3" } } }]
+								}
+							],
+							"page": { "param": "after", "next": "a4" },
+							"empty": [{ "type": "empty", "title": "都看完了" }]
+						}
+					]
+				},
+				{ "width": "fill", "children": [{ "type": "markdown", "id": "body", "text": "修理船到达断点之前……", "reading": true }] }
+			]
+		}
+	]
+}

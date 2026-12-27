@@ -1929,6 +1929,16 @@
 		"插件需要 {0}，这个版本的 MofuBot 还没有": "The plugin needs {0}, which this version of MofuBot does not have",
 		"权限的 id 为空或重复：{0}": "Empty or duplicate permission id: {0}",
 		"插件需要权限 {0}，这个版本的 MofuBot 还没有": "The plugin needs the permission {0}, which this version of MofuBot does not have",
-		"写了 data_version 就要申请 storage 权限": "data_version requires the storage permission"
+		"写了 data_version 就要申请 storage 权限": "data_version requires the storage permission",
+		"插件的界面出错了": "The plugin’s screen has a problem",
+		"上一步还没做完，稍等一下": "The last action is still running. Try again in a moment",
+		"已经换到别的页面": "You have moved to another page",
+		"最多带 {0} 个界面": "A plugin can have at most {0} screens",
+		"界面的 id 不合法、重复，或没有标题：{0}": "A screen has an invalid or duplicate id, or no title: {0}",
+		"界面 {0} 不能放在 {1} 给 {2} 看": "Screen {0} cannot be placed at {1} for {2}",
+		"这个版本的 MofuBot 还不能显示 {0} 界面": "This version of MofuBot cannot show {0} screens yet",
+		"每种观众最多一个应用，更多的页面放在应用里面": "Each audience gets at most one app. Put more pages inside it",
+		"界面的地址不正确": "The screen address is not valid",
+		"没有说明要执行什么": "No action was given"
 	}
 }

@@ -50,6 +50,7 @@ type Plugin struct {
 	Commands []Command
 	Models   []Model
 	Pages    []PageHandler
+	UI       []UIHandler
 	Before   func(ctx context.Context, s Scope) (BeforeResult, error)
 	Context  func(ctx context.Context, s Scope) (string, error)
 	After    func(ctx context.Context, s Scope, reply string) error
@@ -235,6 +236,46 @@ func (p *Plugin) handle(ctx context.Context, h *Host, method string, raw json.Ra
 			return nil, errors.New("这个页面没有按钮可以执行")
 		}
 		return run(ctx, in)
+	}
+	return p.handleUI(ctx, method, raw)
+}
+
+func (p *Plugin) handleUI(ctx context.Context, method string, raw json.RawMessage) (any, error) {
+	find := func(id string) (UIHandler, error) {
+		i := slices.IndexFunc(p.UI, func(v UIHandler) bool { return v.ID == id })
+		if i < 0 {
+			return UIHandler{}, notFound("界面", id)
+		}
+		return p.UI[i], nil
+	}
+	switch method {
+	case MethodUIOpen, MethodUIAct:
+		in, err := decode[UIRequest](raw)
+		if err != nil {
+			return nil, err
+		}
+		v, err := find(in.UI)
+		if err != nil {
+			return nil, err
+		}
+		ctx = during(ctx, Scope{Call: in.Call})
+		if method == MethodUIOpen {
+			return v.Open(ctx, in)
+		}
+		if v.Act == nil {
+			return nil, errors.New("这个界面没有可以执行的操作")
+		}
+		return v.Act(ctx, in)
+	case MethodUIClose:
+		in, err := decode[UICloseParams](raw)
+		if err != nil {
+			return nil, err
+		}
+		if v, err := find(in.UI); err == nil && v.Close != nil {
+			// 通知在读取循环里处理，不能让它拖住后面的消息。
+			go v.Close(in.Instance)
+		}
+		return nil, nil
 	}
 	return nil, notFound("方法", method)
 }

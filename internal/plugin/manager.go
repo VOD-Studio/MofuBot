@@ -121,6 +121,9 @@ type Manager struct {
 	items   map[string]*instance
 	streams map[string]func(llm.Delta)
 	calls   map[string]plugin.Scope
+	screens map[string]*screen
+	// asking 是插件和每个人没做完的界面请求数。
+	asking  map[string]int
 	next    int
 	indexes map[string]index
 }
@@ -131,7 +134,7 @@ func NewManager(db *store.DB, box *secret.Box, dataDir string, m *models.Service
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"), Data: pluginstore.New(filepath.Join(base, "plugin-store")), calls: map[string]plugin.Scope{},
+	return &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"), Data: pluginstore.New(filepath.Join(base, "plugin-store")), calls: map[string]plugin.Scope{}, screens: map[string]*screen{}, asking: map[string]int{},
 		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}}, nil
 }
 
@@ -275,6 +278,7 @@ func (m *Manager) stop(i *instance) {
 func (m *Manager) supervise(ctx context.Context, i *instance) {
 	id := i.manifest.ID
 	defer m.unregister(id)
+	defer m.closeScreens(id)
 	failures := 0
 	for ctx.Err() == nil {
 		m.set(i, StateStarting, "", nil)
@@ -648,6 +652,11 @@ func (m *Manager) Save(ctx context.Context, id string, s Settings) (View, error)
 	}
 	m.mu.Lock()
 	i.settings = s
+	for _, v := range m.screens {
+		if v.plugin == id && !allows(i, v.viewer) {
+			m.closeScreen(v, true)
+		}
+	}
 	m.mu.Unlock()
 	if restart && s.Enabled {
 		m.start(i)
@@ -786,6 +795,8 @@ func (m *Manager) serve(ctx context.Context, i *instance, method string, raw jso
 		return out, nil
 	case plugin.MethodStorageGet, plugin.MethodStorageList, plugin.MethodStorageWrite:
 		return m.storage(ctx, i, method, raw)
+	case plugin.MethodUIPush:
+		return m.pushUI(i.manifest.ID, raw)
 	}
 	return nil, &rpc.Error{Code: rpc.CodeMethodNotFound, Message: "不支持的方法 " + method}
 }

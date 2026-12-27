@@ -37,6 +37,9 @@ func (a Access) owner(ref plugin.StorageRef) (o plugin.Owner, err error) {
 	if !ok {
 		return o, invalid("这次调用已经结束，或没有带上 call，不知道是谁的数据")
 	}
+	if s.SiteID == "" {
+		return o, invalid("后台的管理员不属于哪个网站，也不是哪个用户，只能读写插件自己的数据")
+	}
 	o.SiteID = s.SiteID
 	switch ref.Scope {
 	case plugin.PerRoom:

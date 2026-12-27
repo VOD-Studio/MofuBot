@@ -31,6 +31,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/sticker"
 	"github.com/VOD-Studio/mofubot/internal/store"
 	"github.com/VOD-Studio/mofubot/protocol"
+	sdk "github.com/VOD-Studio/mofubot/sdk/plugin"
 )
 
 // visitor 是窗口请求的发起者。
@@ -306,6 +307,20 @@ func (s *Server) widgetRoutes() {
 	handle("GET /commands", func(w http.ResponseWriter, r *http.Request, v *visitor) {
 		writeJSON(w, http.StatusOK, map[string]any{"commands": s.Assistant.Commands(r.Context(), assistant.Scope{SiteID: v.site.ID, Owner: v.owner, Identity: v.identity, Admin: v.identity != nil && v.identity.Admin})})
 	})
+	// 个人界面里是自己的数据，访客编号换个浏览器就变，因此要登录。
+	personal := func(pattern string, h func(http.ResponseWriter, *http.Request, sdk.Viewer)) {
+		handle(pattern, func(w http.ResponseWriter, r *http.Request, v *visitor) {
+			if v.identity == nil {
+				writeError(w, http.StatusUnauthorized, "unauthorized", "登录后才能使用")
+				return
+			}
+			h(w, r, sdk.Viewer{Audience: sdk.ForUser, SiteID: v.site.ID, UserID: v.owner, Name: v.identity.Name, Admin: v.identity.Admin})
+		})
+	}
+	personal("GET /screens", func(w http.ResponseWriter, _ *http.Request, v sdk.Viewer) {
+		writeJSON(w, http.StatusOK, map[string]any{"screens": s.Plugins.Entries(v)})
+	})
+	s.screenRoutes(personal)
 	handle("POST /confirmations/{id}", func(w http.ResponseWriter, r *http.Request, v *visitor) {
 		var in struct {
 			Approve bool `json:"approve"`
@@ -446,6 +461,12 @@ func widgetError(err error) (status int, code string, ok bool) {
 		return http.StatusConflict, "chat_disabled", true
 	case errors.Is(err, chat.ErrInvalid), errors.Is(err, assistant.ErrInvalid), errors.Is(err, models.ErrInvalid), errors.Is(err, persona.ErrInvalid), errors.Is(err, settings.ErrInvalid), errors.Is(err, plugin.ErrInvalid), errors.Is(err, sticker.ErrInvalid), errors.Is(err, songbook.ErrInvalid), errors.Is(err, cover.ErrInvalid), errors.Is(err, memory.ErrInvalid), errors.Is(err, connect.ErrInvalid), errors.Is(err, platform.ErrInvalid), errors.Is(err, files.ErrInvalid):
 		return http.StatusBadRequest, "invalid_request", true
+	case errors.Is(err, plugin.ErrBusy):
+		return http.StatusConflict, "busy", true
+	case errors.Is(err, plugin.ErrReplaced):
+		return http.StatusConflict, "replaced", true
+	case errors.Is(err, plugin.ErrBroken):
+		return http.StatusBadGateway, "plugin_broken", true
 	case errors.Is(err, plugin.ErrSilent):
 		return http.StatusBadGateway, "plugin_silent", true
 	case errors.Is(err, platform.ErrRefused):

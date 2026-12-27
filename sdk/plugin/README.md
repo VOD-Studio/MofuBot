@@ -237,17 +237,106 @@ Pages: []plugin.PageHandler{{
 
 每一块可以有图片、标题、文字、数字、进度条、列表、表单和按钮。`lang` 是后台正在用的语言，文字按它写好再返回。点按钮时调用 `page/act`，带上 `action`、`value` 和这一块表单里填的内容，返回更新后的整个页面；`notice` 是执行后的一句提示，`confirm` 会先问一遍再执行。`refresh` 让页面定时重新索取，最短 5 秒。页面只有后台管理员能打开。完整示例见 [`plugins/checkin/page.go`](../../plugins/checkin/page.go)。
 
+## 组件界面
+
+> 协议、类型和测试工具已经可以用，后台和聊天窗口还不会显示这种界面。做好之前写法可能改变，要给人用的先写上面的后台页面。做好后 `features` 里会有 `ui.tree/1`。
+
+上面的后台页面适合看状态和做简单配置。需要自己安排布局、分页、筛选、弹窗，或让每个用户看到自己的内容时，用 `ui`：
+
+```json
+"ui": [
+  { "id": "sources", "at": "settings", "audience": "admin", "title": "Feeds", "locales": { "zh": "订阅源" } },
+  { "id": "shows", "at": "app", "audience": "user", "title": "Shows", "locales": { "zh": "追番" } }
+]
+```
+
+`at` 是出现的位置，`audience` 是给谁看，两者分开选。先想清楚要不要界面：只有命令和工具的插件不用写；再复杂的配置也放在 `settings`，不占导航；有独立业务的才用 `app`，每种观众最多一个，里面用路径分页。
+
+| `at` | 位置 | `audience` |
+| --- | --- | --- |
+| `settings` | 插件详情的设置 | `admin` |
+| `app` | 独立的应用 | `admin` 或 `user` |
+| `overview.card` | 概览的小组件 | `admin` |
+| `robot.tab` | 机器人编辑页的一栏 | `admin` |
+| `chat.toolbar` | 聊天窗口输入框旁的工具 | `user` |
+| `message.menu` | 聊天窗口里一条消息的菜单 | `user` |
+
+界面是一棵组件树，类型在 [`ui`](ui/nodes.go) 里，不同的插件可以摆成完全不同的样子：
+
+```go
+UI: []plugin.UIHandler{{
+	ID: "shows",
+	Open: func(ctx context.Context, r plugin.UIRequest) (ui.View, error) {
+		day := r.Param("day", "6")
+		var posters ui.Nodes
+		for _, s := range airing(day) {
+			posters = append(posters, ui.Press{ID: s.ID, Label: s.Name, Action: ui.Action{To: "/show/" + s.ID}, Children: ui.Nodes{
+				ui.Image{Src: ui.Source("remote:" + s.Poster), Ratio: "2:3"},
+				ui.Text{Text: s.Name, Style: "title", Lines: 2},
+			}})
+		}
+		return ui.View{Children: ui.Nodes{
+			ui.Tabs{ID: "day", Param: "day", Value: day, Items: week},
+			ui.Grid{Min: "poster", Children: posters},
+		}}, nil
+	},
+	Act: act,
+}},
+```
+
+### 谁记住什么
+
+| 内容 | 谁负责 |
+| --- | --- |
+| 在哪一页、选中哪一项、筛选、排序、页码 | 地址。控件写上 `Param`，点了就改地址并重新 `Open`，插件从 `r.Param` 读取，所以能返回、刷新和分享 |
+| 滚动位置、没提交的表单、打开的弹窗 | 浏览器 |
+| 业务数据 | 插件，用上面的[保存数据](#保存数据) |
+| 是谁在看 | MofuBot 认证后写在 `r.Viewer`，浏览器自报的不算 |
+
+一个进程同时服务所有人，不要用全局变量记“现在选了哪一个”，不然甲的选择会出现在乙那里。
+
+`user` 界面要登录才能打开，并且遵守插件“谁能用”的设置，每次操作都重新检查。`admin` 界面不代表任何用户，读写 `PerUser`、`PerSite` 和 `PerRoom` 的数据会失败，管理员因此看不到别人的私人数据。
+
+### 操作和更新
+
+`Action` 说明点下之后做什么，只写一项：`Do` 交给 `Act`，`To` 换路径，`Set` 改地址参数，`Open` 打开弹窗，`Href` 打开外面的网址。`Act` 返回的 `ui.Reply` 可以只换掉几个节点（`Ops`，按 ID 找）、提示一句（`Toast`）、标出表单哪一项不对（`Errors`），或重新索取整个界面（`Reload`）。
+
+- 换路径时没做完的 `Open` 会取消，后来的结果不会被先前的盖掉。`Open` 里不要改数据。
+- 双击和断线重试只执行一次。操作开始后，即使浏览器关了也会做完。
+- 每个插件同时处理 32 个界面请求，每人 8 个，再多的会提示稍等。一次操作最多 20 秒。更久的先返回一个 `ui.Job`，在后台做，用 `host.Push` 更新进度。
+- 数据变了用 `host.Push` 通知开着的界面。更新几个人时只能用 `Reload`，让每个人各自索取，免得把一个人的内容推给别人。
+- 界面关掉、5 分钟没人看、不能再用或插件停用时会收起来，前三种会调用 `Close`。
+
+### 上限
+
+超过上限的界面整个不显示，插件的日志里会写明是哪个节点。
+
+| 内容 | 上限 |
+| --- | --- |
+| 嵌套 | 24 层 |
+| 节点 | 4000 个 |
+| 一个列表 | 500 项，更多的用 `Paging` 分页 |
+| 编码后 | 1 MB |
+| 一次局部更新 | 200 处 |
+| 直接写在 `Source` 里的图片 | 256 KB，更大的放进安装包或写 `remote:` |
+
+外面的图片写成 `remote:https://…`，由 MofuBot 代取，访客的地址不会给到对方。文字都当作普通文字，Markdown 里的 HTML 不会执行。
+
+`plugintest` 的 `Open` 和 `Act` 可以按某个人的身份打开和操作界面，并做同样的检查，例子见 [`plugintest_test.go`](plugintest/plugintest_test.go)。用 TypeScript 写插件时，类型在 `@mofubot/sdk/ui`，由 Go 的类型生成。
+
 ## 协议
 
 其他语言按以下约定实现即可。消息是 [JSON-RPC 2.0](https://www.jsonrpc.org/specification)，通过标准输入输出传输，每条占一行，UTF-8 编码，不超过 32 MB。标准输出只能用于通信，日志写到标准错误。标准输入关闭时应退出。
 
-字段定义以 [`types.go`](types.go) 为准。
+字段定义以 [`types.go`](types.go) 为准，组件界面的在 [`interface.go`](interface.go) 和 [`ui`](ui/nodes.go)。
 
 | 方向 | 方法 | 作用 |
 | --- | --- | --- |
 | 到插件 | `initialize` | 第一个请求，携带配置、数据目录、`features`（MofuBot 有的能力）和 `granted`（可以用的权限），20 秒内返回提供的能力。有 `migrate_from` 时要先更新数据格式，时限是 5 分钟 |
 | 到插件 | `tool/call`、`command/run` | 返回 `{"text": "…", "image": "data:image/png;base64,…"}`，图片的 data URL 不超过 4 MB，太大或格式不对时使用者会看到没有发出来 |
 | 到插件 | `page/open`、`page/act` | 只发给声明了页面的插件，返回整个页面 |
+| 到插件 | `ui/open`、`ui/act` | 只发给声明了 `ui` 的插件，前者返回整棵组件树，后者返回要改的地方 |
+| 到插件 | `ui/close`（通知） | 界面关掉了 |
 | 到插件 | `hook/before`、`hook/context`、`hook/after` | 只发给声明了对应钩子的插件 |
 | 到插件 | `model/generate`、`model/embed` | 只发给提供模型来源的插件 |
 | 到 MofuBot | `model/delta`（通知） | `model/generate` 期间的流式增量，用 `stream` 对应到请求 |
@@ -255,6 +344,7 @@ Pages: []plugin.PageHandler{{
 | 到 MofuBot | `host/search` | 检索网站的公开内容 |
 | 到 MofuBot | `host/render` | 把 HTML 渲染成图片，返回 `{"image": "data:image/jpeg;base64,…"}`，后台没有配置浏览器时返回错误 |
 | 到 MofuBot | `storage/get`、`storage/list`、`storage/write` | 读写数据。`scope` 是 `plugin`、`site`、`room` 或 `user`，后三种要带上收到的 `scope.call`。`storage/write` 一次最多写 100 条，要么全部写入要么都不写；没有 `value` 表示删除；带 `rev` 时只在没有被改过时才写，否则返回错误码 `-32010` |
+| 到 MofuBot | `ui/push` | 更新开着的界面，返回 `{"reached": 2}` |
 | 双向 | `$/cancel`（通知） | 参数 `{"id": …}`，对方不再需要该请求的结果，仍须应答 |
 
 返回错误时，`error.message` 会作为失败原因交给模型或用户，不要写入密钥。
