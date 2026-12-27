@@ -96,6 +96,8 @@ type Scope struct {
 	VoiceBias float64
 	// VoiceCues 是角色状态对本次声音表现的轻量提示。
 	VoiceCues []VoiceCue
+	// TurnEmotion 是本轮已知的即时情绪（例如旁听判断产出）。
+	TurnEmotion mood.TurnEmotion
 	// RecordEmotion 在本轮模型输出即时情绪（如调用 mofu_say）时记下，供本轮语音和回复后情绪平滑融合使用。
 	RecordEmotion func(feeling, tone, cue string)
 	// MoodKey 是宿主内部使用的心情隔离键（见 mood.Key / mood.WidgetKey），不暴露给插件。

@@ -148,7 +148,7 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 	r.scope = Scope{
 		SiteID: s.Site.ID, Owner: owner, Admin: s.Admin, Persona: p, Text: s.Text, CleanText: CleanText(s.Text),
 		SetSticker: r.setSticker, Room: true, RoomID: s.RoomID, Direct: s.Direct, Comments: s.Comments,
-		Scene: s.Scene, VoiceBias: s.VoiceBias, VoiceCues: s.VoiceCues, MoodKey: moodKey,
+		Scene: s.Scene, VoiceBias: s.VoiceBias, VoiceCues: s.VoiceCues, TurnEmotion: s.TurnEmotion, MoodKey: moodKey,
 		MessageID: s.MessageID, Speaker: s.Speaker,
 		RecordEmotion: func(feeling, tone, cue string) {
 			r.mu.Lock()
