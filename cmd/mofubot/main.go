@@ -8,8 +8,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
-	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -221,7 +219,8 @@ func addSite(ctx context.Context, cfg *config.Config, args []string) error {
 }
 
 func serve(ctx context.Context, cfg *config.Config) error {
-	log.SetOutput(io.MultiWriter(os.Stderr, cfg.Logs))
+	cfg.Logs.Echo = os.Stderr
+	slog.SetDefault(slog.New(cfg.Logs))
 	a, err := app.New(ctx, cfg)
 	if err != nil {
 		return err

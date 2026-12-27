@@ -919,6 +919,7 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	}
 	result, err := s.deliver(ctx, current.ID, *room, config.Chat, t, said, level, target, time.Since(started), d)
 	if result == spoke {
+		slog.Info(fmt.Sprintf("回应了%s，用了 %.1f 秒", person.Name, time.Since(started).Seconds()), "site", current.ID, "platform", reach.Platform, "room", roomID)
 		if limited {
 			if err := s.Outlet.Used(ctx, roomID, person.ID, UseMessage, today); err != nil {
 				slog.Warn("记录今天聊了几次失败", "site", current.ID, "error", err)

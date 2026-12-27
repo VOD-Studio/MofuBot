@@ -309,12 +309,20 @@ func (s *Service) maintain(ctx context.Context, r *running) {
 		}
 		backoff = min(backoff*2, maxBackoff)
 		account, _ := r.view()
-		slog.Warn("聊天平台断开，稍后重连", "platform", account.Kind, "name", account.Name, "error", err, "delay", delay)
+		slog.Warn(fmt.Sprintf("连接断开，%s后重试", span(delay)), "platform", kind(account.Kind).Label, "name", account.Name, "account", account.ID, "error", err)
 		r.mu.Lock()
 		r.status.State, r.status.Error = stateError, clip(err.Error(), 300)
 		r.mu.Unlock()
 		wait(ctx, delay)
 	}
+}
+
+// span 是日志里的一段时间。
+func span(d time.Duration) string {
+	if d >= time.Minute {
+		return fmt.Sprintf("%d 分钟", int(d.Round(time.Minute)/time.Minute))
+	}
+	return fmt.Sprintf("%d 秒", max(int(d.Round(time.Second)/time.Second), 1))
 }
 
 func (s *Service) connect(ctx context.Context, r *running, connected func()) (err error) {
@@ -335,6 +343,9 @@ func (s *Service) connect(ctx context.Context, r *running, connected func()) (er
 			connected()
 			r.mu.Lock()
 			defer r.mu.Unlock()
+			if r.status.State != stateOnline {
+				slog.Info("连上了", "platform", kind(account.Kind).Label, "name", account.Name, "account", account.ID)
+			}
 			r.status.State, r.status.Error = stateOnline, ""
 			if name != "" || hint != "" {
 				r.status.Name, r.status.Hint = name, hint
