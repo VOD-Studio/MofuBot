@@ -14,6 +14,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/pluginstore"
 	"github.com/VOD-Studio/mofubot/internal/rpc"
 	"github.com/VOD-Studio/mofubot/sdk/plugin"
+	"github.com/VOD-Studio/mofubot/sdk/plugin/ui"
 )
 
 const id = "test"
@@ -31,6 +32,8 @@ type Options struct {
 	MigrateFrom *int
 	// Host 处理存储以外的请求，例如 host/generate，留空时这些请求都失败。
 	Host func(ctx context.Context, method string, params json.RawMessage) (any, error)
+	// Push 收到插件推送的界面更新，返回更新了几个，留空时当作没有人开着界面。
+	Push func(plugin.UIPushParams) int
 }
 
 // Session 是一个正在运行的插件，测试结束时停下。
@@ -69,6 +72,19 @@ func Run(t testing.TB, p *plugin.Plugin, o Options) (*Session, error) {
 			access := pluginstore.Access{Find: s.find, Users: o.Users, Migrating: migrating}
 			s.mu.Unlock()
 			return store.Serve(ctx, id, access, method, raw)
+		case plugin.MethodUIPush:
+			var in plugin.UIPushParams
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			if err := ui.CheckOps(in.Ops); err != nil {
+				return nil, err
+			}
+			var out plugin.UIPushResult
+			if o.Push != nil {
+				out.Reached = o.Push(in)
+			}
+			return out, nil
 		}
 		if o.Host == nil {
 			return nil, errors.New("测试没有提供 " + method)
@@ -138,4 +154,28 @@ func (s *Session) Tool(ctx context.Context, who plugin.Scope, name string, args 
 	defer s.begin(&who)()
 	err = s.conn.Call(ctx, plugin.MethodTool, plugin.ToolParams{Name: name, Arguments: raw, Scope: who}, &out)
 	return out, err
+}
+
+// Open 打开一个界面，r.Viewer 是看的人。界面写得不对时返回与 MofuBot 相同的错误。
+func (s *Session) Open(ctx context.Context, r plugin.UIRequest) (out ui.View, err error) {
+	if err := s.ask(ctx, plugin.MethodUIOpen, r, &out); err != nil {
+		return out, err
+	}
+	return out, out.Check()
+}
+
+// Act 执行界面里的一个操作。
+func (s *Session) Act(ctx context.Context, r plugin.UIRequest) (out ui.Reply, err error) {
+	if err := s.ask(ctx, plugin.MethodUIAct, r, &out); err != nil {
+		return out, err
+	}
+	return out, out.Check()
+}
+
+func (s *Session) ask(ctx context.Context, method string, r plugin.UIRequest, out any) error {
+	who := plugin.Scope{SiteID: r.Viewer.SiteID, Speaker: r.Viewer.UserID, UserName: r.Viewer.Name, Admin: r.Viewer.Admin}
+	defer s.begin(&who)()
+	r.Call = who.Call
+	r.Route.Path = cmp.Or(r.Route.Path, "/")
+	return s.conn.Call(ctx, method, r, out)
 }

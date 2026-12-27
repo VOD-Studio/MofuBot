@@ -26,6 +26,10 @@ const (
 	// MethodPage 在管理员打开插件带来的页面时索取内容，MethodAct 在点了页面里的按钮后调用。
 	MethodPage = "page/open"
 	MethodAct  = "page/act"
+	// MethodUIOpen 索取一个界面，MethodUIAct 执行里面的操作，MethodUIClose 是界面关掉后的通知。
+	MethodUIOpen  = "ui/open"
+	MethodUIAct   = "ui/act"
+	MethodUIClose = "ui/close"
 )
 
 // 插件调用 MofuBot 的方法。
@@ -39,6 +43,8 @@ const (
 	MethodStorageGet   = "storage/get"
 	MethodStorageList  = "storage/list"
 	MethodStorageWrite = "storage/write"
+	// MethodUIPush 更新已经打开的界面。
+	MethodUIPush = "ui/push"
 )
 
 // FeatureStorage 等是 MofuBot 提供的能力，插件离不开时写进 Manifest.Requires。
@@ -102,6 +108,8 @@ type Manifest struct {
 	Config []ConfigField `json:"config,omitempty"`
 	// Pages 是插件给后台增加的页面。
 	Pages []PageInfo `json:"pages,omitempty"`
+	// UI 是插件的界面，出现在哪里、给谁看都写在里面。没有界面的插件不用写。
+	UI []UIInfo `json:"ui,omitempty"`
 }
 
 // Permission 是插件申请的一项权限。

@@ -1,0 +1,49 @@
+{
+	"title": "订阅源",
+	"children": [
+		{ "type": "button", "id": "add", "label": "添加订阅源", "look": "primary", "action": { "open": "edit" } },
+		{
+			"type": "table",
+			"id": "sources",
+			"param": "sort",
+			"columns": [{ "key": "name", "title": "名称", "sort": true }, { "key": "state", "title": "状态", "width": "s" }],
+			"rows": [
+				{
+					"key": "f1",
+					"cells": [{ "type": "text", "text": "网线日报" }, { "type": "tag", "text": "正常", "tone": "mint" }],
+					"menu": [
+						{
+							"label": "删除",
+							"danger": true,
+							"action": {
+								"do": "remove",
+								"args": { "id": "f1" },
+								"confirm": { "title": "删除“网线日报”？", "text": "42 篇文章会一起删掉。", "label": "删除", "danger": true }
+							}
+						}
+					]
+				}
+			],
+			"bulk": [{ "label": "重新抓取", "action": { "do": "refresh" } }]
+		},
+		{
+			"type": "dialog",
+			"id": "edit",
+			"title": "添加订阅源",
+			"children": [
+				{
+					"type": "form",
+					"id": "source",
+					"submit": { "do": "save" },
+					"label": "保存",
+					"children": [
+						{ "type": "field", "key": "url", "kind": "text", "label": "地址", "required": true },
+						{ "type": "field", "key": "login", "kind": "boolean", "label": "需要登录", "value": false },
+						{ "type": "field", "key": "token", "kind": "secret", "label": "令牌", "when": { "key": "login", "in": [true] } }
+					]
+				}
+			],
+			"footer": [{ "type": "button", "id": "test", "label": "测试连接", "action": { "do": "test", "form": "source" } }]
+		}
+	]
+}
