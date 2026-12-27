@@ -58,6 +58,8 @@ type Plugin struct {
 	State func(ctx context.Context, p StateParams) (StateSnapshot, error)
 	// Decide 在宿主决定是否参与聊天前返回行为建议，仅需要检查当前消息时实现。
 	Decide func(ctx context.Context, p DecideParams) (BehaviorAdvice, error)
+	// Voice 在语音合成前返回供应商无关的演绎建议，需要声明 voice.direct 权限。
+	Voice func(ctx context.Context, p VoiceParams) (VoiceAdvice, error)
 }
 
 // Host 用于在插件中使用 MofuBot 的能力。
@@ -133,6 +135,9 @@ func (p *Plugin) capabilities() Capabilities {
 	}
 	if p.Decide != nil {
 		c.Hooks = append(c.Hooks, HookDecide)
+	}
+	if p.Voice != nil {
+		c.Hooks = append(c.Hooks, HookVoice)
 	}
 	return c
 }
@@ -222,6 +227,15 @@ func (p *Plugin) handle(ctx context.Context, h *Host, method string, raw json.Ra
 			return nil, err
 		}
 		return p.Decide(during(ctx, in.Scope), in)
+	case MethodVoice:
+		if p.Voice == nil {
+			return nil, notFound("钩子", HookVoice)
+		}
+		in, err := decode[VoiceParams](raw)
+		if err != nil {
+			return nil, err
+		}
+		return p.Voice(during(ctx, in.Scope), in)
 	case MethodGenerate:
 		in, err := decode[GenerateParams](raw)
 		if err != nil {

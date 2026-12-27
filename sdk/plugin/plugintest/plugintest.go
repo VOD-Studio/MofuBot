@@ -199,6 +199,13 @@ func (s *Session) Decide(ctx context.Context, p plugin.DecideParams) (out plugin
 	return out, err
 }
 
+// Voice 调用 hook/voice。
+func (s *Session) Voice(ctx context.Context, p plugin.VoiceParams) (out plugin.VoiceAdvice, err error) {
+	defer s.begin(&p.Scope)()
+	err = s.conn.Call(ctx, plugin.MethodVoice, p, &out)
+	return out, err
+}
+
 // Open 打开一个界面，r.Viewer 是看的人。界面写得不对时返回与 MofuBot 相同的错误。
 func (s *Session) Open(ctx context.Context, r plugin.UIRequest) (out ui.View, err error) {
 	if err := s.ask(ctx, plugin.MethodUIOpen, r, &out); err != nil {

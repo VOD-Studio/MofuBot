@@ -126,9 +126,10 @@ zip -j toolbox.zip plugin examples/plugin-toolbox/plugin.json
 | `after` 钩子 | 回答保存后执行，聊天室里是发出之后 |
 | `state` 钩子 | 按需返回角色状态快照（`state/snapshot`），宿主按 `valid_until` 缓存。可附带行为建议与轻量声音提示，适合零定时器的惰性计算插件 |
 | `decide` 钩子 | 在宿主决定是否参与聊天前返回行为建议（`hook/decide`，300 毫秒超时），仅在需要检查本条消息时实现 |
+| `voice` 钩子 | 在语音合成前返回供应商无关的演绎建议（`hook/voice`，300 毫秒超时，需申请 `voice.direct` 权限），由宿主按模型能力转换并控制标签冷却与零泄漏 |
 | 模型来源 | 出现在后台“能力 → 模型”的来源种类中，支持流式输出、工具调用与内容检索用的文本向量 |
 
-`state` 与 `decide` 钩子超过 300 毫秒会被跳过，其余钩子上限为 5 秒，工具和命令的上限是 2 分钟。插件能看到用户在该网站的标识、名称、稳定人设编号（`persona_id`）、对话场景（`scene`）和对话内容，拿不到登录凭据。自己写文件保存个人数据时用 `speaker` 区分：`owner` 在聊天室里是整个聊天室。用[存储](#保存数据)时不用自己区分。
+`state`、`decide` 与 `voice` 钩子超过 300 毫秒会被跳过，其余钩子上限为 5 秒，工具和命令的上限是 2 分钟。插件能看到用户在该网站的标识、名称、稳定人设编号（`persona_id`）、对话场景（`scene`）和对话内容，拿不到登录凭据。自己写文件保存个人数据时用 `speaker` 区分：`owner` 在聊天室里是整个聊天室。用[存储](#保存数据)时不用自己区分。
 
 ## 保存数据
 
@@ -200,6 +201,7 @@ Migrate: func(ctx context.Context, h *plugin.Host, from int, p plugin.Initialize
 | `state.read` | 只读查询其他插件发布的角色状态摘要（`host/state.query`） |
 | `mood.read` | 读取宿主维护的角色动态心情（`host/mood.get`） |
 | `mood.nudge` | 向宿主提交有界的心情影响建议（`host/mood.nudge`），由宿主限幅并按惯性融合 |
+| `voice.direct` | 在语音合成前提供语气、重音与声音事件演绎建议（`hook/voice`） |
 
 - 写了 `permissions` 就只能用列出来的，没有权限的请求会失败。省略时可以用 `models`、`search`、`render`。
 - `optional` 的权限默认没有，管理员给了才有，启动时从 `granted` 得知；新能力也可以在 `Init` 里用 `p.HasFeature("behavior/1")` 软探测以兼容旧版 MofuBot。
@@ -344,11 +346,14 @@ UI: []plugin.UIHandler{{
 | 到插件 | `ui/open`、`ui/act` | 只发给声明了 `ui` 的插件，前者返回整棵组件树，后者返回要改的地方 |
 | 到插件 | `ui/close`（通知） | 界面关掉了 |
 | 到插件 | `hook/before`、`hook/context`、`hook/after` | 只发给声明了对应钩子的插件 |
+| 到插件 | `state/snapshot`、`hook/decide`、`hook/voice` | 角色状态快照、发言前行为建议与语音合成前演绎建议（300ms 超时） |
 | 到插件 | `model/generate`、`model/embed` | 只发给提供模型来源的插件 |
 | 到 MofuBot | `model/delta`（通知） | `model/generate` 期间的流式增量，用 `stream` 对应到请求 |
 | 到 MofuBot | `host/generate` | 用后台配置的“判断与整理”模型完成一次调用 |
 | 到 MofuBot | `host/search` | 检索网站的公开内容 |
 | 到 MofuBot | `host/render` | 把 HTML 渲染成图片，返回 `{"image": "data:image/jpeg;base64,…"}`，后台没有配置浏览器时返回错误 |
+| 到 MofuBot | `host/state.publish`、`host/state.query` | 发布自己的角色状态快照，或凭 `state.read` 只读查询其他插件的状态 |
+| 到 MofuBot | `host/mood.get`、`host/mood.nudge` | 凭 `mood.read` 读取动态心情，或凭 `mood.nudge` 提交温和的心情影响建议 |
 | 到 MofuBot | `storage/get`、`storage/list`、`storage/write` | 读写数据。`scope` 是 `plugin`、`site`、`room` 或 `user`，后三种要带上收到的 `scope.call`。`storage/write` 一次最多写 100 条，要么全部写入要么都不写；没有 `value` 表示删除；带 `rev` 时只在没有被改过时才写，否则返回错误码 `-32010` |
 | 到 MofuBot | `ui/push` | 更新开着的界面，返回 `{"reached": 2}` |
 | 双向 | `$/cancel`（通知） | 参数 `{"id": …}`，对方不再需要该请求的结果，仍须应答 |

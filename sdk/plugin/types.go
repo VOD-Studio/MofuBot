@@ -34,6 +34,8 @@ const (
 	MethodState = "state/snapshot"
 	// MethodDecide 在决定是否参与聊天之前征询插件的行为建议。
 	MethodDecide = "hook/decide"
+	// MethodVoice 在语音合成前征询语音演绎插件的本次演绎建议。
+	MethodVoice = "hook/voice"
 )
 
 // 插件调用 MofuBot 的方法。
@@ -64,6 +66,7 @@ const (
 	FeatureStorage  = "storage/1"
 	FeatureState    = "state/1"
 	FeatureBehavior = "behavior/1"
+	FeatureVoice    = "voice/1"
 )
 
 // 可以申请的权限。插件进程能自己联网和读写文件，权限只约束经过 MofuBot 的请求。
@@ -84,6 +87,8 @@ const (
 	PermissionMoodRead = "mood.read"
 	// PermissionMoodNudge 向宿主提交有界的心情影响建议。
 	PermissionMoodNudge = "mood.nudge"
+	// PermissionVoiceDirect 在语音合成前提供语气、重音与声音事件演绎建议。
+	PermissionVoiceDirect = "voice.direct"
 )
 
 // 可以声明的钩子。
@@ -98,6 +103,8 @@ const (
 	HookState = "state"
 	// HookDecide 在决定是否参与聊天前返回行为建议，仅需检查本条消息时声明。
 	HookDecide = "decide"
+	// HookVoice 在语音合成前返回供应商无关的演绎建议（受宿主安全、冷却与配额门控）。
+	HookVoice = "voice"
 )
 
 // 对话场景，写在 Scope.Scene 里。

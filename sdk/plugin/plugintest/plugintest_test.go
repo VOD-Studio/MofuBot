@@ -96,6 +96,13 @@ func TestBehaviorHooks(t *testing.T) {
 			afterReply = reply
 			return nil
 		},
+		Voice: func(_ context.Context, in plugin.VoiceParams) (plugin.VoiceAdvice, error) {
+			return plugin.VoiceAdvice{
+				VocalState: "轻微鼻音:" + in.Language,
+				Emphasis:   []string{"才"},
+				Events:     []plugin.VoiceEvent{{Kind: plugin.VoiceEventSniff, Position: plugin.VoicePosStart}},
+			}, nil
+		},
 	}
 	s := plugintest.Start(t, p, plugintest.Options{})
 	who := plugin.Scope{SiteID: "s1", PersonaID: "p1", Scene: plugin.SceneOverheard, Text: "hi"}
@@ -115,5 +122,9 @@ func TestBehaviorHooks(t *testing.T) {
 	}
 	if err := s.After(t.Context(), who, "done"); err != nil || afterReply != "done" {
 		t.Fatalf("After 失败：%q %v", afterReply, err)
+	}
+	va, err := s.Voice(t.Context(), plugin.VoiceParams{Scope: who, Text: "你怎么才回来呀", Language: "zh"})
+	if err != nil || va.VocalState != "轻微鼻音:zh" || len(va.Emphasis) != 1 || len(va.Events) != 1 || va.Events[0].Kind != plugin.VoiceEventSniff {
+		t.Fatalf("Voice 失败：%+v %v", va, err)
 	}
 }
