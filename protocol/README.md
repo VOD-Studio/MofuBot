@@ -213,11 +213,12 @@ MofuBot 用公钥校验，并在调用时把令牌原样交还网站。网站必
 {
   "commands": [
     { "name": "quiet", "aliases": ["安静"], "description": "让我安静一会儿，后面可以写分钟数", "requires_mention": true },
-    { "name": "draw", "aliases": ["抽签"], "description": "抽今天的签", "source": "百宝箱" }
+    { "name": "draw", "aliases": ["抽签"], "description": "抽今天的签", "locales": { "en": "Draw today's fortune" }, "source": "Toolbox" }
   ]
 }
 ```
 
+- `locales` 是说明的英文、日文等写法，没有写的语言用 `description`。
 - `source` 是提供它的插件，MofuBot 自己的命令没有。`requires_mention` 为真的要同时 @ MofuBot 才执行，私聊里不需要。
 - `admin` 填发问的人是不是网站管理员，为真时也列出只给管理员的命令，并带上 `"admin": true`。
 - 执行时照常转交消息，不需要额外处理。评论区里没有命令。

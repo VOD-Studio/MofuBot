@@ -153,6 +153,8 @@ export interface ChatCommand {
 	/** 同样能用的其他写法，例如中文名 */
 	aliases?: string[];
 	description: string;
+	/** 说明的其他写法，键是 en、ja 这样的语言代码，没有写的用 description */
+	locales?: Record<string, string>;
 	/** 提供它的插件的名称，MofuBot 自己的命令没有 */
 	source?: string;
 	/** 只有网站管理员能用 */

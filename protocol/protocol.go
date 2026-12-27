@@ -683,6 +683,8 @@ type ChatCommand struct {
 	// Aliases 是同样能用的其他写法，例如中文名。
 	Aliases     []string `json:"aliases,omitempty"`
 	Description string   `json:"description"`
+	// Locales 是说明的其他写法，键是 en、ja 这样的语言代码，没有写的用 Description。
+	Locales map[string]string `json:"locales,omitempty"`
 	// Source 是提供它的插件的名称，MofuBot 自己的命令为空。
 	Source string `json:"source,omitempty"`
 	// Admin 表示只有网站管理员能用。
