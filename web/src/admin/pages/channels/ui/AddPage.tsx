@@ -9,6 +9,7 @@ import { Column, Columns } from "#admin/shared/ui/scroll.tsx";
 import { pickTone, toneAt } from "#admin/shared/ui/tone.ts";
 import { AddPlatform } from "./AddPlatform.tsx";
 import { AddSite } from "./AddSite.tsx";
+import { AddTelegram } from "./AddTelegram.tsx";
 import { Back } from "./Back.tsx";
 
 const route = getRouteApi("/channels/new/{-$kind}");
@@ -17,7 +18,7 @@ export function AddPage() {
 	const { kind: chosen } = route.useParams();
 	const { robot: wanted } = route.useSearch();
 	const navigate = useNavigate();
-	const { kinds, sites, library } = usePlaces();
+	const { kinds, sites, places, library } = usePlaces();
 	const kind = kinds.find((k) => k.id === chosen);
 	const robot = wanted || library.default.id;
 	return (
@@ -45,7 +46,15 @@ export function AddPage() {
 						navigate({ to: "/channels/new/{-$kind}", params: { kind: undefined }, search: { robot: wanted }, replace: true })
 					}
 				>
-					{kind ? (
+					{kind?.id === "telegram" ? (
+						<AddTelegram
+							kind={kind}
+							sites={sites}
+							platforms={places.flatMap(({ platform }) => platform ?? [])}
+							library={library}
+							robot={robot}
+						/>
+					) : kind ? (
 						<AddPlatform key={kind.id} kind={kind} sites={sites} library={library} robot={robot} />
 					) : (
 						<AddSite library={library} robot={robot} />

@@ -125,6 +125,8 @@ type Command struct {
 	// Aliases 也能使用，输入时可以提示，命令列表里不单独列出。
 	Aliases     []string `json:"aliases,omitempty"`
 	Description string   `json:"description"`
+	// Locales 是说明的其他写法，键是 en、ja 这样的语言代码。
+	Locales map[string]string `json:"locales,omitempty"`
 	// Source 是提供它的插件的名称，MofuBot 自己的命令为空。
 	Source string `json:"source,omitempty"`
 	// Admin 表示只有网站管理员看得到、用得了。
@@ -176,7 +178,7 @@ func (a *Assistant) Commands(ctx context.Context, s Scope) []Command {
 		}
 	}
 	if len(out) > 0 {
-		out = append(out, Command{Name: HelpCommand, Description: "查看可用的命令", Mention: s.Room, Run: func(context.Context, string) (string, error) {
+		out = append(out, Command{Name: HelpCommand, Description: "查看可用的命令", Locales: map[string]string{"en": "See what I can do", "ja": "使えるコマンドを見ます"}, Mention: s.Room, Run: func(context.Context, string) (string, error) {
 			return Help(out), nil
 		}})
 	}

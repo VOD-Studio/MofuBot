@@ -520,6 +520,12 @@ func (s *Service) profile(ctx context.Context, siteID, roomID string) (settings.
 	return config, p, err
 }
 
+// Persona 返回聊天室里的人设。
+func (s *Service) Persona(ctx context.Context, siteID, roomID string) (persona.Persona, error) {
+	_, p, err := s.profile(ctx, siteID, roomID)
+	return p, err
+}
+
 // moodKey 见 mood.Key，p 是这个聊天室里的人设。
 func (s *Service) moodKey(ctx context.Context, siteID string, room Room, p persona.Persona) string {
 	other := ""
@@ -545,10 +551,10 @@ var commandPattern = regexp.MustCompile(`^(?:@\S+\s*)?/(\S+)(?:\s+(\d{1,4}))?\s*
 
 // controls 是要 @ 它才执行的命令，由 command 处理。绑定只在接入了其他平台时可用，不列在这里。Run 都为空。
 var controls = []assistant.Command{
-	{Name: "quiet", Aliases: []string{"安静"}, Mention: true, Description: "让我安静一会儿，后面可以写分钟数"},
-	{Name: "wake", Aliases: []string{"醒醒"}, Mention: true, Description: "让我提前回来"},
-	{Name: "forget", Aliases: []string{"忘了我"}, Mention: true, Description: "忘掉关于你的事，以后也不记"},
-	{Name: "remember", Aliases: []string{"记住我"}, Mention: true, Description: "重新开始记得你"},
+	{Name: "quiet", Aliases: []string{"安静"}, Mention: true, Description: "让我安静一会儿，后面可以写分钟数", Locales: map[string]string{"en": "Keep me quiet for a while, add the minutes if you like", "ja": "しばらく静かにします。後ろに分数を書けます"}},
+	{Name: "wake", Aliases: []string{"醒醒"}, Mention: true, Description: "让我提前回来", Locales: map[string]string{"en": "Call me back early", "ja": "早めに呼び戻します"}},
+	{Name: "forget", Aliases: []string{"忘了我"}, Mention: true, Description: "忘掉关于你的事，以后也不记", Locales: map[string]string{"en": "Forget what I know about you and stop remembering", "ja": "あなたのことを忘れ、これからも覚えません"}},
+	{Name: "remember", Aliases: []string{"记住我"}, Mention: true, Description: "重新开始记得你", Locales: map[string]string{"en": "Start remembering you again", "ja": "もう一度覚えはじめます"}},
 }
 
 // command 处理聊天室里的控制命令。任何成员都可以让 MofuBot 安静一会儿，或不再记住自己。

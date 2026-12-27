@@ -50,6 +50,21 @@ type host struct {
 	save  func(state any)
 	// commands 列出私聊或群里现在能用的命令，随插件变化。
 	commands func(ctx context.Context, direct bool) ([]protocol.ChatCommand, error)
+	// look 是机器人现在的样子，decide 保存新账号的资料要不要跟着它。
+	look   func(ctx context.Context) (look, error)
+	decide func(ctx context.Context, profile string) error
+	// bot 更新后台看到的平台资料。
+	bot func(Bot)
+	// managed 在它代建的机器人建好或换了令牌后调用。
+	managed func(id int64, username string)
+}
+
+// look 是平台上应该有的样子。
+type look struct {
+	// Profile 见 Account。
+	Profile             string
+	Name, About, Avatar string
+	Hidden              []string
 }
 
 // outgoing 是要发出的消息。
