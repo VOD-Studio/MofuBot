@@ -20,8 +20,11 @@ import (
 
 const (
 	manifestFile = "plugin.json"
-	maxFiles     = 5000
-	maxUnpacked  = 512 << 20
+	// capabilitiesFile 是打包时记下的能力，内容与 initialize 的结果相同，安装前靠它说明装上以后多了什么。
+	capabilitiesFile = "capabilities.json"
+	maxFiles         = 5000
+	maxUnpacked      = 512 << 20
+	maxPages         = 8
 )
 
 // 插件与工具名称会拼成模型工具名，合计不能超过各家服务共同的 64 字符上限。
@@ -44,6 +47,18 @@ func readManifest(dir string) (*plugin.Manifest, error) {
 	return &m, validateManifest(&m)
 }
 
+// declared 读取安装包里记下的能力，没有时为空。
+func declared(dir string) (c plugin.Capabilities) {
+	raw, err := os.ReadFile(filepath.Join(dir, capabilitiesFile)) // #nosec G304 -- 目录由本包管理
+	if err == nil {
+		err = json.Unmarshal(raw, &c)
+	}
+	if err != nil {
+		return plugin.Capabilities{}
+	}
+	return c
+}
+
 func validateManifest(m *plugin.Manifest) error {
 	switch {
 	case !idPattern.MatchString(m.ID):
@@ -64,6 +79,16 @@ func validateManifest(m *plugin.Manifest) error {
 		if !slices.Contains(configTypes, f.Type) {
 			return fmt.Errorf("%w: 配置项 %s 的类型 %q 不支持", ErrInvalid, f.Key, f.Type)
 		}
+	}
+	if len(m.Pages) > maxPages {
+		return fmt.Errorf("%w: 最多带 %d 个页面", ErrInvalid, maxPages)
+	}
+	pages := map[string]bool{}
+	for _, p := range m.Pages {
+		if !idPattern.MatchString(p.ID) || pages[p.ID] || strings.TrimSpace(p.Title) == "" {
+			return fmt.Errorf("%w: 页面的 id 不合法、重复，或没有标题：%q", ErrInvalid, p.ID)
+		}
+		pages[p.ID] = true
 	}
 	return nil
 }

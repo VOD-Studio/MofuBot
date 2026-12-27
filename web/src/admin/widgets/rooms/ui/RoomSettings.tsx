@@ -3,10 +3,10 @@ import type { ChatRoom, ChatSettings, Settings } from "#admin/entities/site/mode
 import { amend } from "#admin/shared/api/query.ts";
 import { useSettled } from "#admin/shared/ui/action.ts";
 import { Button, ButtonLink } from "#admin/shared/ui/button.tsx";
-import { Hint } from "#admin/shared/ui/display.tsx";
 import { report } from "#admin/shared/ui/feedback.tsx";
 import { Check } from "#admin/shared/ui/field.tsx";
 import { Picks } from "#admin/shared/ui/picks.tsx";
+import { Tip } from "#admin/shared/ui/tip.tsx";
 import { Hours } from "./Hours.tsx";
 
 const VOLUMES = [
@@ -133,8 +133,10 @@ function Circle({ base, room, rooms }: { base: string; room: ChatRoom; rooms: Ch
 	};
 	return (
 		<div className="mt-3 flex flex-col gap-1.5">
-			<h3 className="font-cute text-[19px]/6.5">和哪些群互通</h3>
-			<Hint>它会在这些群里提起彼此聊过的事，选中的群之间也互通。</Hint>
+			<div className="flex items-center gap-1">
+				<h3 className="font-cute text-[19px]/6.5">和哪些群互通</h3>
+				<Tip>它会在这些群里提起彼此聊过的事，选中的群之间也互通。</Tip>
+			</div>
 			<Picks
 				label="和哪些群互通"
 				options={others.map((r) => [r.id, r.name || r.id])}

@@ -51,13 +51,13 @@ func newPlugin() *plugin.Plugin {
 			return nil
 		},
 		Commands: []plugin.Command{
-			{CommandInfo: plugin.CommandInfo{Name: "raffle", Aliases: []string{"抽奖"}, Description: "发起群抽奖：/raffle 名称；不带参数查看"}, Run: p.openOrShow},
-			{CommandInfo: plugin.CommandInfo{Name: "join", Aliases: []string{"参加"}, Description: "加入当前群抽奖，领取一个票号"}, Run: p.join},
-			{CommandInfo: plugin.CommandInfo{Name: "pickwinner", Aliases: []string{"开奖"}, Description: "从当前群抽奖的参与者中随机抽出一位中奖者"}, Run: p.finish(false)},
-			{CommandInfo: plugin.CommandInfo{Name: "cancelraffle", Aliases: []string{"取消抽奖"}, Description: "取消当前群抽奖"}, Run: p.finish(true)},
+			{CommandInfo: plugin.CommandInfo{Name: "raffle", Aliases: []string{"抽奖"}, Description: "Start a raffle: /raffle name. Without arguments, show the current one", Locales: map[string]string{"zh": "发起群抽奖：/raffle 名称；不带参数查看", "ja": "抽選を始める：/raffle 名前。何も書かなければ今の抽選を表示"}}, Run: p.openOrShow},
+			{CommandInfo: plugin.CommandInfo{Name: "join", Aliases: []string{"参加"}, Description: "Join the raffle and get a ticket number", Locales: map[string]string{"zh": "加入当前群抽奖，领取一个票号", "ja": "抽選に参加して番号をもらう"}}, Run: p.join},
+			{CommandInfo: plugin.CommandInfo{Name: "pickwinner", Aliases: []string{"开奖"}, Description: "Draw one winner at random", Locales: map[string]string{"zh": "从当前群抽奖的参与者中随机抽出一位中奖者", "ja": "参加者から当選者を一人選ぶ"}}, Run: p.finish(false)},
+			{CommandInfo: plugin.CommandInfo{Name: "cancelraffle", Aliases: []string{"取消抽奖"}, Description: "Cancel the current raffle", Locales: map[string]string{"zh": "取消当前群抽奖", "ja": "今の抽選を取り消す"}}, Run: p.finish(true)},
 		},
 		Tools: []plugin.Tool{{
-			ToolInfo: plugin.ToolInfo{Name: "raffle_status", Title: "查看群抽奖", Description: "查看当前聊天室的抽奖人数和最近一次结果，不查看参加者名单。", ReadOnly: true},
+			ToolInfo: plugin.ToolInfo{Name: "raffle_status", Title: "Check the raffle", Locales: map[string]string{"zh": "查看群抽奖", "ja": "抽選を確認"}, Description: "查看当前聊天室的抽奖人数和最近一次结果，不查看参加者名单。", ReadOnly: true},
 			Run: func(_ context.Context, _ json.RawMessage, scope plugin.Scope) (plugin.Result, error) {
 				return p.show(scope)
 			},

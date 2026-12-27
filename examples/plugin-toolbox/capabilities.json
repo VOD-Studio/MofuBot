@@ -1,0 +1,196 @@
+{
+	"tools": [
+		{
+			"name": "roll",
+			"title": "Roll dice",
+			"locales": {
+				"ja": "サイコロを振る",
+				"zh": "掷骰子"
+			},
+			"description": "掷出真正随机的骰子。需要随机数时也可以使用。",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"count": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 20
+					},
+					"sides": {
+						"type": "integer",
+						"minimum": 2
+					},
+					"bonus": {
+						"type": "integer",
+						"description": "加在合计上的数，可以是负数"
+					}
+				}
+			},
+			"read_only": true
+		},
+		{
+			"name": "list_notes",
+			"title": "Read memos",
+			"locales": {
+				"ja": "メモを見る",
+				"zh": "查看备忘"
+			},
+			"description": "列出对方以前记下的备忘。",
+			"parameters": {
+				"type": "object",
+				"properties": {}
+			},
+			"read_only": true
+		},
+		{
+			"name": "add_note",
+			"title": "Add a memo",
+			"locales": {
+				"ja": "メモを残す",
+				"zh": "记下备忘"
+			},
+			"description": "替对方记下一条备忘，以后可以查看。能更新待办时用待办，不用这个。",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"text": {
+						"type": "string",
+						"title": "内容"
+					}
+				},
+				"required": ["text"]
+			},
+			"own_data": true
+		},
+		{
+			"name": "calc",
+			"title": "Calculate",
+			"locales": {
+				"ja": "計算",
+				"zh": "计算"
+			},
+			"description": "计算数值表达式，支持括号、一元正负号、加减乘除和科学计数法。",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"expression": {
+						"type": "string",
+						"maxLength": 512,
+						"description": "例如 -(2+3)*1.5"
+					}
+				},
+				"required": ["expression"]
+			},
+			"read_only": true
+		},
+		{
+			"name": "convert",
+			"title": "Convert units",
+			"locales": {
+				"ja": "単位換算",
+				"zh": "单位换算"
+			},
+			"description": "换算常用长度、质量、温度、容量和时间单位。",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"value": {
+						"type": "number"
+					},
+					"from": {
+						"type": "string",
+						"description": "原单位，例如 km"
+					},
+					"to": {
+						"type": "string",
+						"description": "目标单位，例如 m"
+					}
+				},
+				"required": ["value", "from", "to"]
+			},
+			"read_only": true
+		},
+		{
+			"name": "choose",
+			"title": "Pick at random",
+			"locales": {
+				"ja": "ランダムに選ぶ",
+				"zh": "随机选择"
+			},
+			"description": "在用户要求随机选择时，从提供的候选中随机选一个。",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"options": {
+						"type": "array",
+						"minItems": 2,
+						"maxItems": 20,
+						"items": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 80
+						}
+					}
+				},
+				"required": ["options"]
+			},
+			"read_only": true
+		}
+	],
+	"commands": [
+		{
+			"name": "draw",
+			"description": "Draw today's fortune",
+			"locales": {
+				"ja": "今日のおみくじを引く",
+				"zh": "抽今天的签"
+			},
+			"aliases": ["抽签"]
+		},
+		{
+			"name": "dice",
+			"description": "Roll dice, for example 2d20+3",
+			"locales": {
+				"ja": "サイコロを振る。2d20+3 のようにも書ける",
+				"zh": "掷骰子，后面可以写 2d20+3"
+			},
+			"aliases": ["骰子"]
+		},
+		{
+			"name": "memo",
+			"description": "Your memos; write something to add one, or “del 1” to remove the first",
+			"locales": {
+				"ja": "自分のメモを見る。続けて書くと保存、「del 1」で一つ目を消す",
+				"zh": "看自己的备忘，后面写内容就是记下来，写“del 1”去掉第一条"
+			},
+			"aliases": ["备忘"]
+		},
+		{
+			"name": "calc",
+			"description": "Do the arithmetic, for example /calc (2+3)*4",
+			"locales": {
+				"ja": "四則演算。例：/calc (2+3)*4",
+				"zh": "计算四则运算，例如 /calc (2+3)*4"
+			},
+			"aliases": ["计算"]
+		},
+		{
+			"name": "convert",
+			"description": "Convert common units, for example /convert 5 km m",
+			"locales": {
+				"ja": "単位を換算。例：/convert 5 km m",
+				"zh": "换算常用单位，例如 /convert 5 km m"
+			},
+			"aliases": ["换算"]
+		},
+		{
+			"name": "choose",
+			"description": "Pick one of several options, for example /choose tea | coffee",
+			"locales": {
+				"ja": "候補から一つ選ぶ。例：/choose お茶 | コーヒー",
+				"zh": "从多个候选中随机选一个，例如 /choose 茶 | 咖啡"
+			},
+			"aliases": ["选择"]
+		}
+	]
+}

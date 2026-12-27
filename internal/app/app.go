@@ -150,6 +150,7 @@ func (a *App) Run(ctx context.Context) {
 	go a.every(ctx, 20*time.Second, "发出翻唱", a.Covers.Deliver)
 	go a.every(ctx, 5*time.Minute, "写日记", a.Journal.Tick)
 	go a.every(ctx, 30*time.Second, "发出更新日志", a.Updates.Tick)
+	go a.every(ctx, 6*time.Hour, "更新插件", a.Plugins.AutoUpdate)
 	go a.every(ctx, 6*time.Hour, "清理聊天记录", a.Chat.Cleanup)
 	a.every(ctx, 6*time.Hour, "清理过期对话", a.Assistant.Cleanup)
 }

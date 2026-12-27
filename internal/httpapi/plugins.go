@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/VOD-Studio/mofubot/internal/plugin"
+	sdk "github.com/VOD-Studio/mofubot/sdk/plugin"
 )
 
 func (s *Server) pluginRoutes() {
@@ -43,8 +44,18 @@ func (s *Server) pluginRoutes() {
 	save(s, "POST /v1/admin/market/install", 4<<10, func(ctx context.Context, _ *http.Request, in struct {
 		Source string `json:"source"`
 		ID     string `json:"id"`
+		// Version 为空时装能装的最新一版。
+		Version string `json:"version"`
 	}) (plugin.View, error) {
-		return s.Plugins.InstallOffer(ctx, in.Source, in.ID)
+		return s.Plugins.InstallOffer(ctx, in.Source, in.ID, in.Version)
+	})
+	s.admin("GET /v1/admin/plugins/{id}/pages/{page}", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.Plugins.Page(r.Context(), r.PathValue("id"), sdk.PageParams{Page: r.PathValue("page"), Lang: r.URL.Query().Get("lang")})
+		respond(w, r, v, err)
+	})
+	save(s, "POST /v1/admin/plugins/{id}/pages/{page}", 256<<10, func(ctx context.Context, r *http.Request, in sdk.PageParams) (sdk.Page, error) {
+		in.Page = r.PathValue("page")
+		return s.Plugins.Page(ctx, r.PathValue("id"), in)
 	})
 	s.remove("DELETE /v1/admin/plugins/{id}", s.Plugins.Remove)
 	s.admin("GET /v1/admin/plugins/{id}/logs", func(w http.ResponseWriter, r *http.Request) {

@@ -283,12 +283,12 @@ func main() {
 	b := &memes{wiki: newWiki(origin)}
 	(&plugin.Plugin{
 		Init: b.init,
-		Tools: []plugin.Tool{{ToolInfo: plugin.ToolInfo{Name: "lookup", Title: "查梗", ReadOnly: true,
+		Tools: []plugin.Tool{{ToolInfo: plugin.ToolInfo{Name: "lookup", Title: "Look up a meme", Locales: map[string]string{"zh": "查梗", "ja": "ミームを調べる"}, ReadOnly: true,
 			Description: "在梗 Wiki 查一个梗、黑话、缩写或流行语的意思、出处和用法。遇到不认识、不确定的说法，或有人问出处时查；已经知道的直接接话。",
 			Parameters:  json.RawMessage(`{"type":"object","properties":{"word":{"type":"string","description":"只写那个词，不要带“是什么梗”"}},"required":["word"]}`)}, Run: b.lookup}},
 		Commands: []plugin.Command{
-			{CommandInfo: plugin.CommandInfo{Name: "meme", Aliases: []string{"梗"}, Description: "查一个梗，后面写名字"}, Run: b.answer},
-			{CommandInfo: plugin.CommandInfo{Name: "newmemes", Aliases: []string{"新梗"}, Description: "看看最近更新的梗"}, Run: b.latest},
+			{CommandInfo: plugin.CommandInfo{Name: "meme", Aliases: []string{"梗"}, Description: "Look up a Chinese internet meme by name", Locales: map[string]string{"zh": "查一个梗，后面写名字", "ja": "ネットミームを名前で調べる"}}, Run: b.answer},
+			{CommandInfo: plugin.CommandInfo{Name: "newmemes", Aliases: []string{"新梗"}, Description: "Recently updated memes", Locales: map[string]string{"zh": "看看最近更新的梗", "ja": "最近更新されたミーム"}}, Run: b.latest},
 		},
 		Context: b.context,
 	}).Serve()

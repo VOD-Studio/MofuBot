@@ -31,6 +31,14 @@ type Model struct {
 	Embed    func(ctx context.Context, p ProviderConfig, model string, inputs []string) ([][]float32, error)
 }
 
+// PageHandler 提供一个后台页面，ID 与 plugin.json 里的相同。
+type PageHandler struct {
+	ID   string
+	Open func(ctx context.Context, p PageParams) (Page, error)
+	// Act 执行按钮，返回执行后的页面。
+	Act func(ctx context.Context, p PageParams) (Page, error)
+}
+
 // Plugin 汇总插件提供的能力，不需要的字段留空。
 type Plugin struct {
 	// Init 在其他能力可用之前执行，返回错误会使启动失败并显示在后台。
@@ -38,6 +46,7 @@ type Plugin struct {
 	Tools    []Tool
 	Commands []Command
 	Models   []Model
+	Pages    []PageHandler
 	Before   func(ctx context.Context, s Scope) (BeforeResult, error)
 	Context  func(ctx context.Context, s Scope) (string, error)
 	After    func(ctx context.Context, s Scope, reply string) error
@@ -197,6 +206,23 @@ func (p *Plugin) handle(ctx context.Context, h *Host, method string, raw json.Ra
 			return nil, errors.New("该来源不支持文本向量")
 		}
 		return p.Models[i].Embed(ctx, in.Provider, in.Model, in.Inputs)
+	case MethodPage, MethodAct:
+		in, err := decode[PageParams](raw)
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(p.Pages, func(v PageHandler) bool { return v.ID == in.Page })
+		if i < 0 {
+			return nil, notFound("页面", in.Page)
+		}
+		run := p.Pages[i].Open
+		if method == MethodAct {
+			run = p.Pages[i].Act
+		}
+		if run == nil {
+			return nil, errors.New("这个页面没有按钮可以执行")
+		}
+		return run(ctx, in)
 	}
 	return nil, notFound("方法", method)
 }

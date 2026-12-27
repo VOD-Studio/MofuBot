@@ -15,6 +15,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -54,6 +55,9 @@ type Settings struct {
 	assistant.Audience
 	// Config 是配置项的值。secret 读取时不返回；写入空字符串表示不修改，"-" 表示清除。
 	Config map[string]any `json:"config"`
+	// AutoUpdate 有新版时自己更新，换回旧版后关闭。Beta 表示更新和版本列表里包括测试版。
+	AutoUpdate bool `json:"auto_update"`
+	Beta       bool `json:"beta"`
 }
 
 // View 是后台看到的插件。
@@ -73,6 +77,8 @@ type instance struct {
 	source   string
 	settings Settings
 	logs     *logs.Buffer
+	// caps 是上次启动时提供的能力，没有启动过时取安装包里写的，停用后也能查看用法。
+	caps plugin.Capabilities
 
 	state   string
 	err     string
@@ -89,6 +95,8 @@ type Manager struct {
 	Version   string
 	// Bundle 是自带插件所在的文件夹，可以为空。
 	Bundle string
+	// MarketAge 是插件目录读到以后保留多久，免得每次打开后台都去读。
+	MarketAge time.Duration
 	// Render 把 HTML 渲染成 JPEG。
 	Render func(ctx context.Context, html string, width int) ([]byte, error)
 
@@ -103,6 +111,7 @@ type Manager struct {
 	items   map[string]*instance
 	streams map[string]func(llm.Delta)
 	next    int
+	indexes map[string]index
 }
 
 // NewManager 创建插件管理器，插件程序与数据都放在 dataDir 下。
@@ -112,7 +121,7 @@ func NewManager(db *store.DB, box *secret.Box, dataDir string, m *models.Service
 		return nil, err
 	}
 	return &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"),
-		items: map[string]*instance{}, streams: map[string]func(llm.Delta){}}, nil
+		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}}, nil
 }
 
 // Open 读取已安装的插件并在后台启动已启用的。单个插件损坏不影响其他插件。
@@ -161,7 +170,8 @@ func (m *Manager) Close() {
 func (m *Manager) load(ctx context.Context, id string) (s Settings, source string, err error) {
 	s = Settings{Audience: assistant.Audience{Access: assistant.AccessAll, Sites: []string{}, People: []string{}}, Config: map[string]any{}}
 	var sites, people, rooms, config string
-	err = m.db.Read.QueryRowContext(ctx, `SELECT enabled, access, sites, people, rooms, config, source FROM plugins WHERE id = ?`, id).Scan(&s.Enabled, &s.Access, &sites, &people, &rooms, &config, &source)
+	err = m.db.Read.QueryRowContext(ctx, `SELECT enabled, access, sites, people, rooms, config, source, auto_update, beta FROM plugins WHERE id = ?`, id).
+		Scan(&s.Enabled, &s.Access, &sites, &people, &rooms, &config, &source, &s.AutoUpdate, &s.Beta)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, "", nil
 	}
@@ -188,14 +198,15 @@ func (m *Manager) store(ctx context.Context, id, source string, s Settings) erro
 	if err = errors.Join(err, err1, err2, err3); err != nil {
 		return err
 	}
-	_, err = m.db.Write.ExecContext(ctx, `INSERT INTO plugins (id, enabled, access, sites, people, rooms, config, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, access = excluded.access, sites = excluded.sites, people = excluded.people, rooms = excluded.rooms, config = excluded.config, source = excluded.source`,
-		id, s.Enabled, s.Access, string(sites), string(people), string(rooms), m.box.Seal(string(config)), source, time.Now().Unix())
+	_, err = m.db.Write.ExecContext(ctx, `INSERT INTO plugins (id, enabled, access, sites, people, rooms, config, source, auto_update, beta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, access = excluded.access, sites = excluded.sites, people = excluded.people, rooms = excluded.rooms, config = excluded.config, source = excluded.source,
+			auto_update = excluded.auto_update, beta = excluded.beta`,
+		id, s.Enabled, s.Access, string(sites), string(people), string(rooms), m.box.Seal(string(config)), source, s.AutoUpdate, s.Beta, time.Now().Unix())
 	return err
 }
 
 func (m *Manager) add(manifest *plugin.Manifest, source string, s Settings) *instance {
-	i := &instance{manifest: manifest, source: source, settings: s, logs: &logs.Buffer{Limit: logLines, Stamp: true}, state: StateStopped}
+	i := &instance{manifest: manifest, source: source, settings: s, logs: &logs.Buffer{Limit: logLines, Stamp: true}, state: StateStopped, caps: declared(filepath.Join(m.dir, manifest.ID))}
 	m.mu.Lock()
 	m.items[manifest.ID] = i
 	m.mu.Unlock()
@@ -217,6 +228,9 @@ func (m *Manager) get(id string) (*instance, error) {
 func (m *Manager) set(i *instance, state, message string, p *process) {
 	m.mu.Lock()
 	i.state, i.err, i.process = state, message, p
+	if p != nil {
+		i.caps = p.caps
+	}
 	m.mu.Unlock()
 }
 
@@ -316,7 +330,7 @@ func (m *Manager) List() []View {
 }
 
 func view(i *instance) View {
-	v := View{Manifest: *i.manifest, Source: i.source, Settings: i.settings, State: i.state, Error: i.err, Secrets: []string{}}
+	v := View{Manifest: *i.manifest, Source: i.source, Settings: i.settings, State: i.state, Error: i.err, Secrets: []string{}, Capabilities: i.caps}
 	v.Settings.Config = map[string]any{}
 	for _, f := range i.manifest.Config {
 		value, ok := i.settings.Config[f.Key]
@@ -327,9 +341,6 @@ func view(i *instance) View {
 		default:
 			v.Settings.Config[f.Key] = value
 		}
-	}
-	if i.process != nil {
-		v.Capabilities = i.process.caps
 	}
 	return v
 }
@@ -356,13 +367,20 @@ func (m *Manager) Logs(id string) ([]string, error) {
 
 // Install 安装或升级上传的插件。新插件默认停用，由管理员填写配置后启用；升级保留设置与数据。
 func (m *Manager) Install(ctx context.Context, archive []byte) (View, error) {
-	return m.install(ctx, Uploaded, "", func(dir string) error { return unpack(archive, dir) })
+	return m.install(ctx, wanted{source: Uploaded}, func(dir string) error { return unpack(archive, dir) })
 }
 
-// install 安装 fill 放进文件夹里的插件。id 不为空时，插件的标识必须与它相同。
+// wanted 说明要装的是什么。id 和 version 不为空时，安装包里的必须与它们相同。
+type wanted struct {
+	source, id, version string
+	// auto 表示不是管理员点的，新版本有没填的必填配置时先不换，免得停用正在用的插件。
+	auto bool
+}
+
+// install 安装 fill 放进文件夹里的插件。
 //
 // 标识相同但来源不同的可能是别人写的另一个插件，不能拿到原来的配置和密钥，也不能直接运行。
-func (m *Manager) install(ctx context.Context, source, id string, fill func(dir string) error) (View, error) {
+func (m *Manager) install(ctx context.Context, want wanted, fill func(dir string) error) (View, error) {
 	m.change.Lock()
 	defer m.change.Unlock()
 	if err := os.MkdirAll(m.dir, 0o755); err != nil { // #nosec G301 -- 插件程序不含秘密
@@ -385,8 +403,14 @@ func (m *Manager) install(ctx context.Context, source, id string, fill func(dir 
 	if err != nil {
 		return View{}, err
 	}
-	if id != "" && manifest.ID != id {
+	if want.id != "" && manifest.ID != want.id {
 		return View{}, fmt.Errorf("%w: 安装包里是另一个插件 %s", ErrInvalid, manifest.ID)
+	}
+	if want.version != "" && manifest.Version != want.version {
+		return View{}, fmt.Errorf("%w: 安装包里是另一个版本 %s", ErrInvalid, manifest.Version)
+	}
+	if newer(manifest.MinMofuBot, m.Version) {
+		return View{}, fmt.Errorf("%w: 这个版本需要 MofuBot %s 或更新的版本", ErrInvalid, manifest.MinMofuBot)
 	}
 	if err := prepare(fresh, manifest); err != nil {
 		return View{}, err
@@ -396,14 +420,21 @@ func (m *Manager) install(ctx context.Context, source, id string, fill func(dir 
 		return View{}, err
 	}
 	old, _ := m.get(manifest.ID)
-	if !sameOrigin(old, from, source, manifest.Author) {
-		s.Config, s.Enabled = map[string]any{}, false
+	if !sameOrigin(old, from, want.source, manifest.Author) {
+		s.Config, s.Enabled, s.AutoUpdate, s.Beta = map[string]any{}, false, false, false
+	}
+	if old != nil && newer(old.manifest.Version, manifest.Version) {
+		// 换回旧版说明新版不合用，不能过一会儿又升上去。
+		s.AutoUpdate = false
 	}
 	if err := required(manifest, s.Config); err != nil {
+		if want.auto {
+			return View{}, err
+		}
 		// 新版本增加了必填配置，先停用，等管理员补齐。
 		s.Enabled = false
 	}
-	if err := m.store(ctx, manifest.ID, source, s); err != nil {
+	if err := m.store(ctx, manifest.ID, want.source, s); err != nil {
 		return View{}, err
 	}
 	if old != nil {
@@ -416,7 +447,7 @@ func (m *Manager) install(ctx context.Context, source, id string, fill func(dir 
 	if err := os.Rename(fresh, target); err != nil {
 		return View{}, errors.Join(err, os.Rename(filepath.Join(temporary, "old"), target))
 	}
-	i := m.add(manifest, source, s)
+	i := m.add(manifest, want.source, s)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return view(i), nil
@@ -437,7 +468,7 @@ func required(manifest *plugin.Manifest, values map[string]any) error {
 	return nil
 }
 
-// Save 保存设置并按需要重启插件。
+// Save 保存设置。开关和配置改了，或者正停在失败状态时，才重新启动插件。
 func (m *Manager) Save(ctx context.Context, id string, s Settings) (View, error) {
 	m.change.Lock()
 	defer m.change.Unlock()
@@ -460,11 +491,16 @@ func (m *Manager) Save(ctx context.Context, id string, s Settings) (View, error)
 	if err := m.store(ctx, id, i.source, s); err != nil {
 		return View{}, err
 	}
-	m.stop(i)
+	m.mu.Lock()
+	restart := s.Enabled != i.settings.Enabled || i.state == StateFailed || !reflect.DeepEqual(s.Config, i.settings.Config)
+	m.mu.Unlock()
+	if restart {
+		m.stop(i)
+	}
 	m.mu.Lock()
 	i.settings = s
 	m.mu.Unlock()
-	if s.Enabled {
+	if restart && s.Enabled {
 		m.start(i)
 	}
 	m.mu.Lock()

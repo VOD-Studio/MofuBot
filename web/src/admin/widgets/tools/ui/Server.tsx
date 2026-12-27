@@ -76,10 +76,10 @@ export function ServerFields({
 			</Field>
 			{form.local ? (
 				<>
-					<Field label="命令" help="每行一个参数，第一行是程序。它能读取 MofuBot 的数据，只运行你信任的程序。">
+					<Field label="命令" note="每行一个参数，第一行是程序。它能读取 MofuBot 的数据，只运行你信任的程序。">
 						<Area required rows={2} value={form.command} onChange={(command) => onChange({ ...form, command })} />
 					</Field>
-					<Field label="环境变量" help="每行一个，格式为 名称=值。">
+					<Field label="环境变量" note="每行一个，格式为 名称=值。">
 						<Area rows={1} value={form.env} onChange={(env) => onChange({ ...form, env })} />
 					</Field>
 				</>
@@ -94,13 +94,13 @@ export function ServerFields({
 							onChange={(url) => patch({ url })}
 						/>
 					</Field>
-					<Field label="请求头" help="没有就不填。每行一个，例如 Authorization: Bearer 密钥。">
+					<Field label="请求头" note="没有就不填。每行一个，例如 Authorization: Bearer 密钥。">
 						<Area rows={1} value={form.headers} onChange={(headers) => onChange({ ...form, headers })} />
 					</Field>
 				</>
 			)}
 			{fresh && (
-				<Field label="标识" help="工具名称的前缀，用小写字母，添加后不能改。留空自动生成。">
+				<Field label="标识" note="工具名称的前缀，用小写字母，添加后不能改。留空自动生成。">
 					<Text value={value.id} placeholder="自动生成" onChange={(id) => patch({ id })} />
 				</Field>
 			)}

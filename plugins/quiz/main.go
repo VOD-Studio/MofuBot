@@ -53,8 +53,8 @@ func main() {
 			return nil
 		},
 		Commands: []plugin.Command{
-			{CommandInfo: plugin.CommandInfo{Name: "quiz", Aliases: []string{"答题"}, Description: "从本站公开内容出一道猜标题题，用法：/quiz [主题]"}, Run: q.start},
-			{CommandInfo: plugin.CommandInfo{Name: "answer", Aliases: []string{"回答"}, Description: "提交题目里显示的完整选项编号"}, Run: q.answer},
+			{CommandInfo: plugin.CommandInfo{Name: "quiz", Aliases: []string{"答题"}, Description: "Guess the title from this site's public posts: /quiz [topic]", Locales: map[string]string{"zh": "从本站公开内容出一道猜标题题，用法：/quiz [主题]", "ja": "サイトの公開記事からタイトル当てクイズ：/quiz [テーマ]"}}, Run: q.start},
+			{CommandInfo: plugin.CommandInfo{Name: "answer", Aliases: []string{"回答"}, Description: "Submit the full option number shown with the question", Locales: map[string]string{"zh": "提交题目里显示的完整选项编号", "ja": "問題に書かれた番号をそのまま送って答える"}}, Run: q.answer},
 		},
 	}).Serve()
 }

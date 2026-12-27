@@ -3,6 +3,7 @@ import { cn } from "../lib/utils.ts";
 import { useAhead } from "./action.ts";
 import { Switch } from "./base/switch.tsx";
 import { Icon } from "./icon.tsx";
+import { Tip } from "./tip.tsx";
 
 const FieldContext = createContext<{ id?: string; help?: string }>({});
 export const useField = () => {
@@ -10,17 +11,32 @@ export const useField = () => {
 	return { id, "aria-describedby": help };
 };
 
-export function Field({ label, help, children }: { label: string; help?: ReactNode; children: ReactNode }) {
+/** help 收在名称后面的“?”里。note 显示在外面，只写不看会填错的 */
+export function Field({
+	label,
+	help,
+	note,
+	children,
+}: {
+	label: string;
+	help?: ReactNode;
+	note?: ReactNode;
+	children: ReactNode;
+}) {
 	const id = useId();
+	const described = [help && `${id}-help`, note && `${id}-note`].filter(Boolean).join(" ");
 	return (
 		<div className="flex min-w-0 flex-col gap-1.5">
-			<label htmlFor={id} className="w-fit font-cute text-lg/6.5">
-				{label}
-			</label>
-			<FieldContext value={{ id, help: help ? `${id}-help` : undefined }}>{children}</FieldContext>
-			{help && (
-				<p id={`${id}-help`} className="wrap-anywhere text-mut text-sm">
-					{help}
+			<div className="flex items-center gap-1">
+				<label htmlFor={id} className="font-cute text-lg/6.5">
+					{label}
+				</label>
+				{help && <Tip id={`${id}-help`}>{help}</Tip>}
+			</div>
+			<FieldContext value={{ id, help: described || undefined }}>{children}</FieldContext>
+			{note && (
+				<p id={`${id}-note`} className="wrap-anywhere text-mut text-sm">
+					{note}
 				</p>
 			)}
 		</div>
@@ -67,15 +83,17 @@ export function Toggle({ value, onChange, ...rest }: Saved & { id?: string; "ari
 	return <Switch {...rest} checked={on} busy={busy} onCheckedChange={set} />;
 }
 
-/** 开关，整行都可以点 */
-export function Check({ value, onChange, label, help }: Saved & { label: string; help?: ReactNode }) {
+/** 开关，名称也可以点。help 和 note 与 Field 相同 */
+export function Check({ value, onChange, label, help, note }: Saved & { label: string; help?: ReactNode; note?: ReactNode }) {
 	const id = useId();
 	return (
-		<div className="flex min-h-12 items-center gap-4">
-			<label htmlFor={id} className="min-w-0 flex-1 cursor-pointer py-1.5">
+		<div className="flex min-h-12 items-center gap-1">
+			<label htmlFor={id} className={cn("min-w-0 cursor-pointer py-1.5", !help && "flex-1")}>
 				<span className="wrap-anywhere">{label}</span>
-				{help && <span className="wrap-anywhere block text-mut text-sm">{help}</span>}
+				{note && <span className="wrap-anywhere block text-mut text-sm">{note}</span>}
 			</label>
+			{help && <Tip>{help}</Tip>}
+			<span className="ml-auto pl-2" />
 			<Toggle id={id} value={value} onChange={onChange} />
 		</div>
 	);

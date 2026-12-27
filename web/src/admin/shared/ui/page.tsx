@@ -4,6 +4,7 @@ import { cn } from "../lib/utils.ts";
 import { Sheet, SheetContent, SheetTitle } from "./base/sheet.tsx";
 import { Icon, type IconName, Tape } from "./icon.tsx";
 import { Column, Scroll, useWide } from "./scroll.tsx";
+import { Tip } from "./tip.tsx";
 import { TONES, type Tone } from "./tone.ts";
 
 const Head = createContext<HTMLElement | null>(null);
@@ -66,6 +67,7 @@ export const Bar = ({ children }: { children: ReactNode }) => (
 /** 一块内容。有 tone 时是色块，dotted 是带圆点的操作区，都没有时直接放在页面上 */
 export function Card({
 	title,
+	help,
 	hint,
 	icon,
 	actions,
@@ -76,6 +78,8 @@ export function Card({
 	children,
 }: {
 	title?: ReactNode;
+	/** 收在标题后面“?”里的说明 */
+	help?: ReactNode;
 	hint?: ReactNode;
 	icon?: IconName;
 	actions?: ReactNode;
@@ -100,7 +104,12 @@ export function Card({
 				<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
 					{icon && <Icon name={icon} size={54} className="-my-1 -rotate-5" />}
 					<div className="min-w-0 flex-1 basis-40">
-						{title && <h2 className="wrap-anywhere font-cute text-[22px]/7.5">{title}</h2>}
+						{title && (
+							<div className="flex items-center gap-1">
+								<h2 className="wrap-anywhere font-cute text-[22px]/7.5">{title}</h2>
+								{help && <Tip>{help}</Tip>}
+							</div>
+						)}
 						{hint && <div className="wrap-anywhere text-mut text-sm">{hint}</div>}
 					</div>
 					{actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

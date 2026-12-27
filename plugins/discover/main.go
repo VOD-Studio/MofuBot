@@ -33,12 +33,12 @@ func main() {
 			return nil
 		},
 		Commands: []plugin.Command{
-			{CommandInfo: plugin.CommandInfo{Name: "latest", Aliases: []string{"最新"}, Description: "查看本站最近更新的公开内容"}, Run: d.latest},
-			{CommandInfo: plugin.CommandInfo{Name: "random", Aliases: []string{"随便看看"}, Description: "从本站最近更新的公开内容中随机挑一条"}, Run: d.random},
-			{CommandInfo: plugin.CommandInfo{Name: "discover", Aliases: []string{"发现"}, Description: "按主题找本站的公开内容，用法：/discover 主题"}, Run: d.discover},
+			{CommandInfo: plugin.CommandInfo{Name: "latest", Aliases: []string{"最新"}, Description: "Recently updated public posts on this site", Locales: map[string]string{"zh": "查看本站最近更新的公开内容", "ja": "サイトで最近更新された公開記事"}}, Run: d.latest},
+			{CommandInfo: plugin.CommandInfo{Name: "random", Aliases: []string{"随便看看"}, Description: "One random pick from the recently updated posts", Locales: map[string]string{"zh": "从本站最近更新的公开内容中随机挑一条", "ja": "最近更新された記事からランダムに一つ"}}, Run: d.random},
+			{CommandInfo: plugin.CommandInfo{Name: "discover", Aliases: []string{"发现"}, Description: "Find public posts by topic: /discover topic", Locales: map[string]string{"zh": "按主题找本站的公开内容，用法：/discover 主题", "ja": "テーマで公開記事を探す：/discover テーマ"}}, Run: d.discover},
 		},
 		Tools: []plugin.Tool{{ToolInfo: plugin.ToolInfo{
-			Name: "discover_public", Title: "发现站内内容", Description: "按主题查找当前网站的公开内容，返回标题、摘要和来源。",
+			Name: "discover_public", Title: "Find posts on this site", Locales: map[string]string{"zh": "发现站内内容", "ja": "サイトの記事を探す"}, Description: "按主题查找当前网站的公开内容，返回标题、摘要和来源。",
 			ReadOnly: true, Parameters: json.RawMessage(`{"type":"object","properties":{"topic":{"type":"string","maxLength":80}},"required":["topic"],"additionalProperties":false}`),
 		}, Run: d.discoverTool}},
 	}).Serve()

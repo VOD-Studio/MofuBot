@@ -4,10 +4,12 @@ import { useAction } from "./action.ts";
 import { Dialog as BaseDialog, DialogContent, DialogTitle } from "./base/dialog.tsx";
 import { Button } from "./button.tsx";
 import { Scroll } from "./scroll.tsx";
+import { Tip } from "./tip.tsx";
 
 /** 表单对话框，手机上从底部升起。没有 onSave 时只用来查看 */
 export function Dialog({
 	title,
+	help,
 	onClose,
 	onSave,
 	saveLabel = "保存",
@@ -15,6 +17,8 @@ export function Dialog({
 	children,
 }: {
 	title: string;
+	/** 收在标题后面“?”里的说明 */
+	help?: ReactNode;
 	onClose: () => void;
 	onSave?: () => Promise<unknown>;
 	saveLabel?: string;
@@ -45,7 +49,10 @@ export function Dialog({
 						});
 					}}
 				>
-					<DialogTitle className="px-6 pt-6 pr-18 pb-3">{title}</DialogTitle>
+					<div className="flex items-center gap-1 px-6 pt-6 pr-18 pb-3">
+						<DialogTitle>{title}</DialogTitle>
+						{help && <Tip>{help}</Tip>}
+					</div>
 					<Scroll inner="flex flex-col gap-4.5 px-6 pt-1.5 pb-5">{children}</Scroll>
 					<footer className="flex flex-wrap justify-end gap-2.5 px-6 pt-3 pb-[max(--spacing(6),env(safe-area-inset-bottom))]">
 						{actions && <div className="mr-auto flex gap-2">{actions}</div>}

@@ -97,7 +97,7 @@ function Preview({ base, file, report, onClose }: { base: string; file: File; re
 						<div className="min-w-0 flex-1">
 							<Check
 								label={KINDS[kind] ?? kind}
-								help={kind === "settings" ? "会换掉现在的设置" : existing > 0 ? `已经有 ${number(existing)}` : undefined}
+								note={kind === "settings" ? "会换掉现在的设置" : existing > 0 ? `已经有 ${number(existing)}` : undefined}
 								value={!skipped.includes(kind)}
 								onChange={(on) => setSkipped(on ? skipped.filter((k) => k !== kind) : [...skipped, kind])}
 							/>

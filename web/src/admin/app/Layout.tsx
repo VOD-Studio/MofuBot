@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
+import { usePluginPages } from "#admin/entities/plugin/model/usePluginPages.ts";
 import type { ServiceStatus } from "#admin/entities/service/model/types.ts";
 import { api } from "#admin/shared/api/client.ts";
 import { read } from "#admin/shared/api/query.ts";
@@ -25,8 +26,11 @@ export const PAGES = [
 ] as const satisfies { to: string; label: string; icon: IconName; gap?: boolean }[];
 /** 从第一个栏目开始看。不写明时会沿用现在地址里的栏目 */
 export const FIRST = { tab: undefined, robot: undefined };
-/** 这个地址属于哪个页面，网站和平台的设置都算在渠道里 */
-const pageOf = (path: string) => PAGES.find(({ to }) => to !== "/" && path.startsWith(to.replace(/\/\{.*/, "")))?.to ?? "/";
+/** 这个地址属于哪个页面，网站和平台的设置都算在渠道里。插件带来的页面不在 PAGES 里，直接用它的地址 */
+const pageOf = (path: string) =>
+	path.startsWith("/plugin/")
+		? path
+		: (PAGES.find(({ to }) => to !== "/" && path.startsWith(to.replace(/\/\{.*/, "")))?.to ?? "/");
 
 async function signOut() {
 	await api("DELETE", "session").catch(() => undefined);
@@ -42,7 +46,7 @@ function Version({ className }: { className?: string }) {
 function BottomBar({ page }: { page: string }) {
 	const [more, setMore] = useState(false);
 	const groups = Object.values(MORE);
-	const extra = groups.some((g) => g.to === page);
+	const extra = page.startsWith("/plugin/") || groups.some((g) => g.to === page);
 	const item =
 		"relative flex h-15.5 flex-col items-center justify-center gap-0.5 rounded-[22px] font-cute text-sm/4 outline-offset-0";
 	return (
@@ -85,6 +89,9 @@ function BottomBar({ page }: { page: string }) {
 export function Layout() {
 	useLanguage();
 	const page = useRouterState({ select: (s) => pageOf(s.location.pathname) });
+	const extra = usePluginPages();
+	const item =
+		"relative flex h-11.5 shrink-0 items-center gap-2 rounded-[18px] px-2 font-cute text-lg transition-colors not-aria-[current=page]:hover:bg-card/50";
 	return (
 		<div className="flex md:h-dvh">
 			<nav
@@ -100,13 +107,24 @@ export function Layout() {
 						params={FIRST}
 						activeProps={{}}
 						aria-current={to === page ? "page" : undefined}
-						className={cn(
-							"relative flex h-11.5 shrink-0 items-center gap-2 rounded-[18px] px-2 font-cute text-lg transition-colors not-aria-[current=page]:hover:bg-card/50",
-							"gap" in rest && "mt-3.5",
-						)}
+						className={cn(item, "gap" in rest && "mt-3.5")}
 					>
 						<Icon name={icon} size={42} className="wiggle -rotate-5" />
 						{label}
+					</Link>
+				))}
+				{extra.length > 0 && <h2 className="mt-3 mb-1 shrink-0 px-2.5 text-[13px]/5 text-mut">插件带来的页面</h2>}
+				{extra.map(({ plugin, page: id, title, icon }) => (
+					<Link
+						key={`${plugin}/${id}`}
+						to="/plugin/$plugin/$page"
+						params={{ plugin, page: id }}
+						activeProps={{}}
+						aria-current={page === `/plugin/${plugin}/${id}` ? "page" : undefined}
+						className={item}
+					>
+						<Icon name={icon} size={42} className="wiggle -rotate-5" />
+						<span className="truncate">{title}</span>
 					</Link>
 				))}
 				<LanguagePicker className="mt-auto pt-4" />

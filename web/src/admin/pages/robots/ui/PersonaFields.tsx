@@ -68,7 +68,7 @@ export function PersonaFields({ value, onChange }: { value: Persona; onChange: (
 					<Area rows={2} value={value.boundaries ?? ""} onChange={(boundaries) => onChange({ boundaries })} />
 				</Field>
 				{(["states", "aliases", "suggestions"] as const).map((key) => (
-					<Field key={key} label={LISTS[key].label} help={LISTS[key].help}>
+					<Field key={key} label={LISTS[key].label} note={LISTS[key].help}>
 						<LinesArea rows={LISTS[key].rows} value={value[key]} onChange={(list) => onChange({ [key]: list })} />
 					</Field>
 				))}

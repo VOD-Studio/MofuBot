@@ -1,19 +1,70 @@
 {
 	"id": "toolbox",
-	"name": "百宝箱",
-	"version": "1.4.0",
-	"description": "掷骰子、抽签、记备忘、计算、换算和随机选择。",
+	"name": "Toolbox",
+	"version": "1.4.1",
+	"description": "Roll dice, draw fortunes, keep memos, calculate, convert units and pick at random.",
+	"locales": {
+		"zh": {
+			"name": "百宝箱",
+			"description": "掷骰子、抽签、记备忘、计算、换算和随机选择。"
+		},
+		"ja": {
+			"name": "道具箱",
+			"description": "サイコロ、おみくじ、メモ、計算、単位換算、ランダム選択。"
+		}
+	},
+	"icon": "toolbox",
 	"author": "MofuBot",
+	"network": [],
 	"protocol": 1,
 	"command": ["./plugin"],
 	"config": [
-		{ "key": "sides", "label": "骰子默认面数", "type": "number", "default": 6 },
-		{ "key": "fortunes", "label": "签文", "type": "text", "help": "用逗号分隔。", "default": "大吉，中吉，小吉，末吉，平" },
+		{
+			"key": "sides",
+			"label": "Default dice sides",
+			"type": "number",
+			"locales": {
+				"zh": {
+					"label": "骰子默认面数"
+				},
+				"ja": {
+					"label": "サイコロの面の数"
+				}
+			},
+			"default": 6
+		},
+		{
+			"key": "fortunes",
+			"label": "Fortunes",
+			"type": "text",
+			"help": "Separate them with commas.",
+			"locales": {
+				"zh": {
+					"label": "签文",
+					"help": "用逗号分隔。"
+				},
+				"ja": {
+					"label": "おみくじの種類",
+					"help": "カンマで区切ります。"
+				}
+			},
+			"default": "大吉，中吉，小吉，末吉，平"
+		},
 		{
 			"key": "zone",
-			"label": "时区",
+			"label": "Time zone offset",
 			"type": "number",
-			"help": "每人每天抽到的签不变，按这个时区的零点换新的。东八区填 8。",
+			"help": "A person's fortune stays the same all day and changes at midnight in this time zone. Use 8 for UTC+8.",
+			"locales": {
+				"zh": {
+					"label": "时区",
+					"help": "每人每天抽到的签不变，按这个时区的零点换新的。东八区填 8。"
+				},
+				"ja": {
+					"label": "時差",
+					"help": "その日のおみくじは変わりません。この時間帯の 0 時に新しくなります。UTC+8 なら 8 と書きます。"
+				}
+			},
 			"default": 8
 		}
 	]

@@ -13,7 +13,7 @@ export const LANGUAGES = [
 	{ value: "en", label: "English", short: "EN", table: () => import("./locales/en.json") },
 	{ value: "ja", label: "日本語", short: "あ", table: () => import("./locales/ja.json") },
 ] as const;
-type Language = (typeof LANGUAGES)[number]["value"];
+export type Language = (typeof LANGUAGES)[number]["value"];
 
 /** 选过的语言，没选过时跟随浏览器 */
 export function language(chosen = localStorage.getItem(KEY), preferred: readonly string[] = navigator.languages): Language {

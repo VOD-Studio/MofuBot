@@ -54,9 +54,9 @@ export function SettingsTab({ base, site }: { base: string; site: Site }) {
 		<>
 			<div className="grid grid-cols-1 gap-x-8 gap-y-9 md:max-xl:grid-cols-2 xl:grid-cols-3">
 				<div className="flex flex-col gap-9">
-					<Card title="由谁接待">
+					<Card title="由谁接待" help="点一下就换，不用保存。">
 						<RobotPicker library={library} value={robot.id} onPick={(id) => assign({ id: site.id, site }, id)} />
-						<Hint>{mood ? `点一下就换，不用保存。现在的心情：${mood}。` : "点一下就换，不用保存。现在心情平静。"}</Hint>
+						<Hint>{mood ? `现在的心情：${mood}。` : "现在心情平静。"}</Hint>
 						<div>
 							<Check
 								label="名字和头像跟着机器人"

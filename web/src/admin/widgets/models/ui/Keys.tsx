@@ -46,11 +46,8 @@ export function Keys({ value, onChange }: { value: Provider; onChange: (patch: P
 			)}
 			<Field
 				label={kept.length > 0 ? "再加密钥" : "密钥"}
-				help={
-					added > 1
-						? `会加进 ${added} 个密钥。`
-						: "可以一次粘贴多个。平时只用第一个，它限流、没有余额或失效时自动换下一个。加密保存，之后只显示末尾几位。"
-				}
+				help="可以一次粘贴多个。平时只用第一个，它限流、没有余额或失效时自动换下一个。加密保存，之后只显示末尾几位。"
+				note={added > 1 && `会加进 ${added} 个密钥。`}
 			>
 				<Text
 					type="password"

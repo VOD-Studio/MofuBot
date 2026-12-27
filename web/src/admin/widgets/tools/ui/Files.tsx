@@ -26,6 +26,7 @@ export function FilesCard({ sites }: { sites: Site[] }) {
 				tone="lemon"
 				icon="folder"
 				title="文件"
+				help="写入、移动和删除之前都会先问本人。"
 				hint={["工作区", ...folders.map((f) => f.name)].join("，")}
 				actions={
 					<>
@@ -39,7 +40,6 @@ export function FilesCard({ sites }: { sites: Site[] }) {
 					value={enabled}
 					onChange={(on) => amend<FileSettings>("files", (now) => ({ ...now, enabled: on }))}
 				/>
-				<Hint>写入、移动和删除之前都会先问本人。</Hint>
 			</Card>
 			{open === "settings" && <SettingsDialog value={settings} sites={sites} onClose={() => setOpen(null)} />}
 			{open === "browse" && <Browser onClose={() => setOpen(null)} />}
@@ -52,11 +52,12 @@ function SettingsDialog({ value, sites, onClose }: { value: FileSettings; sites:
 	const setFolder = (index: number, patch: Partial<FileSettings["folders"][number]>) =>
 		setDraft({ ...draft, folders: draft.folders.map((f, i) => (i === index ? { ...f, ...patch } : f)) });
 	return (
-		<Dialog title="文件" onClose={onClose} onSave={() => change("PUT", "files", draft)}>
-			<Hint>
-				工作区是它自己的文件夹，一直都在。下面可以再开放服务器上的其他文件夹，用 Docker
-				运行时要先挂载进去。以点开头的文件不会给它看。
-			</Hint>
+		<Dialog
+			title="文件"
+			help="工作区是它自己的文件夹，一直都在。下面可以再开放服务器上的其他文件夹，用 Docker 运行时要先挂载进去。以点开头的文件不会给它看。"
+			onClose={onClose}
+			onSave={() => change("PUT", "files", draft)}
+		>
 			{draft.folders.map((f, i) => (
 				<section
 					key={i}

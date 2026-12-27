@@ -4,7 +4,6 @@ import { api } from "#admin/shared/api/client.ts";
 import { change, useData } from "#admin/shared/api/query.ts";
 import { Choice } from "#admin/shared/ui/choice.tsx";
 import { SaveBar } from "#admin/shared/ui/dialog.tsx";
-import { Hint } from "#admin/shared/ui/display.tsx";
 import { Check, Field, Text } from "#admin/shared/ui/field.tsx";
 import { Icon } from "#admin/shared/ui/icon.tsx";
 import { Percent } from "#admin/shared/ui/number.tsx";
@@ -40,7 +39,7 @@ export function MemoryTab({ base, places }: { base: string; places: string[] }) 
 						onChange={(learn_exclude) => patch({ learn_exclude })}
 					/>
 				</div>
-				<Card title="说话的习惯">
+				<Card title="说话的习惯" help="主动聊天是群里有新消息时看一眼的概率，看过之后由它自己决定说不说。单个群里可以另外调。">
 					<div>
 						<Check label="长话分成几条说" value={value.split} onChange={(split) => patch({ split })} />
 						<Check label="像打字一样停顿" value={value.typing} onChange={(typing) => patch({ typing })} />
@@ -59,7 +58,6 @@ export function MemoryTab({ base, places }: { base: string; places: string[] }) 
 							]}
 						/>
 					</Field>
-					<Hint>主动聊天是群里有新消息时看一眼的概率，看过之后由它自己决定说不说。单个群里可以另外调。</Hint>
 				</Card>
 				<SaveBar
 					wide

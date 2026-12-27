@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -37,12 +38,15 @@ func (m *Manager) available(s assistant.Scope) []active {
 	var out []active
 	for id, i := range m.items {
 		if i.process != nil && i.settings.Allows(s) {
-			out = append(out, active{id, i.manifest.Name, i.process})
+			out = append(out, active{id, chatName(i.manifest), i.process})
 		}
 	}
 	slices.SortFunc(out, func(a, b active) int { return strings.Compare(a.id, b.id) })
 	return out
 }
+
+// chatName 是聊天里用的名称。聊天里的文字都是中文，插件写了中文名就用中文名。
+func chatName(m *plugin.Manifest) string { return cmp.Or(m.Locales["zh"].Name, m.Name) }
 
 // isAdmin 判断提出要求的是不是网站管理员。聊天室里没有 Identity，只看 Admin。
 func isAdmin(s assistant.Scope) bool {
@@ -120,10 +124,7 @@ func (m *Manager) Tools(_ context.Context, s assistant.Scope) []assistant.Tool {
 			if t.Admin && !isAdmin(s) {
 				continue
 			}
-			title := t.Title
-			if title == "" {
-				title = t.Name
-			}
+			title := cmp.Or(t.Locales["zh"], t.Title, t.Name)
 			ask := !t.ReadOnly && !t.OwnData
 			out = append(out, assistant.Tool{
 				Name: strings.ReplaceAll(a.id, "-", "_") + "__" + t.Name, Title: title, Description: t.Description, Parameters: t.Parameters,
@@ -145,7 +146,7 @@ func (m *Manager) Commands(_ context.Context, s assistant.Scope) []assistant.Com
 			if c.Admin && !isAdmin(s) {
 				continue
 			}
-			out = append(out, assistant.Command{Name: c.Name, Aliases: c.Aliases, Description: c.Description, Source: a.name, Admin: c.Admin, Run: func(ctx context.Context, args string) (string, error) {
+			out = append(out, assistant.Command{Name: c.Name, Aliases: c.Aliases, Description: cmp.Or(c.Locales["zh"], c.Description), Source: a.name, Admin: c.Admin, Run: func(ctx context.Context, args string) (string, error) {
 				return a.run(ctx, s, plugin.MethodCommand, plugin.CommandParams{Name: c.Name, Args: args, Scope: scope(s)})
 			}})
 		}
@@ -211,7 +212,7 @@ func kindID(id, model string) string { return "plugin:" + id + "/" + model }
 func (m *Manager) register(manifest *plugin.Manifest, list []plugin.ModelInfo) {
 	for _, v := range list {
 		llm.Register(llm.Kind{
-			ID: kindID(manifest.ID, v.ID), Label: v.Label + "（插件：" + manifest.Name + "）", DefaultBaseURL: v.DefaultBaseURL, Help: v.Help,
+			ID: kindID(manifest.ID, v.ID), Label: v.Label + "（插件：" + chatName(manifest) + "）", DefaultBaseURL: v.DefaultBaseURL, Help: v.Help,
 			New: func(cfg llm.ProviderConfig) (llm.Provider, error) {
 				return &provider{manager: m, plugin: manifest.ID, kind: v.ID, config: plugin.ProviderConfig{BaseURL: cfg.BaseURL, APIKey: cfg.APIKey, Headers: cfg.Headers, Options: cfg.Options}}, nil
 			},

@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,18 +17,20 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/VOD-Studio/mofubot/internal/outbound"
+	"github.com/VOD-Studio/mofubot/sdk/plugin"
 )
 
 const (
 	sourcesKey = "plugin_sources"
 	maxSources = 20
 	maxIndex   = 4 << 20
+	// maxVersions 是每个插件最多列出的版本数量。
+	maxVersions = 200
 	// Bundled 是随 MofuBot 一起发布的插件的来源。
 	Bundled = "bundled"
 	// Uploaded 是管理员在后台上传的插件的来源。
@@ -37,21 +40,54 @@ const (
 // Offer 是一个可以安装的插件。
 type Offer struct {
 	// Source 是目录地址，或 Bundled。
-	Source      string `json:"source"`
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	Description string `json:"description"`
-	Author      string `json:"author"`
-	Homepage    string `json:"homepage"`
-	// Download 是安装包地址，可以相对目录地址书写。
-	Download string `json:"download,omitempty"`
-	// SHA256 是安装包的校验和，由目录给出，不符时不安装。
-	SHA256 string `json:"sha256,omitempty"`
+	Source      string                         `json:"source"`
+	ID          string                         `json:"id"`
+	Name        string                         `json:"name"`
+	Description string                         `json:"description"`
+	Icon        string                         `json:"icon,omitempty"`
+	Locales     map[string]plugin.ManifestText `json:"locales,omitempty"`
+	Author      string                         `json:"author"`
+	Homepage    string                         `json:"homepage"`
+	Network     []string                       `json:"network,omitzero"`
+	Pages       []plugin.PageInfo              `json:"pages,omitempty"`
+	// Capabilities 是装上以后会有的工具和命令，目录没有写时为空。
+	Capabilities plugin.Capabilities `json:"capabilities"`
+	// Release 是不挑版本时装的那一版，也是只写了一个版本的目录的写法。
+	Release
+	// Versions 是全部版本，从新到旧。
+	Versions []Release `json:"versions"`
 	// Installed 是已经安装的版本，没有安装时为空。
 	Installed string `json:"installed"`
 	// InstalledFrom 是已安装的那份的来源，与 Source 不同时安装会停用插件并清空配置。
 	InstalledFrom string `json:"installed_from"`
+	// Update 是已安装的那份可以更新到的版本，没有时为空。
+	Update string `json:"update"`
+}
+
+// Release 是插件的一个版本。
+type Release struct {
+	Version string `json:"version"`
+	// Download 是安装包地址，可以相对目录地址书写。
+	Download string `json:"download,omitempty"`
+	// SHA256 是安装包的校验和，由目录给出，不符时不安装。
+	SHA256 string `json:"sha256,omitempty"`
+	// MinMofuBot 是能运行它的最低 MofuBot 版本。
+	MinMofuBot string `json:"min_mofubot,omitempty"`
+	// Notes 是这一版改了什么，用英文，其他语言写在 NotesLocales 里。
+	Notes        string            `json:"notes,omitempty"`
+	NotesLocales map[string]string `json:"notes_locales,omitempty"`
+	// Date 是发布日期，例如 2026-12-27。
+	Date string `json:"date,omitempty"`
+	// Beta 表示测试版，由版本号里的连字符判断。
+	Beta bool `json:"beta,omitempty"`
+	// Blocked 表示现在的 MofuBot 太旧，装不了。
+	Blocked bool `json:"blocked,omitempty"`
+}
+
+// index 是读到的一个目录。
+type index struct {
+	at   time.Time
+	list []Offer
 }
 
 // SourceState 是一个插件目录的读取情况。
@@ -101,6 +137,9 @@ func (m *Manager) SaveSources(ctx context.Context, list []string) error {
 	if len(out) > maxSources {
 		return fmt.Errorf("%w: 最多 %d 个插件目录", ErrInvalid, maxSources)
 	}
+	m.mu.Lock()
+	clear(m.indexes)
+	m.mu.Unlock()
 	return m.db.SetSetting(ctx, sourcesKey, out)
 }
 
@@ -118,7 +157,7 @@ func (m *Manager) Market(ctx context.Context) (*Market, error) {
 	for i, source := range sources {
 		wg.Go(func() {
 			out.Sources[i].URL = source
-			list, err := readIndex(ctx, source)
+			list, err := m.index(ctx, source)
 			if err != nil {
 				slog.Warn("读取插件目录失败", "source", source, "error", err)
 				out.Sources[i].Error = err.Error()
@@ -129,15 +168,79 @@ func (m *Manager) Market(ctx context.Context) (*Market, error) {
 	wg.Wait()
 	out.Plugins = append(out.Plugins, slices.Concat(found...)...)
 	for i := range out.Plugins {
-		if v, err := m.Get(out.Plugins[i].ID); err == nil {
-			out.Plugins[i].Installed, out.Plugins[i].InstalledFrom = v.Manifest.Version, v.Source
+		o := &out.Plugins[i]
+		// 目录是几次读取共用的，不能改到里面。
+		o.Versions = slices.Clone(o.Versions)
+		for j := range o.Versions {
+			o.Versions[j].Blocked = newer(o.Versions[j].MinMofuBot, m.Version)
+		}
+		o.Release = o.latest(false)
+		if v, err := m.Get(o.ID); err == nil {
+			o.Installed, o.InstalledFrom = v.Manifest.Version, v.Source
+			if r := o.latest(v.Settings.Beta); !r.Blocked && newer(r.Version, o.Installed) && (v.Source == o.Source || v.Source == "") {
+				o.Update = r.Version
+			}
 		}
 	}
 	return out, nil
 }
 
-// InstallOffer 安装或更新 Market 列出的一个插件。
-func (m *Manager) InstallOffer(ctx context.Context, source, id string) (View, error) {
+// latest 返回能装的最新一版，beta 表示测试版也算。只有测试版或都装不了时，退而取最新的。
+func (o *Offer) latest(beta bool) Release {
+	for _, fits := range []func(Release) bool{
+		func(r Release) bool { return !r.Blocked && (beta || !r.Beta) },
+		func(r Release) bool { return !r.Blocked },
+	} {
+		if i := slices.IndexFunc(o.Versions, fits); i >= 0 {
+			return o.Versions[i]
+		}
+	}
+	return o.Versions[0]
+}
+
+// index 读取一个目录，刚读过的直接用。
+func (m *Manager) index(ctx context.Context, source string) ([]Offer, error) {
+	m.mu.Lock()
+	known := m.indexes[source]
+	m.mu.Unlock()
+	if known.list != nil && time.Since(known.at) < m.MarketAge {
+		return known.list, nil
+	}
+	list, err := readIndex(ctx, source)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	m.indexes[source] = index{time.Now(), list}
+	m.mu.Unlock()
+	return list, nil
+}
+
+// AutoUpdate 更新打开了自动更新的插件。一个插件更新不了时，继续用原来的版本。
+func (m *Manager) AutoUpdate(ctx context.Context) error {
+	if !slices.ContainsFunc(m.List(), func(v View) bool { return v.Settings.AutoUpdate }) {
+		return nil
+	}
+	list, err := m.Market(ctx)
+	if err != nil {
+		return err
+	}
+	for _, o := range list.Plugins {
+		v, err := m.Get(o.ID)
+		if err != nil || !v.Settings.AutoUpdate || o.Update == "" || o.Source == Bundled {
+			continue
+		}
+		if _, err := m.installOffer(ctx, o, o.Update, true); err != nil {
+			slog.Warn("自动更新插件失败，继续使用原来的版本", "plugin", o.ID, "version", o.Update, "error", err)
+			continue
+		}
+		slog.Info("已自动更新插件", "plugin", o.ID, "from", o.Installed, "to", o.Update)
+	}
+	return nil
+}
+
+// InstallOffer 安装 Market 列出的一个插件，已经装了的换成这一版。version 为空时装能装的最新一版。
+func (m *Manager) InstallOffer(ctx context.Context, source, id, version string) (View, error) {
 	list, err := m.Market(ctx)
 	if err != nil {
 		return View{}, err
@@ -149,18 +252,30 @@ func (m *Manager) InstallOffer(ctx context.Context, source, id string) (View, er
 	if source == Bundled {
 		return m.installBundled(ctx, id)
 	}
-	archive, err := download(ctx, list.Plugins[i].Download, MaxArchive)
+	return m.installOffer(ctx, list.Plugins[i], cmp.Or(version, list.Plugins[i].Version), false)
+}
+
+func (m *Manager) installOffer(ctx context.Context, o Offer, version string, auto bool) (View, error) {
+	i := slices.IndexFunc(o.Versions, func(r Release) bool { return r.Version == version })
+	if i < 0 {
+		return View{}, fmt.Errorf("%w: 目录里没有版本 %s", ErrInvalid, version)
+	}
+	r := o.Versions[i]
+	if r.Blocked {
+		return View{}, fmt.Errorf("%w: 这个版本需要 MofuBot %s 或更新的版本", ErrInvalid, r.MinMofuBot)
+	}
+	archive, err := download(ctx, r.Download, MaxArchive)
 	if err != nil {
 		return View{}, fmt.Errorf("%w: 下载失败：%w", ErrInvalid, err)
 	}
-	if sum := sha256.Sum256(archive); !strings.EqualFold(hex.EncodeToString(sum[:]), list.Plugins[i].SHA256) {
+	if sum := sha256.Sum256(archive); !strings.EqualFold(hex.EncodeToString(sum[:]), r.SHA256) {
 		return View{}, fmt.Errorf("%w: 安装包与目录里的校验和不符，没有安装", ErrInvalid)
 	}
-	return m.install(ctx, source, id, func(dir string) error { return unpack(archive, dir) })
+	return m.install(ctx, wanted{source: o.Source, id: o.ID, version: version, auto: auto}, func(dir string) error { return unpack(archive, dir) })
 }
 
 func (m *Manager) installBundled(ctx context.Context, id string) (View, error) {
-	return m.install(ctx, Bundled, id, func(dir string) error { return os.CopyFS(dir, os.DirFS(filepath.Join(m.Bundle, id))) })
+	return m.install(ctx, wanted{source: Bundled, id: id}, func(dir string) error { return os.CopyFS(dir, os.DirFS(filepath.Join(m.Bundle, id))) })
 }
 
 // UpgradeBundled 把装过的自带插件升级到随这个版本发布的那份，设置和数据保留。
@@ -177,29 +292,6 @@ func (m *Manager) UpgradeBundled(ctx context.Context) {
 		}
 		slog.Info("已升级自带的插件", "plugin", o.ID, "from", i.manifest.Version, "to", o.Version)
 	}
-}
-
-// newer 按数字逐段比较版本号，不是数字的版本不算更新。
-func newer(a, b string) bool {
-	x, y := strings.Split(a, "."), strings.Split(b, ".")
-	for i := range max(len(x), len(y)) {
-		var m, n int
-		var err error
-		if i < len(x) {
-			if m, err = strconv.Atoi(x[i]); err != nil {
-				return false
-			}
-		}
-		if i < len(y) {
-			if n, err = strconv.Atoi(y[i]); err != nil {
-				return false
-			}
-		}
-		if m != n {
-			return m > n
-		}
-	}
-	return false
 }
 
 // bundled 列出自带的插件，每个是 Bundle 下以标识命名的文件夹。
@@ -219,7 +311,8 @@ func (m *Manager) bundled() []Offer {
 			slog.Warn("自带的插件无法读取", "plugin", e.Name(), "error", err)
 			continue
 		}
-		out = append(out, Offer{Source: Bundled, ID: v.ID, Name: v.Name, Version: v.Version, Description: v.Description, Author: v.Author, Homepage: v.Homepage})
+		out = append(out, Offer{Source: Bundled, ID: v.ID, Name: v.Name, Description: v.Description, Icon: v.Icon, Locales: v.Locales, Author: v.Author, Homepage: v.Homepage,
+			Network: v.Network, Pages: v.Pages, Capabilities: declared(filepath.Join(m.Bundle, v.ID)), Versions: []Release{{Version: v.Version}}, Release: Release{Version: v.Version}})
 	}
 	return out
 }
@@ -242,18 +335,43 @@ func readIndex(ctx context.Context, source string) ([]Offer, error) {
 	out := []Offer{}
 	seen := map[string]bool{}
 	for _, o := range in.Plugins {
-		target, err := base.Parse(o.Download)
-		if err != nil || checkSource(target) != nil || len(o.SHA256) != sha256.Size*2 || !idPattern.MatchString(o.ID) || o.Name == "" || o.Version == "" || seen[o.ID] {
+		o.Versions = releases(base, append(o.Versions, o.Release))
+		if !idPattern.MatchString(o.ID) || o.Name == "" || len(o.Versions) == 0 || seen[o.ID] {
 			slog.Warn("插件目录里有一项不完整", "source", source, "plugin", o.ID)
 			continue
 		}
 		if home, err := url.Parse(o.Homepage); err != nil || home.Scheme != "https" {
 			o.Homepage = ""
 		}
-		seen[o.ID], o.Source, o.Download, o.Installed, o.InstalledFrom = true, source, target.String(), "", ""
+		seen[o.ID], o.Source, o.Installed, o.InstalledFrom, o.Update = true, source, "", "", ""
 		out = append(out, o)
 	}
 	return out, nil
+}
+
+// releases 去掉不完整和重复的版本，从新到旧排好。
+func releases(base *url.URL, list []Release) []Release {
+	var out []Release
+	seen := map[string]bool{}
+	for _, r := range list {
+		target, err := base.Parse(r.Download)
+		if err != nil || checkSource(target) != nil || len(r.SHA256) != sha256.Size*2 || r.Version == "" || seen[r.Version] {
+			continue
+		}
+		seen[r.Version] = true
+		r.Download, r.Beta = target.String(), strings.Contains(r.Version, "-")
+		out = append(out, r)
+	}
+	slices.SortStableFunc(out, func(a, b Release) int {
+		switch {
+		case newer(a.Version, b.Version):
+			return -1
+		case newer(b.Version, a.Version):
+			return 1
+		}
+		return 0
+	})
+	return out[:min(len(out), maxVersions)]
 }
 
 func download(ctx context.Context, address string, limit int64) ([]byte, error) {

@@ -3,9 +3,10 @@ import { PlaceIcon } from "#admin/entities/place/ui/PlaceIcon.tsx";
 import { PlaceLink } from "#admin/entities/place/ui/PlaceLink.tsx";
 import { cn } from "#admin/shared/lib/utils.ts";
 import { ButtonLink } from "#admin/shared/ui/button.tsx";
-import { Empty, Hint, Tag } from "#admin/shared/ui/display.tsx";
+import { Empty, Tag } from "#admin/shared/ui/display.tsx";
 import { Face } from "#admin/shared/ui/icon.tsx";
 import { Card, Page } from "#admin/shared/ui/page.tsx";
+import { Tip } from "#admin/shared/ui/tip.tsx";
 import { TONES, toneAt } from "#admin/shared/ui/tone.ts";
 import { number } from "#common/format.ts";
 
@@ -16,6 +17,7 @@ export function ChannelsPage() {
 	return (
 		<Page
 			title="渠道"
+			badge={<Tip>一个地方只由一个机器人接待，换人不会丢聊天记录。</Tip>}
 			actions={
 				<ButtonLink to="/channels/new/{-$kind}" params={{ kind: undefined }} kind="primary">
 					加一个地方
@@ -28,7 +30,6 @@ export function ChannelsPage() {
 				<>
 					<Places title="网站" list={sites} />
 					{platforms.length > 0 && <Places title="聊天平台" list={platforms} from={sites.length} />}
-					<Hint>一个地方只由一个机器人接待，换人不会丢聊天记录。</Hint>
 				</>
 			)}
 		</Page>

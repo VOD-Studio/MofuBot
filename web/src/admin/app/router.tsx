@@ -148,8 +148,16 @@ const routeTree = root.addChildren([
 	createRoute({
 		getParentRoute: () => root,
 		path: "/skills/{-$tab}",
+		/** plugin 是先打开哪个插件 */
+		validateSearch: (search: Record<string, unknown>): { plugin?: string } => ({ plugin: text(search.plugin) }),
 		component: localized(() => import("#admin/pages/skills/ui/SkillsPage.tsx").then((m) => m.SkillsPage)),
 		loader: ({ params }) => void prepare(skills.tabNeeds(params.tab)),
+	}),
+	createRoute({
+		getParentRoute: () => root,
+		path: "/plugin/$plugin/$page",
+		component: localized(() => import("#admin/pages/plugin/ui/PluginPage.tsx").then((m) => m.PluginPage)),
+		loader: async () => void (await prepare(["plugins"])),
 	}),
 	createRoute({
 		getParentRoute: () => root,
