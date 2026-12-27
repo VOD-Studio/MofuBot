@@ -86,6 +86,9 @@ type Options struct {
 	// GrantsList 列出互通的网站；GrantsRoom 只返回指定网站和聊天室，带上 RoomID。
 	// 申请和撤回时返回空列表即可，不支持的动作要返回错误，不能当作全站操作。
 	OnGrants func(context.Context, protocol.GrantsRequest) ([]protocol.GrantSite, error)
+	// OnRoom 说明一个用户现在能不能看某个聊天室、能不能管理，留空表示聊天室里不能打开插件的应用。
+	// 每次都查网站自己的数据，不要缓存，刚被移出的人才会马上看不到。
+	OnRoom func(context.Context, protocol.RoomRequest) (protocol.RoomResult, error)
 }
 
 // Client 维护网站与 MofuBot 的连接。
@@ -120,6 +123,7 @@ func New(opts Options) (*Client, error) {
 	c := &Client{opts: opts, handlers: map[string]Handler{}, resync: make(chan struct{}, 1)}
 	c.opts.Site.ProtocolVersion, c.opts.Site.ChatActions, c.opts.Site.Songs = protocol.Version, opts.OnAsk != nil, opts.OnSong != nil
 	c.opts.Site.Grants = opts.OnGrants != nil
+	c.opts.Site.Rooms = opts.OnRoom != nil
 	if opts.IdentityKey != nil {
 		if len(opts.IdentityKey) != ed25519.PrivateKeySize {
 			return nil, errors.New("IdentityKey 不是有效的 Ed25519 私钥")
@@ -445,6 +449,13 @@ func (c *Client) dispatch(ctx context.Context, e protocol.Event) {
 		if err := c.do(sendCtx, http.MethodPost, "/v1/site/grants/"+e.Grants.ID+"/result", result, nil); err != nil {
 			c.opts.Logger.Warn("回传权限失败", "action", e.Grants.Action, "error", err)
 		}
+	case e.Type == protocol.EventRoom && e.Room != nil && c.opts.OnRoom != nil:
+		result := c.room(ctx, *e.Room)
+		sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		if err := c.do(sendCtx, http.MethodPost, "/v1/site/rooms/"+e.Room.ID+"/result", result, nil); err != nil {
+			c.opts.Logger.Warn("回传聊天室的权限失败", "room", e.Room.RoomID, "error", err)
+		}
 	case e.Type == protocol.EventProfile && e.Profile != nil && c.opts.OnProfile != nil:
 		if err := c.opts.OnProfile(ctx, *e.Profile); err != nil {
 			c.opts.Logger.Warn("更换聊天账号的资料失败", "error", err)
@@ -477,6 +488,16 @@ func (c *Client) grants(ctx context.Context, want protocol.GrantsRequest) protoc
 		return protocol.GrantsResult{Error: resultOf(nil, err).Error}
 	}
 	return protocol.GrantsResult{Sites: sites}
+}
+
+func (c *Client) room(ctx context.Context, want protocol.RoomRequest) protocol.RoomResult {
+	ctx, cancel := context.WithDeadline(ctx, want.ExpiresAt)
+	defer cancel()
+	found, err := c.opts.OnRoom(ctx, want)
+	if err != nil {
+		return protocol.RoomResult{Error: resultOf(nil, err).Error}
+	}
+	return found
 }
 
 func (c *Client) execute(ctx context.Context, call protocol.Call) (result protocol.CallResult) {

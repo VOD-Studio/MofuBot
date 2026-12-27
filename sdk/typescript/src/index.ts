@@ -24,6 +24,8 @@ import {
 	type Profile,
 	type Release,
 	type RemoveLink,
+	type RoomAccess,
+	type RoomRequest,
 	type SiteEvent,
 	type SiteInfo,
 	type SongRequest,
@@ -101,6 +103,11 @@ export interface MofuBotOptions {
 	 * 申请和撤回时返回空数组，不认识的动作要抛出 `SiteError`，不能按全站处理。
 	 */
 	onGrants?: (request: GrantsRequest) => Promise<GrantSite[]>;
+	/**
+	 * 说明一个用户现在能不能看某个聊天室、能不能管理，不设置时聊天室里不能打开插件的应用。
+	 * 每次都查网站自己的数据，不要缓存，刚被移出的人才会马上看不到。
+	 */
+	onRoom?: (request: RoomRequest) => Promise<RoomAccess>;
 	onError?: (error: unknown, context: string) => void;
 }
 
@@ -302,6 +309,7 @@ export class MofuBot {
 				chat_actions: Boolean(this.#options.onAsk),
 				songs: Boolean(this.#options.onSong),
 				grants: Boolean(this.#options.onGrants),
+				rooms: Boolean(this.#options.onRoom),
 				protocol_version: PROTOCOL_VERSION,
 				identity_keys,
 			},
@@ -338,6 +346,8 @@ export class MofuBot {
 				await this.#request("POST", `/v1/site/songs/${event.song.id}/result`, await this.#song(event.song));
 			} else if (event.type === "grants" && event.grants && this.#options.onGrants) {
 				await this.#request("POST", `/v1/site/grants/${event.grants.id}/result`, await this.#grants(event.grants));
+			} else if (event.type === "room" && event.room && this.#options.onRoom) {
+				await this.#request("POST", `/v1/site/rooms/${event.room.id}/result`, await this.#room(event.room));
 			}
 		} catch (error) {
 			this.#report(error, event.type);
@@ -397,6 +407,16 @@ export class MofuBot {
 			if (error instanceof SiteError) return { error: { code: error.code, message: error.message } };
 			this.#report(error, "grants");
 			return { error: { code: "internal", message: "网站办理权限时出错" } };
+		}
+	}
+
+	async #room(request: RoomRequest): Promise<RoomAccess & { error?: { code: string; message: string } }> {
+		try {
+			return (await this.#options.onRoom?.(request)) ?? { access: false };
+		} catch (error) {
+			if (error instanceof SiteError) return { access: false, error: { code: error.code, message: error.message } };
+			this.#report(error, "room");
+			return { access: false, error: { code: "internal", message: "网站核对聊天室时出错" } };
 		}
 	}
 
