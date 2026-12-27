@@ -2,6 +2,8 @@
 export interface PlatformKind {
 	id: string;
 	label: string;
+	/** 几个字的说明，列出平台时使用 */
+	brief: string;
 	help: string;
 	/** 接入前在平台上要做的事 */
 	steps: string[];

@@ -91,6 +91,42 @@ func TestReadPages(t *testing.T) {
 	}
 }
 
+func TestReadPagesWithPictures(t *testing.T) {
+	photo := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, minPicture)...)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/a", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<p>开花了</p><img src="/icon.png" width="16"><img src="/tiny.png"><img src="/blank.gif" data-src="/photo.png"><img src="/photo.png"><img src="/gone.png">`))
+	})
+	mux.HandleFunc("/photo.png", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(photo) })
+	mux.HandleFunc("/tiny.png", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(photo[:100]) })
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	f, seen := newFetcher(), [][]string{}
+	f.allow = func(netip.AddrPort) bool { return true }
+	read := func(images bool) string {
+		t.Helper()
+		o := online{config: Web{Read: true, Images: images}, see: func(_ context.Context, _ string, list []string) (string, error) {
+			seen = append(seen, list)
+			return "一盆开着花的虎尾兰", nil
+		}}
+		out, err := find(t, f.tools(o, assistant.Scope{Text: server.URL + "/a"}), "mofu_web_read").Run(t.Context(), json.RawMessage(`{"url":"`+server.URL+`/a"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if out := read(false); strings.Contains(out, "pictures") || len(seen) != 0 {
+		t.Fatalf("没有打开时不看图：%s", out)
+	}
+	if out := read(true); !strings.Contains(out, "一盆开着花的虎尾兰") || len(seen) != 1 || len(seen[0]) != 1 || !strings.HasPrefix(seen[0][0], "data:image/png;base64,") {
+		t.Fatalf("应只看正文里的大图：%s %d", out, len(seen))
+	}
+	if image, err := newFetcher().picture(t.Context(), server.URL+"/photo.png"); err == nil {
+		t.Fatalf("不能取内网的图：%d", len(image))
+	}
+}
+
 type fakeBrowser struct{ opened []string }
 
 func (f *fakeBrowser) Read(_ context.Context, target string) (*browse.Page, error) {

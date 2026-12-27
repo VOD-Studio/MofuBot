@@ -13,6 +13,11 @@ export const Voice = ({ editing: { value, saved, dirty, onChange, onSave } }: { 
 	<Columns className="lg:grid-cols-2">
 		<Column className="gap-6">
 			<Timbre value={value} onChange={onChange} />
+			<VoicesCard />
+			<SaveBar dirty={dirty} onSave={onSave} />
+		</Column>
+		<Column className="gap-6">
+			<SongsCard robot={saved?.id ?? ""} />
 			<Card tone="sky" title="什么时候发语音">
 				<Percent
 					label="主动发语音"
@@ -21,11 +26,6 @@ export const Voice = ({ editing: { value, saved, dirty, onChange, onSave } }: { 
 				/>
 				<Hint>打招呼、道晚安、安慰人这类时候总会优先发语音，要给链接和代码时照常打字。0% 时只在别人要求时发。</Hint>
 			</Card>
-			<SaveBar dirty={dirty} onSave={onSave} />
-		</Column>
-		<Column className="gap-6">
-			<SongsCard robot={saved?.id ?? ""} />
-			<VoicesCard />
 		</Column>
 	</Columns>
 );

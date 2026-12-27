@@ -4,7 +4,7 @@ import { api } from "#admin/shared/api/client.ts";
 import { useData } from "#admin/shared/api/query.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
 import { report, toast } from "#admin/shared/ui/feedback.tsx";
-import { Card } from "#admin/shared/ui/page.tsx";
+import { Card, HeadActions } from "#admin/shared/ui/page.tsx";
 import { Column, Columns } from "#admin/shared/ui/scroll.tsx";
 import { missingTasks, passed, type Tests, tested } from "../model/tasks.ts";
 import { useDetect } from "../model/useDetect.ts";
@@ -35,6 +35,11 @@ export function ModelsTab() {
 	};
 	return (
 		<>
+			{usable.length > 0 && data.models.length > 0 && (
+				<HeadActions>
+					<Button onClick={testAll}>测一遍</Button>
+				</HeadActions>
+			)}
 			<Columns className="lg:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]">
 				<Column
 					label="任务分配"
@@ -57,17 +62,14 @@ export function ModelsTab() {
 							}
 							actions={
 								usable.length > 0 && (
-									<>
-										{data.models.length > 0 && <Button onClick={testAll}>测一遍</Button>}
-										<Button
-											kind="primary"
-											state={detecting ? "busy" : undefined}
-											disabled={missing.length === 0 && !detecting}
-											onClick={() => detect(usable.map((p) => p.id))}
-										>
-											自动配好
-										</Button>
-									</>
+									<Button
+										kind="primary"
+										state={detecting ? "busy" : undefined}
+										disabled={missing.length === 0 && !detecting}
+										onClick={() => detect(usable.map((p) => p.id))}
+									>
+										自动配好
+									</Button>
 								)
 							}
 						/>

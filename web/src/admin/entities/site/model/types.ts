@@ -5,7 +5,7 @@ export interface Site {
 	online: boolean;
 	documents: number;
 	functions: number;
-	hello: { name: string; url: string; origins: string[] | null };
+	hello: { name: string; url: string; origins: string[] | null /** 能替机器人向互通的网站申请权限 */; grants?: boolean };
 }
 /** 网站自己登记的名称优先，还没连接过时用后台填的 */
 export const siteName = (site: Site) => site.hello.name || site.name;
@@ -45,6 +45,8 @@ export interface ChatSettings {
 	learned: "off" | "approved" | "all";
 	share_learned: boolean;
 	learn_exclude: string[];
+	/** 只有网站管理员能叫它做网站随消息提供的事 */
+	admins_only: boolean;
 }
 export interface ChatRoom {
 	id: string;

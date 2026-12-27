@@ -26,7 +26,6 @@ export function Timbre({ value, onChange }: Speaking) {
 	const makers = speaking.filter((m) => kinds.find((k) => k.id === kindOf(m))?.makes_voices);
 	return (
 		<Card
-			tone="mint"
 			title="声音和音色"
 			actions={
 				makers.length > 0 && (

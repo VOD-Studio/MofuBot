@@ -21,6 +21,8 @@ export interface SiteInfo {
 	chat_process?: boolean;
 	/** 有人点歌时能不能提供原曲，设置 `onSong` 后自动为真 */
 	songs?: boolean;
+	/** 能不能替 MofuBot 向互通的其他网站申请权限，设置 `onGrants` 后自动为真 */
+	grants?: boolean;
 	/** 能直接写进聊天文字的公开表情，例如 `[doge]`，常用的排在前面 */
 	emojis?: string[];
 }
@@ -242,6 +244,50 @@ export interface SiteEvent {
 	chat?: ChatOutgoing;
 	profile?: Profile;
 	song?: SongRequest;
+	grants?: GrantsRequest;
+}
+
+/** 管理员在后台查询或申请 MofuBot 在其他网站的权限 */
+export interface GrantsRequest {
+	id: string;
+	/** `list` 列出互通的网站，`request` 向 `site` 的站长申请，`withdraw` 撤回还没有答复的申请 */
+	action: "list" | "request" | "withdraw";
+	/** 对方网站的编号，来自 `GrantSite.id`，`list` 时没有 */
+	site?: string;
+	/** 要申请的功能；`all` 为真时申请现在的全部功能，不含以后新增的 */
+	functions?: string[];
+	all?: boolean;
+	/** 会给对方站长看，最多 200 个字 */
+	reason?: string;
+	expires_at: string;
+}
+
+/** 一个互通的网站，以及 MofuBot 在那里的权限 */
+export interface GrantSite {
+	id: string;
+	name: string;
+	functions: GrantFunction[];
+	/** 最近一次申请，没有申请过时省略 */
+	request?: GrantTicket;
+	/** 为什么查不到，例如对方没有开放权限 */
+	problem?: string;
+}
+
+export interface GrantFunction {
+	name: string;
+	title: string;
+	description?: string;
+	/** 每次执行前都要请人确认 */
+	confirm?: boolean;
+	granted?: boolean;
+}
+
+export interface GrantTicket {
+	status: "pending" | "approved" | "rejected" | "withdrawn" | "expired";
+	functions: string[];
+	reason?: string;
+	created_at: string;
+	expires_at: string;
 }
 
 /** 有人在聊天室里点的一首歌，MofuBot 想要它的原曲来翻唱 */

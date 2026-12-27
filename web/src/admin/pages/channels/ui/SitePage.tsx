@@ -8,6 +8,7 @@ import { Page } from "#admin/shared/ui/page.tsx";
 import { Tabs } from "#admin/shared/ui/tabs.tsx";
 import { ContentTab } from "#admin/widgets/site-content/ui/ContentTab.tsx";
 import { FunctionsTab } from "#admin/widgets/site-functions/ui/FunctionsTab.tsx";
+import { GrantsTab } from "#admin/widgets/site-grants/ui/GrantsTab.tsx";
 import { SettingsTab } from "#admin/widgets/site-settings/ui/SettingsTab.tsx";
 import { type TabId, tabOf } from "../model/tabs.ts";
 import { Back } from "./Back.tsx";
@@ -15,6 +16,7 @@ import { Back } from "./Back.tsx";
 const TABS: Record<TabId, { label: string; Tab: ComponentType<{ base: string; site: Site }> }> = {
 	settings: { label: "设置", Tab: SettingsTab },
 	functions: { label: "功能", Tab: FunctionsTab },
+	grants: { label: "权限", Tab: GrantsTab },
 	content: { label: "内容检索", Tab: ContentTab },
 };
 
@@ -22,8 +24,12 @@ export function SitePage() {
 	const { site: id, tab: chosen } = useParams({ from: "/channels/site/$site/{-$tab}" });
 	const { sites } = useData<{ sites: Site[] }>("sites", () => 10_000);
 	const site = sites.find((s) => s.id === id);
-	const tab = tabOf(chosen);
+	const wanted = tabOf(chosen);
 	if (!site) return <Navigate to="/channels" replace />;
+	// 网站没有和别的网站互通时，没有权限可以申请
+	const { grants, ...rest } = TABS;
+	const items = (site.hello.grants ? TABS : rest) as typeof TABS;
+	const tab = wanted in items ? wanted : "settings";
 	const { Tab } = TABS[tab];
 	return (
 		<Page
@@ -35,7 +41,7 @@ export function SitePage() {
 				<Tabs
 					label="网站的栏目"
 					value={tab}
-					items={TABS}
+					items={items}
 					link={(next) => ({ to: "/channels/site/$site/{-$tab}", params: { site: id, tab: next } })}
 				/>
 			}

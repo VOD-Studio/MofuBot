@@ -417,6 +417,19 @@ func TestChatUsesFunctionsOfferedWithTheMessage(t *testing.T) {
 		t.Error("没有附带功能的消息不能使用它")
 	}
 
+	// 只听管理员的时候，其他人叫不动。
+	config := settings.Default()
+	config.Widget.Enabled, config.Chat.Typing, config.Chat.AdminsOnly = true, false, true
+	if err := r.app.Assistant.Settings.Save(t.Context(), r.siteID, config); err != nil {
+		t.Fatal(err)
+	}
+	r.model.script(reply{tools: []toolUse{{"room_redact", `{"target":1}`}}}, reply{text: "要管理员来说"})
+	tell("小刚", "@Mofu 撤回第一条广告", "", functions)
+	r.next()
+	if len(called) != 0 {
+		t.Error("只听管理员的时候，其他人不能使用")
+	}
+
 	for name, change := range map[string]func(*protocol.Function){
 		"只读": func(f *protocol.Function) { f.Risk = protocol.RiskRead },
 		"页面": func(f *protocol.Function) { f.Target = protocol.TargetPage },

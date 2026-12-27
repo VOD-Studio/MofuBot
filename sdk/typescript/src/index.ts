@@ -10,6 +10,8 @@ import {
 	type Confirmation,
 	type Document,
 	type FunctionSpec,
+	type GrantSite,
+	type GrantsRequest,
 	type Identity,
 	MAX_DOCUMENTS_PER_PUSH,
 	MAX_REVOCATIONS,
@@ -88,6 +90,11 @@ export interface MofuBotOptions {
 	onChatFunction?: (call: Call & { asker: ChatAsker }) => Promise<unknown>;
 	/** 有人点歌时提供原曲，供 MofuBot 翻唱。只给有权使用的歌，没有时返回 null */
 	onSong?: (request: SongRequest) => Promise<OriginalSong | null>;
+	/**
+	 * 查询、申请或撤回 MofuBot 在其他网站的权限，网站和别的网站互通时才需要。
+	 * 查询时返回互通的网站，申请和撤回时返回空数组即可，办不成时抛出 `SiteError`。
+	 */
+	onGrants?: (request: GrantsRequest) => Promise<GrantSite[]>;
 	onError?: (error: unknown, context: string) => void;
 }
 
@@ -257,6 +264,7 @@ export class MofuBot {
 				...this.#options.site,
 				chat_actions: Boolean(this.#options.onAsk),
 				songs: Boolean(this.#options.onSong),
+				grants: Boolean(this.#options.onGrants),
 				protocol_version: PROTOCOL_VERSION,
 				identity_keys,
 			},
@@ -291,6 +299,8 @@ export class MofuBot {
 				await this.#options.onProfile?.(event.profile);
 			} else if (event.type === "song" && event.song && this.#options.onSong) {
 				await this.#request("POST", `/v1/site/songs/${event.song.id}/result`, await this.#song(event.song));
+			} else if (event.type === "grants" && event.grants && this.#options.onGrants) {
+				await this.#request("POST", `/v1/site/grants/${event.grants.id}/result`, await this.#grants(event.grants));
 			}
 		} catch (error) {
 			this.#report(error, event.type);
@@ -340,6 +350,16 @@ export class MofuBot {
 			if (error instanceof SiteError) return { error: { code: error.code, message: error.message } };
 			this.#report(error, "song");
 			return { error: { code: "internal", message: "网站读取这首歌时出错" } };
+		}
+	}
+
+	async #grants(request: GrantsRequest): Promise<{ sites?: GrantSite[]; error?: { code: string; message: string } }> {
+		try {
+			return { sites: (await this.#options.onGrants?.(request)) ?? [] };
+		} catch (error) {
+			if (error instanceof SiteError) return { error: { code: error.code, message: error.message } };
+			this.#report(error, "grants");
+			return { error: { code: "internal", message: "网站办理权限时出错" } };
 		}
 	}
 

@@ -64,6 +64,8 @@ type Field struct {
 type Kind struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	// Brief 用几个字说明能在哪里聊，列出平台时使用。
+	Brief string `json:"brief"`
 	Help  string `json:"help"`
 	// Steps 是接入前在平台上要做的事。
 	Steps  []string `json:"steps"`
@@ -78,23 +80,23 @@ type Kind struct {
 }
 
 var kinds = []Kind{
-	{ID: "telegram", Label: "Telegram", Help: "私聊和群聊都可以用，不需要公网地址。",
+	{ID: "telegram", Label: "Telegram", Brief: "私聊和群", Help: "私聊和群聊都可以用，不需要公网地址。",
 		Steps: []string{"在 Telegram 里找 @BotFather，发送 /newbot 创建机器人", "把它给出的令牌填在下面"},
 		Fields: []Field{
 			{ID: "token", Label: "机器人令牌", Help: "形如 123456:ABC-DEF", Secret: true},
 			{ID: "base_url", Label: "接口地址", Help: "服务器不能直接访问 Telegram 时，填写你的反向代理地址", Optional: true},
 		},
 		open: func(_ *Service, a Account) adapter { return newTelegram(a.Config) }},
-	{ID: "qq", Label: "QQ", Help: "使用 QQ 开放平台的官方机器人。",
+	{ID: "qq", Label: "QQ", Brief: "私聊，群里要 @", Help: "使用 QQ 开放平台的官方机器人。",
 		Steps: []string{"在 q.qq.com 注册并创建机器人，申请群聊和单聊权限", "在「开发设置」里把服务器地址加入 IP 白名单", "复制 AppID 和 AppSecret 填在下面"},
 		Fields: []Field{
 			{ID: "app_id", Label: "AppID"},
 			{ID: "app_secret", Label: "AppSecret", Secret: true},
 		},
 		open: func(_ *Service, a Account) adapter { return newQQ(a.Config) }},
-	{ID: "weixin", Label: "微信", Help: "用微信扫码授权，只支持私聊。", Steps: []string{}, Fields: []Field{}, Scan: true,
+	{ID: "weixin", Label: "微信", Brief: "私聊", Help: "用微信扫码授权，只支持私聊。", Steps: []string{}, Fields: []Field{}, Scan: true,
 		open: func(s *Service, a Account) adapter { return newWeixin(a.Config, s.Version) }},
-	{ID: "api", Label: "对外接口", Help: "让自己写的程序或其他聊天软件的机器人用密钥收发消息。", Steps: []string{}, Fields: []Field{}, Key: true,
+	{ID: "api", Label: "对外接口", Brief: "接自己的程序", Help: "让自己写的程序或其他聊天软件的机器人用密钥收发消息。", Steps: []string{}, Fields: []Field{}, Key: true,
 		open: func(s *Service, a Account) adapter { return &api{id: a.ID, broker: s.Broker} }},
 }
 

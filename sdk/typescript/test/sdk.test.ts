@@ -256,3 +256,46 @@ test("执行随聊天消息提供的功能", async () => {
 	assert.deepEqual(result("room_ask"), { status: "confirmation_required", confirmation });
 	assert.deepEqual(result("room_deny"), { status: "error", error: { code: "forbidden", message: "你不能用这项功能" } });
 });
+
+test("后台查询和申请其他网站的权限", async () => {
+	const requests = [
+		{ id: "grants_1", action: "list" },
+		{ id: "grants_2", action: "request", site: "b.example", all: true },
+	];
+	const received: Record<string, unknown> = {};
+	const stopGrants = new AbortController();
+	const fake = createHttpServer(async (request, response) => {
+		let body = "";
+		for await (const chunk of request) body += chunk;
+		received[request.url ?? ""] = JSON.parse(body);
+		response.setHeader("content-type", "application/json");
+		if (request.url === "/v1/site") response.end(JSON.stringify({ site_id: "s1" }));
+		else if (request.url === "/v1/site/events")
+			response.end(JSON.stringify({ events: requests.splice(0).map((grants) => ({ type: "grants", grants })) }));
+		else response.writeHead(204).end();
+	});
+	await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
+	const address = fake.address();
+	assert.ok(address && typeof address !== "string");
+	const sites = [{ id: "b.example", name: "小镇广播", functions: [{ name: "post", title: "发公告", granted: true }] }];
+	const site = new MofuBot({
+		endpoint: `http://127.0.0.1:${address.port}`,
+		siteKey,
+		site: { name: "书店", url: "https://books.example", origins: [] },
+		onGrants: async ({ action }) => {
+			if (action === "list") return sites;
+			throw new SiteError("peer_not_allowed", "对方没有开放权限");
+		},
+	});
+	const done = site.run(stopGrants.signal);
+	await until(async () => "/v1/site/grants/grants_1/result" in received && "/v1/site/grants/grants_2/result" in received);
+	stopGrants.abort();
+	await done;
+	fake.closeAllConnections();
+	await new Promise((resolve) => fake.close(resolve));
+	assert.equal((received["/v1/site"] as { grants: boolean }).grants, true);
+	assert.deepEqual(received["/v1/site/grants/grants_1/result"], { sites });
+	assert.deepEqual(received["/v1/site/grants/grants_2/result"], {
+		error: { code: "peer_not_allowed", message: "对方没有开放权限" },
+	});
+});

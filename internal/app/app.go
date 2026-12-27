@@ -120,6 +120,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 			singer, &spend.Service{Models: modelService, Settings: siteSettings, Sites: sites}, changes, plugins},
 	}
 	reminders.Assistant, bot.Met = bot, connections.Met
+	connections.See = bot.Describe
 	rooms := &chat.Service{DB: db, Assistant: bot, Broker: calls, Stickers: stickers, Memory: memories}
 	bot.Extensions = append(bot.Extensions, rooms)
 	calls.Decided, changes.Chat = rooms.Decided, rooms

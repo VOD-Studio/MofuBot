@@ -885,7 +885,9 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	}
 	var functions []protocol.Function
 	if level == called && !report && !room.Comments {
-		functions = l.offered(messages[target-1].ID)
+		if !config.Chat.AdminsOnly || messages[target-1].Sender.Admin {
+			functions = l.offered(messages[target-1].ID)
+		}
 		if actions || len(functions) > 0 {
 			asker = &protocol.ChatAsker{RoomID: roomID, MessageID: messages[target-1].ID}
 		}

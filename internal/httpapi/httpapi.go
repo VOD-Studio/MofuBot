@@ -284,6 +284,17 @@ func (s *Server) siteRoutes() {
 		}
 		noContent(w, r, s.Broker.FinishSong(current.ID, r.PathValue("id"), in))
 	})
+	handle("POST /v1/site/grants/{id}/result", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.GrantsResult
+		if !decode(w, r, 2<<20, &in) {
+			return
+		}
+		if err := in.Validate(); err != nil {
+			fail(w, r, fmt.Errorf("%w: %w", site.ErrInvalid, err))
+			return
+		}
+		noContent(w, r, s.Broker.FinishGrants(current.ID, r.PathValue("id"), in))
+	})
 	handle("POST /v1/site/chat", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
 		var in protocol.ChatIncoming
 		if !decode(w, r, 32<<20, &in) {
@@ -433,6 +444,7 @@ func (s *Server) adminRoutes() {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"functions": list})
 	})
+	s.grants()
 	// 试调用用于接入调试与一致性测试，以访客身份执行。
 	s.admin("POST /v1/admin/sites/{id}/calls", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

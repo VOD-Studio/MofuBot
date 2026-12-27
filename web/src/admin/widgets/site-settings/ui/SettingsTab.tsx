@@ -53,39 +53,61 @@ export function SettingsTab({ base, site }: { base: string; site: Site }) {
 	return (
 		<>
 			<div className="grid grid-cols-1 gap-x-8 gap-y-9 md:max-xl:grid-cols-2 xl:grid-cols-3">
-				<Card title="由谁接待">
-					<RobotPicker library={library} value={robot.id} onPick={(id) => assign({ id: site.id, site }, id)} />
-					<Hint>{mood ? `点一下就换，不用保存。现在的心情：${mood}。` : "点一下就换，不用保存。现在心情平静。"}</Hint>
-					<div>
+				<div className="flex flex-col gap-9">
+					<Card title="由谁接待">
+						<RobotPicker library={library} value={robot.id} onPick={(id) => assign({ id: site.id, site }, id)} />
+						<Hint>{mood ? `点一下就换，不用保存。现在的心情：${mood}。` : "点一下就换，不用保存。现在心情平静。"}</Hint>
+						<div>
+							<Check
+								label="名字和头像跟着机器人"
+								help="换机器人时，网站上聊天账号的名字和头像一起换。机器人没有头像时保留原来的。"
+								value={value.follow_persona}
+								onChange={(follow_persona) => patch({ follow_persona })}
+							/>
+							<Check
+								label="在网站的聊天室里发言"
+								value={value.chat.enabled}
+								onChange={(enabled) => patch({ chat: { ...value.chat, enabled } })}
+							/>
+							<Check
+								label="保留长期记忆"
+								help="聊天窗口按登录用户，聊天室按聊天室，互不相通。"
+								value={value.memory}
+								onChange={(memory) => patch({ memory })}
+							/>
+							<Count
+								label="对话保留"
+								unit="天"
+								zero="一直"
+								value={value.retention_days}
+								onChange={(retention_days) => patch({ retention_days })}
+							/>
+						</div>
+						<Field label="时区">
+							<Combo value={value.timezone} onChange={(timezone) => patch({ timezone })} options={places} />
+						</Field>
+					</Card>
+					<Card title="回答时展示什么">
+						<Field label="思考和查找的过程" help={PROCESS_HELP[value.process]}>
+							<Seg
+								label="过程展示到哪一步"
+								value={value.process}
+								onChange={(process) => patch({ process })}
+								items={[
+									["off", "不展示"],
+									["steps", "只看步骤"],
+									["full", "步骤和思考"],
+								]}
+							/>
+						</Field>
 						<Check
-							label="名字和头像跟着机器人"
-							help="换机器人时，网站上聊天账号的名字和头像一起换。机器人没有头像时保留原来的。"
-							value={value.follow_persona}
-							onChange={(follow_persona) => patch({ follow_persona })}
+							label="长回答边写边显示"
+							help="聊天窗口里逐字出现。聊天室里短句仍写完再分条发，长的写在同一条里。"
+							value={value.stream}
+							onChange={(stream) => patch({ stream })}
 						/>
-						<Check
-							label="在网站的聊天室里发言"
-							value={value.chat.enabled}
-							onChange={(enabled) => patch({ chat: { ...value.chat, enabled } })}
-						/>
-						<Check
-							label="保留长期记忆"
-							help="聊天窗口按登录用户，聊天室按聊天室，互不相通。"
-							value={value.memory}
-							onChange={(memory) => patch({ memory })}
-						/>
-						<Count
-							label="对话保留"
-							unit="天"
-							zero="一直"
-							value={value.retention_days}
-							onChange={(retention_days) => patch({ retention_days })}
-						/>
-					</div>
-					<Field label="时区">
-						<Combo value={value.timezone} onChange={(timezone) => patch({ timezone })} options={places} />
-					</Field>
-				</Card>
+					</Card>
+				</div>
 				<Card title="网站角落的聊天窗口">
 					<Check label="在网站上显示" value={widget.enabled} onChange={(enabled) => patch({ widget: { ...widget, enabled } })} />
 					<Preview widget={widget} name={robot.name} avatar={robot.avatar} />
@@ -114,26 +136,6 @@ export function SettingsTab({ base, site }: { base: string; site: Site }) {
 							label="复制代码"
 						/>
 					</Field>
-				</Card>
-				<Card title="回答时展示什么">
-					<Field label="思考和查找的过程" help={PROCESS_HELP[value.process]}>
-						<Seg
-							label="过程展示到哪一步"
-							value={value.process}
-							onChange={(process) => patch({ process })}
-							items={[
-								["off", "不展示"],
-								["steps", "只看步骤"],
-								["full", "步骤和思考"],
-							]}
-						/>
-					</Field>
-					<Check
-						label="长回答边写边显示"
-						help="聊天窗口里逐字出现。聊天室里短句仍写完再分条发，长的写在同一条里。"
-						value={value.stream}
-						onChange={(stream) => patch({ stream })}
-					/>
 				</Card>
 				<div className="flex flex-col gap-6 md:max-xl:col-span-2">
 					<Card tone="lemon" tape title="每天最多" hint="访客按来源地址算，后四项整个网站合计。" className="gap-1.5">

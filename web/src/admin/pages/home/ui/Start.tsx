@@ -51,7 +51,7 @@ export function Start({ data, onSkip }: { data: ModelConfig; onSkip: () => void 
 						</Way>
 						{kinds.map((k) => (
 							<Way key={k.id} kind={k.id} icon={iconOf(k.id)} label={k.label} robot={robot.id}>
-								{k.help}
+								{k.brief}
 							</Way>
 						))}
 					</ul>

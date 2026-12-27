@@ -17,7 +17,7 @@ export function ChannelsPage() {
 		<Page
 			title="渠道"
 			actions={
-				<ButtonLink to="/channels/new/{-$kind}" params={{ kind: undefined }}>
+				<ButtonLink to="/channels/new/{-$kind}" params={{ kind: undefined }} kind="primary">
 					加一个地方
 				</ButtonLink>
 			}

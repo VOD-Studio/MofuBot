@@ -6,7 +6,8 @@ import { cn } from "#admin/shared/lib/utils.ts";
 import { Button, FileButton } from "#admin/shared/ui/button.tsx";
 import { Empty, Hint } from "#admin/shared/ui/display.tsx";
 import { report, toast } from "#admin/shared/ui/feedback.tsx";
-import { Bar, Detail } from "#admin/shared/ui/page.tsx";
+import { Advanced } from "#admin/shared/ui/field.tsx";
+import { Detail, HeadActions } from "#admin/shared/ui/page.tsx";
 import { Column, Columns, Pinned, useWide } from "#admin/shared/ui/scroll.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
 import { pickTone, toneAt } from "#admin/shared/ui/tone.ts";
@@ -77,17 +78,12 @@ export function StickersTab({ children, foot }: { children: ReactNode; foot: Rea
 		}
 		await refresh();
 	};
-	const add = (
-		<Bar>
-			<FileButton kind="primary" icon="upload" multiple accept="image/png,image/jpeg,image/webp,image/gif" onFiles={upload}>
-				上传表情
-			</FileButton>
-			<FileButton icon="upload" multiple accept=".zip,application/zip" onFiles={importZip}>
-				导入压缩包
-			</FileButton>
-			{progress && <Hint>正在处理 {progress}</Hint>}
-		</Bar>
-	);
+	/** 图片和压缩包可以一起选 */
+	const take = async (files: File[]) => {
+		const [zips = [], images = []] = [true, false].map((zip) => files.filter((f) => /\.zip$/i.test(f.name) === zip));
+		if (images.length > 0) await upload(images);
+		if (zips.length > 0) await importZip(zips);
+	};
 	const status = (
 		<Seg
 			label="状态"
@@ -104,28 +100,30 @@ export function StickersTab({ children, foot }: { children: ReactNode; foot: Rea
 	);
 	return (
 		<Columns className="lg:grid-cols-[minmax(0,1fr)_21rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]">
-			<Column
-				className="gap-5"
-				tools={
-					wide && (
-						<div className="flex flex-wrap items-center justify-between gap-3">
-							{add}
-							{status}
-						</div>
-					)
-				}
-			>
-				{children}
-				{!wide && add}
-				<Groups
-					data={data}
-					only={only}
-					onOnly={(id) => {
-						setGroup(id);
-						setPicked(null);
-						setLimit(PAGE);
-					}}
-				/>
+			<Column className="gap-5" tools={wide && status}>
+				<HeadActions>
+					<FileButton
+						kind="primary"
+						multiple
+						accept="image/png,image/jpeg,image/webp,image/gif,.zip,application/zip"
+						onFiles={take}
+					>
+						上传
+					</FileButton>
+				</HeadActions>
+				{progress && <Hint>正在处理 {progress}</Hint>}
+				<Advanced title="分组和套组">
+					{children}
+					<Groups
+						data={data}
+						only={only}
+						onOnly={(id) => {
+							setGroup(id);
+							setPicked(null);
+							setLimit(PAGE);
+						}}
+					/>
+				</Advanced>
 				{!wide && <Pinned>{status}</Pinned>}
 				<div ref={list} className="scroll-mt-20 lg:scroll-mt-2">
 					{shown.length === 0 && (

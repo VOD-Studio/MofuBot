@@ -9,7 +9,7 @@ import { Hint, Tag } from "#admin/shared/ui/display.tsx";
 import { report, toast } from "#admin/shared/ui/feedback.tsx";
 import { Icon } from "#admin/shared/ui/icon.tsx";
 import { Item, List } from "#admin/shared/ui/list.tsx";
-import { Bar, Card } from "#admin/shared/ui/page.tsx";
+import { Card } from "#admin/shared/ui/page.tsx";
 import { versionsOf } from "../lib/versions.ts";
 import type { Song } from "../model/types.ts";
 import { CoverQueue } from "./Covers.tsx";
@@ -58,15 +58,20 @@ export function SongsCard({ robot }: { robot: string }) {
 		<Card
 			tone="off"
 			title="会唱的歌"
-			hint="有人点到这里的歌时，直接把文件作为语音发出去，不花钱。点了这里没有的，网站有原曲就去录一段放进来，没有就现编一首。"
+			tape
+			actions={
+				<>
+					<MakeCover robot={robot} versions={versionsOf(songs)} />
+					<FileButton icon="upload" multiple accept=".mp3,.wav,audio/mpeg,audio/wav" onFiles={upload}>
+						上传成品
+					</FileButton>
+				</>
+			}
 		>
-			<Bar>
-				<MakeCover robot={robot} versions={versionsOf(songs)} />
-				<FileButton icon="upload" multiple accept=".mp3,.wav,audio/mpeg,audio/wav" onFiles={upload}>
-					上传成品
-				</FileButton>
-				{progress && <Hint>正在处理 {progress}</Hint>}
-			</Bar>
+			<Hint>
+				有人点到这里的歌时，直接把文件作为语音发出去，不花钱。点了这里没有的，网站有原曲就去录一段放进来，没有就现编一首。
+			</Hint>
+			{progress && <Hint>正在处理 {progress}</Hint>}
 			<CoverQueue personas={personas} />
 			{own.length === 0 ? (
 				<Hint>

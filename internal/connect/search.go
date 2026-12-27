@@ -196,6 +196,7 @@ type online struct {
 	source  Source
 	siteID  string
 	browser renderer
+	see     func(ctx context.Context, siteID string, images []string) (string, error)
 }
 
 // search 返回结果和提供结果的服务。
