@@ -294,7 +294,7 @@ func TestPluginLifecycle(t *testing.T) {
 		if code := h.admin("DELETE", "plugins/my-probe", nil, nil); code != 204 {
 			t.Fatal(code)
 		}
-		for _, dir := range []string{"plugins", "plugin-data"} {
+		for _, dir := range []string{"plugins", "plugin-data", "plugin-store"} {
 			if entries, _ := os.ReadDir(filepath.Join(h.dataDir, dir)); len(entries) > 0 {
 				t.Errorf("%s 没有清理：%v", dir, entries)
 			}

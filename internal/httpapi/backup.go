@@ -71,9 +71,14 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
+	// 数据库正在写入时直接复制文件会得到坏的一份。
+	if err := s.Plugins.Data.Copy(r.Context(), filepath.Join(dir, "plugin-store")); err != nil {
+		fail(w, r, err)
+		return
+	}
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Content-Disposition", `attachment; filename="mofubot-`+time.Now().Format("20060102-150405")+`.tar.gz"`)
-	if err := s.archive(w, database); err != nil {
+	if err := s.archive(w, dir); err != nil {
 		slog.Error("生成备份失败", "error", err)
 		// 已经开始输出，只能中断连接让下载失败，避免留下残缺的备份。
 		panic(http.ErrAbortHandler)
@@ -117,7 +122,8 @@ func (s *Server) transfer() *transfer.Service {
 	return &transfer.Service{DB: s.Assistant.DB, Sites: s.Sites}
 }
 
-func (s *Server) archive(w io.Writer, database string) error {
+// archive 打包 copied 里复制好的数据库，以及数据目录里的其他文件。
+func (s *Server) archive(w io.Writer, copied string) error {
 	zip := gzip.NewWriter(w)
 	out := tar.NewWriter(zip)
 	add := func(path, name string) error {
@@ -142,19 +148,15 @@ func (s *Server) archive(w io.Writer, database string) error {
 		_, err = io.CopyN(out, f, h.Size)
 		return err
 	}
-	if err := add(database, "mofubot.db"); err != nil {
-		return err
-	}
-	for _, name := range []string{"plugins", "plugin-data", "files"} {
-		root := filepath.Join(s.DataDir, name)
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	for _, v := range [][2]string{{copied, "mofubot.db"}, {copied, "plugin-store"}, {s.DataDir, "plugins"}, {s.DataDir, "plugin-data"}, {s.DataDir, "files"}} {
+		err := filepath.WalkDir(filepath.Join(v[0], v[1]), func(path string, d fs.DirEntry, err error) error {
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
 			}
 			if err != nil || !d.Type().IsRegular() {
 				return err
 			}
-			relative, err := filepath.Rel(s.DataDir, path)
+			relative, err := filepath.Rel(v[0], path)
 			if err != nil {
 				return err
 			}
