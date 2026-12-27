@@ -41,7 +41,8 @@ export function Memories({ base, places }: { base: string; places: string[] }) {
 	const forget = useCallback((v: RoomMemory) => leave(v.id, () => change("DELETE", `${base}/memories/${v.id}`)), [base, leave]);
 	const graph = here.filter((v) => v.things.length > 0).length > 1 && (
 		<Relations
-			key={room}
+			// 和旁边的 Revise 在同一层，编号要错开
+			key={`graph ${room}`}
 			memories={here}
 			picked={only.length > 0 ? picked : ""}
 			lit={pointed}
