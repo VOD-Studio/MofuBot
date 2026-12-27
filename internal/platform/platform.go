@@ -125,6 +125,12 @@ type Account struct {
 	// Direct 是谁可以私聊。
 	Direct string `json:"direct"`
 	Groups bool   `json:"groups"`
+	// Stickers 与 Remember 决定是否收集这里的表情、记住聊过的事。
+	Stickers bool `json:"stickers"`
+	Remember bool `json:"remember"`
+	// DayMessages 与 DayPictures 是每人每天最多回应的消息数和画的图数，0 表示不限。
+	DayMessages int `json:"day_messages"`
+	DayPictures int `json:"day_pictures"`
 	// PersonaID 为空时跟着网站，PersonaSince 是换成它的时间。
 	PersonaID    string    `json:"persona_id"`
 	PersonaSince time.Time `json:"-"`
@@ -433,14 +439,14 @@ func (s *Service) Reach(id string) chat.Reach {
 		account, _, _ := strings.Cut(strings.TrimPrefix(id, chat.ExternalPrefix), ":")
 		var a Account
 		var since int64
-		if err := s.DB.Read.QueryRow(`SELECT kind, name, persona_id, persona_since FROM platforms WHERE id = ?`, account).Scan(&a.Kind, &a.Name, &a.PersonaID, &since); err != nil {
+		if err := s.DB.Read.QueryRow(`SELECT kind, name, persona_id, persona_since, remember FROM platforms WHERE id = ?`, account).Scan(&a.Kind, &a.Name, &a.PersonaID, &since, &a.Remember); err != nil {
 			return chat.Reach{Platform: "其他平台"}
 		}
-		return chat.Reach{Platform: label(a), Persona: a.PersonaID, PersonaSince: moment(since)}
+		return chat.Reach{Platform: label(a), Persona: a.PersonaID, PersonaSince: moment(since), Remember: a.Remember}
 	}
 	account, status := r.view()
 	can := r.adapter.abilities()
-	return chat.Reach{Platform: label(account), Online: status.State == stateOnline && r.adapter.reachable(room), Pictures: can.Pictures, Voice: can.Voice, Persona: account.PersonaID, PersonaSince: account.PersonaSince}
+	return chat.Reach{Platform: label(account), Online: status.State == stateOnline && r.adapter.reachable(room), Pictures: can.Pictures, Voice: can.Voice, Persona: account.PersonaID, PersonaSince: account.PersonaSince, Stickers: account.Stickers, Remember: account.Remember}
 }
 
 // label 是告诉模型和后台的平台名称。对外接口用管理员取的名字，它说明了消息从哪里来。
@@ -559,7 +565,7 @@ func (s *Service) accounts(ctx context.Context, where string, args ...any) ([]Ac
 	return store.Query(ctx, s.DB.Read, func(rows *sql.Rows) (a Account, err error) {
 		var sealed string
 		var created, since int64
-		if err = rows.Scan(&a.ID, &a.SiteID, &a.Kind, &a.Name, &a.Enabled, &a.Direct, &a.Groups, &a.PersonaID, &since, &sealed, &created); err != nil {
+		if err = rows.Scan(&a.ID, &a.SiteID, &a.Kind, &a.Name, &a.Enabled, &a.Direct, &a.Groups, &a.Stickers, &a.Remember, &a.DayMessages, &a.DayPictures, &a.PersonaID, &since, &sealed, &created); err != nil {
 			return a, err
 		}
 		if kind(a.Kind) == nil {
@@ -571,7 +577,7 @@ func (s *Service) accounts(ctx context.Context, where string, args ...any) ([]Ac
 			return a, err
 		}
 		return a, json.Unmarshal([]byte(raw), &a.Config)
-	}, `SELECT p.id, p.site_id, p.kind, p.name, p.enabled, p.direct, p.groups, p.persona_id, p.persona_since, p.config, p.created_at FROM platforms p WHERE `+where+` ORDER BY p.created_at, p.id`, args...)
+	}, `SELECT p.id, p.site_id, p.kind, p.name, p.enabled, p.direct, p.groups, p.stickers, p.remember, p.day_messages, p.day_pictures, p.persona_id, p.persona_since, p.config, p.created_at FROM platforms p WHERE `+where+` ORDER BY p.created_at, p.id`, args...)
 }
 
 func (s *Service) account(ctx context.Context, siteID, id string) (*Account, error) {
@@ -650,6 +656,8 @@ func (s *Service) Save(ctx context.Context, siteID string, in Account) (v *View,
 		return nil, "", fmt.Errorf("%w: 名称必须为 1-40 字", ErrInvalid)
 	case in.Direct != DirectAll && in.Direct != DirectLinked && in.Direct != DirectNone:
 		return nil, "", fmt.Errorf("%w: 私聊范围不正确", ErrInvalid)
+	case in.DayMessages < 0 || in.DayMessages > maxDaily || in.DayPictures < 0 || in.DayPictures > maxDaily:
+		return nil, "", fmt.Errorf("%w: 每人每天最多需为 0-%d", ErrInvalid, maxDaily)
 	}
 	in.SiteID = siteID
 	config := map[string]string{}
@@ -741,9 +749,9 @@ func (s *Service) write(ctx context.Context, a Account, changed bool) (*View, er
 	if a.CreatedAt.IsZero() {
 		a.CreatedAt = time.Now()
 	}
-	if _, err := s.DB.Write.ExecContext(ctx, `INSERT INTO platforms (id, site_id, kind, name, enabled, direct, groups, persona_id, persona_since, config, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET name = excluded.name, enabled = excluded.enabled, direct = excluded.direct, groups = excluded.groups, persona_id = excluded.persona_id, persona_since = excluded.persona_since, config = excluded.config, state = CASE WHEN ? THEN '' ELSE state END`,
-		a.ID, a.SiteID, a.Kind, a.Name, a.Enabled, a.Direct, a.Groups, a.PersonaID, max(a.PersonaSince.Unix(), 0), s.Box.Seal(string(raw)), a.CreatedAt.Unix(), changed); err != nil {
+	if _, err := s.DB.Write.ExecContext(ctx, `INSERT INTO platforms (id, site_id, kind, name, enabled, direct, groups, stickers, remember, day_messages, day_pictures, persona_id, persona_since, config, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET name = excluded.name, enabled = excluded.enabled, direct = excluded.direct, groups = excluded.groups, stickers = excluded.stickers, remember = excluded.remember, day_messages = excluded.day_messages, day_pictures = excluded.day_pictures, persona_id = excluded.persona_id, persona_since = excluded.persona_since, config = excluded.config, state = CASE WHEN ? THEN '' ELSE state END`,
+		a.ID, a.SiteID, a.Kind, a.Name, a.Enabled, a.Direct, a.Groups, a.Stickers, a.Remember, a.DayMessages, a.DayPictures, a.PersonaID, max(a.PersonaSince.Unix(), 0), s.Box.Seal(string(raw)), a.CreatedAt.Unix(), changed); err != nil {
 		return nil, err
 	}
 	if err := s.Reload(ctx); err != nil {

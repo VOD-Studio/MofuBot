@@ -157,7 +157,7 @@ func (f *fakeTelegram) quiet() {
 // connect 接入一个平台账号并等它连上。
 func (r *chatRoom) connect(f *fakeTelegram, change func(*platform.Account)) *platform.View {
 	r.t.Helper()
-	a := platform.Account{Kind: "telegram", Name: "测试", Enabled: true, Direct: platform.DirectAll, Groups: true, Config: map[string]string{"token": "1:secret", "base_url": f.URL}}
+	a := platform.Account{Kind: "telegram", Name: "测试", Enabled: true, Direct: platform.DirectAll, Groups: true, Stickers: true, Remember: true, Config: map[string]string{"token": "1:secret", "base_url": f.URL}}
 	if change != nil {
 		change(&a)
 	}
@@ -442,7 +442,7 @@ func TestPlatformLink(t *testing.T) {
 
 func TestPlatformAPI(t *testing.T) {
 	r := withPlatforms(t)
-	v, key, err := r.app.Platforms.Save(t.Context(), r.siteID, platform.Account{Kind: "api", Name: "我的脚本", Enabled: true, Direct: platform.DirectAll, Groups: true})
+	v, key, err := r.app.Platforms.Save(t.Context(), r.siteID, platform.Account{Kind: "api", Name: "我的脚本", Enabled: true, Direct: platform.DirectAll, Groups: true, Stickers: true, Remember: true})
 	if err != nil || key == "" {
 		t.Fatal(key, err)
 	}
@@ -557,5 +557,46 @@ func TestPlatformPersona(t *testing.T) {
 	a.PersonaID = "default"
 	if saved, _, err = r.app.Platforms.Save(t.Context(), r.siteID, a); err != nil || !saved.PersonaSince.IsZero() {
 		t.Fatalf("不应算换过：%+v %v", saved, err)
+	}
+}
+
+func TestPlatformDailyLimit(t *testing.T) {
+	r, tg := withPlatforms(t), newFakeTelegram(t)
+	v := r.connect(tg, func(a *platform.Account) { a.DayMessages, a.DayPictures = 1, 2 })
+	r.model.script(reply{text: "在呢"})
+	tg.say(5, 5, "在吗")
+	if m := tg.next(); m["text"] != "在呢" {
+		t.Fatalf("上限以内应照常回答：%v", m)
+	}
+	room := chat.ExternalPrefix + v.ID + ":5"
+	day := time.Now().Format(time.DateOnly)
+	r.eventually("记下用了一次", func() bool {
+		over, err := r.app.Platforms.UsedUp(t.Context(), room, "telegram:5", chat.UseMessage, day)
+		return err == nil && over
+	})
+	tg.say(5, 5, "再聊一句")
+	if m := tg.next(); !strings.Contains(m["text"].(string), "明天再来") {
+		t.Fatalf("到上限应说明：%v", m)
+	}
+	tg.say(5, 5, "还在吗")
+	tg.quiet()
+	r.model.script(reply{text: "你好呀"})
+	tg.say(6, 6, "你好")
+	if m := tg.next(); m["text"] != "你好呀" {
+		t.Fatalf("不应影响别人：%v", m)
+	}
+
+	// 图片单独计数，换一天重新开始。
+	for i, want := range []bool{false, false, true} {
+		over, err := r.app.Platforms.UsedUp(t.Context(), room, "telegram:5", chat.UsePicture, day)
+		if err != nil || over != want {
+			t.Fatalf("画了 %d 张时应为 %v，得到 %v %v", i, want, over, err)
+		}
+		if err := r.app.Platforms.Used(t.Context(), room, "telegram:5", chat.UsePicture, day); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if over, err := r.app.Platforms.UsedUp(t.Context(), room, "telegram:5", chat.UsePicture, "2000-01-01"); err != nil || over {
+		t.Fatalf("换一天应重新计数：%v %v", over, err)
 	}
 }

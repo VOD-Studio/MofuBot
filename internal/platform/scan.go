@@ -86,7 +86,7 @@ func (s *Service) PollScan(ctx context.Context, siteID, id, code string) (*Scan,
 	}
 	// 授权只会给出一次，浏览器断开也要保存下来。
 	ctx = context.WithoutCancel(ctx)
-	a := Account{ID: store.NewID("pf"), SiteID: siteID, Kind: "weixin", Name: "微信", Enabled: true, Direct: DirectAll}
+	a := Account{ID: store.NewID("pf"), SiteID: siteID, Kind: "weixin", Name: "微信", Enabled: true, Direct: DirectAll, Stickers: true, Remember: true}
 	existing, err := s.accounts(ctx, `p.site_id = ? AND p.kind = 'weixin'`, siteID)
 	if err != nil {
 		return nil, err

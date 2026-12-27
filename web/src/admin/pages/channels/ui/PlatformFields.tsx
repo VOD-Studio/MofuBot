@@ -1,6 +1,7 @@
 import type { PlatformAccount, PlatformKind } from "#admin/entities/platform/model/types.ts";
 import { Hint } from "#admin/shared/ui/display.tsx";
 import { Check, Field, Text, type Value } from "#admin/shared/ui/field.tsx";
+import { Count } from "#admin/shared/ui/number.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
 
 type Fields = Value<PlatformAccount> & { kind: PlatformKind };
@@ -41,8 +42,34 @@ export const Manners = ({ kind, value, onChange }: Fields) => (
 			/>
 			<Hint>在网站上私聊它，发送 /bind 拿到验证码，再到这里私聊发给它，就绑好了。</Hint>
 		</div>
-		{kind.abilities.groups && (
-			<Check label="在群里说话" value={value.groups} onChange={(groups) => onChange({ ...value, groups })} />
-		)}
+		<div>
+			{kind.abilities.groups && (
+				<>
+					<Check label="在群里说话" value={value.groups} onChange={(groups) => onChange({ ...value, groups })} />
+					<Check label="收集群里的表情" value={value.stickers} onChange={(stickers) => onChange({ ...value, stickers })} />
+				</>
+			)}
+			<Check label="记住聊过的事" value={value.remember} onChange={(remember) => onChange({ ...value, remember })} />
+		</div>
+		<div>
+			<h3 className="font-cute text-lg/6.5">每人每天最多</h3>
+			<Count
+				label="消息"
+				zero="不限"
+				step={10}
+				max={10_000}
+				value={value.day_messages}
+				onChange={(day_messages) => onChange({ ...value, day_messages })}
+			/>
+			{kind.abilities.pictures && (
+				<Count
+					label="画图"
+					zero="不限"
+					max={10_000}
+					value={value.day_pictures}
+					onChange={(day_pictures) => onChange({ ...value, day_pictures })}
+				/>
+			)}
+		</div>
 	</>
 );
