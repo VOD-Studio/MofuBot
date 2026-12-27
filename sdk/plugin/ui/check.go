@@ -22,6 +22,8 @@ const (
 	// maxInline 是直接写在 Source 里的图片的长度。
 	maxInline = 256 << 10
 	minEvery  = 5
+	// maxNav 是手机底部放得下几个。
+	maxNav = 5
 )
 
 type checker struct {
@@ -51,7 +53,18 @@ func (v View) Check() error {
 	if v.Refresh != 0 && v.Refresh < minEvery {
 		return fmt.Errorf("refresh 最短 %d 秒", minEvery)
 	}
-	if err := c.list(v.Children, 1, "界面"); err != nil {
+	if len(v.Nav) > maxNav {
+		return fmt.Errorf("nav 最多 %d 项", maxNav)
+	}
+	for _, n := range v.Nav {
+		if strings.TrimSpace(n.Label) == "" || !strings.HasPrefix(n.To, "/") {
+			return fmt.Errorf("nav 的每一项都要写 label，to 要以 / 开头：%q", n.To)
+		}
+	}
+	if v.Tone != "" && !slices.Contains([]string{Mint, Lemon, Lilac, Pink, Sky, Muted}, v.Tone) {
+		return fmt.Errorf("界面的 tone 不能是 %q", v.Tone)
+	}
+	if err := errors.Join(c.list(v.Tools, 1, "tools"), c.list(v.Children, 1, "界面")); err != nil {
 		return err
 	}
 	return c.targets()

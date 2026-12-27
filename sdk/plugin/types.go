@@ -30,6 +30,8 @@ const (
 	MethodUIOpen  = "ui/open"
 	MethodUIAct   = "ui/act"
 	MethodUIClose = "ui/close"
+	// MethodAppCall 是独立前端用 host.call 发来的请求。
+	MethodAppCall = "app/call"
 )
 
 // 插件调用 MofuBot 的方法。
@@ -45,6 +47,8 @@ const (
 	MethodStorageWrite = "storage/write"
 	// MethodUIPush 更新已经打开的界面。
 	MethodUIPush = "ui/push"
+	// MethodHostLink 要一个能打开应用的网址。
+	MethodHostLink = "host/link"
 )
 
 // MofuBot 提供的能力，插件离不开时写进 Manifest.Requires。
@@ -52,6 +56,8 @@ const (
 	FeatureStorage = "storage/1"
 	// FeatureTree 是用组件树显示界面。
 	FeatureTree = "ui.tree/1"
+	// FeatureApp 是安装包里带着自己的前端，以及给网站和聊天室看的应用。
+	FeatureApp = "ui.app/1"
 )
 
 // 可以申请的权限。插件进程能自己联网和读写文件，权限只约束经过 MofuBot 的请求。

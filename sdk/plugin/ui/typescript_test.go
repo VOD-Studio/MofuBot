@@ -27,7 +27,7 @@ func TestTypeScript(t *testing.T) {
 	for _, dir := range []struct {
 		path  string
 		names []string
-	}{{path: "."}, {path: "..", names: []string{"UIInfo", "Viewer", "Route", "Upload", "UIRequest", "UICloseParams", "UIPushParams", "UIPushResult"}}} {
+	}{{path: "."}, {path: "..", names: []string{"UIInfo", "Viewer", "Route", "Upload", "UIRequest", "UICloseParams", "UIPushParams", "UIPushResult", "AppRequest", "HostLinkParams", "HostLinkResult"}}} {
 		if err := declare(&types, dir.path, dir.names); err != nil {
 			t.Fatal(err)
 		}
@@ -157,7 +157,7 @@ func script(e ast.Expr) string {
 			return "boolean"
 		case "int", "int64", "float64":
 			return "number"
-		case "any":
+		case "any", "RawMessage":
 			return "unknown"
 		case "Nodes":
 			return "Node[]"
