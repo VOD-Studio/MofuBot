@@ -114,7 +114,11 @@ func Run(t testing.TB, p *plugin.Plugin, o Options) (*Session, error) {
 	}
 	feats := o.Features
 	if feats == nil {
-		feats = []string{plugin.FeatureStorage, plugin.FeatureTree, plugin.FeatureApp, plugin.FeatureState, plugin.FeatureBehavior, plugin.FeatureVoice}
+		feats = []string{
+			plugin.FeatureStorage, plugin.FeatureTree, plugin.FeatureApp,
+			plugin.FeatureState, plugin.FeatureBehavior, plugin.FeatureVoice,
+			plugin.FeatureEvents, plugin.FeatureSchedule, plugin.FeatureNotify, plugin.FeatureServices,
+		}
 	}
 	err := s.conn.Call(t.Context(), plugin.MethodInitialize, plugin.InitializeParams{
 		Protocol: plugin.ProtocolVersion, Host: "plugintest", Config: o.Config, DataDir: cmp.Or(o.DataDir, t.TempDir()),
@@ -204,6 +208,44 @@ func (s *Session) Voice(ctx context.Context, p plugin.VoiceParams) (out plugin.V
 	defer s.begin(&p.Scope)()
 	err = s.conn.Call(ctx, plugin.MethodVoice, p, &out)
 	return out, err
+}
+
+// DeliverEvent 向插件投递一条异步事件。
+func (s *Session) DeliverEvent(ctx context.Context, e plugin.Event) error {
+	defer s.begin(&e.Scope)()
+	return s.conn.Call(ctx, plugin.MethodEventDeliver, e, nil)
+}
+
+// FireSchedule 触发插件的定时任务回调。
+func (s *Session) FireSchedule(ctx context.Context, p plugin.ScheduleFireParams) error {
+	defer s.begin(&p.Scope)()
+	return s.conn.Call(ctx, plugin.MethodScheduleFire, p, nil)
+}
+
+// CallService 调用插件公开的服务方法，params 会编码成 JSON，结果解码到 out。
+func (s *Session) CallService(ctx context.Context, caller string, who plugin.Scope, method string, params, out any) error {
+	var raw json.RawMessage
+	if params != nil {
+		b, err := json.Marshal(params)
+		if err != nil {
+			return err
+		}
+		raw = b
+	}
+	defer s.begin(&who)()
+	var res plugin.HostServiceCallResult
+	if err := s.conn.Call(ctx, plugin.MethodServiceCall, plugin.ServiceCallParams{
+		Method: method, Caller: caller, Params: raw, Scope: who,
+	}, &res); err != nil {
+		if e, ok := errors.AsType[*rpc.Error](err); ok && e.Code == plugin.CodeServiceUnavailable {
+			return errors.Join(plugin.ErrServiceUnavailable, e)
+		}
+		return err
+	}
+	if out != nil && len(res.Result) > 0 {
+		return json.Unmarshal(res.Result, out)
+	}
+	return nil
 }
 
 // Open 打开一个界面，r.Viewer 是看的人。界面写得不对时返回与 MofuBot 相同的错误。

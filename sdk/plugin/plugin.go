@@ -60,6 +60,14 @@ type Plugin struct {
 	Decide func(ctx context.Context, p DecideParams) (BehaviorAdvice, error)
 	// Voice 在语音合成前返回供应商无关的演绎建议，需要声明 voice.direct 权限。
 	Voice func(ctx context.Context, p VoiceParams) (VoiceAdvice, error)
+	// Events 声明插件订阅的异步事件名或前缀（如 "character.woken"、"plugin.rhythm.*"）。
+	Events []string
+	// OnEvent 处理宿主投递的异步事件。
+	OnEvent func(ctx context.Context, e Event) error
+	// OnSchedule 处理宿主持久化定时任务触发。
+	OnSchedule func(ctx context.Context, p ScheduleFireParams) error
+	// Services 声明公开给其他已授权插件调用的服务方法。
+	Services []Service
 }
 
 // Host 用于在插件中使用 MofuBot 的能力。
@@ -138,6 +146,12 @@ func (p *Plugin) capabilities() Capabilities {
 	}
 	if p.Voice != nil {
 		c.Hooks = append(c.Hooks, HookVoice)
+	}
+	if p.OnEvent != nil && len(p.Events) > 0 {
+		c.Events = append([]string{}, p.Events...)
+	}
+	for _, s := range p.Services {
+		c.Services = append(c.Services, s.ServiceInfo)
 	}
 	return c
 }
@@ -236,6 +250,42 @@ func (p *Plugin) handle(ctx context.Context, h *Host, method string, raw json.Ra
 			return nil, err
 		}
 		return p.Voice(during(ctx, in.Scope), in)
+	case MethodEventDeliver:
+		if p.OnEvent == nil {
+			return nil, notFound("方法", MethodEventDeliver)
+		}
+		in, err := decode[Event](raw)
+		if err != nil {
+			return nil, err
+		}
+		return struct{}{}, p.OnEvent(during(ctx, in.Scope), in)
+	case MethodScheduleFire:
+		if p.OnSchedule == nil {
+			return nil, notFound("方法", MethodScheduleFire)
+		}
+		in, err := decode[ScheduleFireParams](raw)
+		if err != nil {
+			return nil, err
+		}
+		return struct{}{}, p.OnSchedule(during(ctx, in.Scope), in)
+	case MethodServiceCall:
+		in, err := decode[ServiceCallParams](raw)
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(p.Services, func(s Service) bool { return s.Name == in.Method })
+		if i < 0 || p.Services[i].Run == nil {
+			return nil, &rpc.Error{Code: CodeServiceUnavailable, Message: fmt.Sprintf("服务方法 %q 不存在", in.Method)}
+		}
+		res, err := p.Services[i].Run(during(ctx, in.Scope), in.Caller, in.Params, in.Scope)
+		if err != nil {
+			return nil, err
+		}
+		data, err := json.Marshal(res)
+		if err != nil {
+			return nil, err
+		}
+		return HostServiceCallResult{Result: data}, nil
 	case MethodGenerate:
 		in, err := decode[GenerateParams](raw)
 		if err != nil {

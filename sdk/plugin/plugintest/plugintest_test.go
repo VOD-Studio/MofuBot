@@ -2,6 +2,7 @@ package plugintest_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -126,5 +127,61 @@ func TestBehaviorHooks(t *testing.T) {
 	va, err := s.Voice(t.Context(), plugin.VoiceParams{Scope: who, Text: "你怎么才回来呀", Language: "zh"})
 	if err != nil || va.VocalState != "轻微鼻音:zh" || len(va.Emphasis) != 1 || len(va.Events) != 1 || va.Events[0].Kind != plugin.VoiceEventSniff {
 		t.Fatalf("Voice 失败：%+v %v", va, err)
+	}
+}
+
+func TestAutomationProtocol(t *testing.T) {
+	var gotEvent plugin.Event
+	var gotSchedule plugin.ScheduleFireParams
+	p := &plugin.Plugin{
+		Events: []string{plugin.EventCharacterWoken},
+		OnEvent: func(_ context.Context, e plugin.Event) error {
+			gotEvent = e
+			return nil
+		},
+		OnSchedule: func(_ context.Context, in plugin.ScheduleFireParams) error {
+			gotSchedule = in
+			return nil
+		},
+		Services: []plugin.Service{{
+			ServiceInfo: plugin.ServiceInfo{Name: "get_status", Description: "return status"},
+			Run: func(_ context.Context, caller string, params json.RawMessage, _ plugin.Scope) (any, error) {
+				var req struct {
+					Key string `json:"key"`
+				}
+				_ = json.Unmarshal(params, &req)
+				return map[string]string{"caller": caller, "key": req.Key, "value": "warm"}, nil
+			},
+		}},
+	}
+	s := plugintest.Start(t, p, plugintest.Options{})
+	if len(s.Capabilities.Events) != 1 || s.Capabilities.Events[0] != plugin.EventCharacterWoken {
+		t.Fatalf("事件能力未声明：%+v", s.Capabilities.Events)
+	}
+	if len(s.Capabilities.Services) != 1 || s.Capabilities.Services[0].Name != "get_status" {
+		t.Fatalf("服务能力未声明：%+v", s.Capabilities.Services)
+	}
+	who := plugin.Scope{SiteID: "s1", PersonaID: "p1", Room: true, RoomID: "r1"}
+	if err := s.DeliverEvent(t.Context(), plugin.Event{Name: plugin.EventCharacterWoken, Scope: who, At: 100}); err != nil {
+		t.Fatalf("DeliverEvent 失败：%v", err)
+	}
+	if gotEvent.Name != plugin.EventCharacterWoken || gotEvent.Scope.PersonaID != "p1" {
+		t.Fatalf("事件内容不符：%+v", gotEvent)
+	}
+	if err := s.FireSchedule(t.Context(), plugin.ScheduleFireParams{ID: "daily", Scope: who, Payload: json.RawMessage(`{"x":1}`), FiredAt: 200}); err != nil {
+		t.Fatalf("FireSchedule 失败：%v", err)
+	}
+	if gotSchedule.ID != "daily" || string(gotSchedule.Payload) != `{"x":1}` {
+		t.Fatalf("定时任务参数不符：%+v", gotSchedule)
+	}
+	var res map[string]string
+	if err := s.CallService(t.Context(), "caller-a", who, "get_status", map[string]string{"key": "temp"}, &res); err != nil {
+		t.Fatalf("CallService 失败：%v", err)
+	}
+	if res["caller"] != "caller-a" || res["key"] != "temp" || res["value"] != "warm" {
+		t.Fatalf("服务返回值不符：%+v", res)
+	}
+	if err := s.CallService(t.Context(), "caller-a", who, "missing", nil, &res); !errors.Is(err, plugin.ErrServiceUnavailable) {
+		t.Fatalf("未知方法应返回 ErrServiceUnavailable，实际为：%v", err)
 	}
 }
