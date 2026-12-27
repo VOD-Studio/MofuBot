@@ -122,7 +122,10 @@ const routeTree = root.addChildren([
 		getParentRoute: () => root,
 		path: "/channels/platform/$platform",
 		component: localized(() => import("#admin/pages/channels/ui/PlatformPage.tsx").then((m) => m.PlatformPage)),
-		loader: async () => void (await prepare(PLACES)),
+		loader: async ({ params }) => {
+			void prepare(["plugins", site.placeNeeds(params.platform)]);
+			await prepare(PLACES);
+		},
 	}),
 	createRoute({
 		getParentRoute: () => root,
