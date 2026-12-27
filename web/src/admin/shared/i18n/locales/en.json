@@ -1444,6 +1444,9 @@
 		"插件和 MofuBot 在同一台机器上运行，能读到它的文件。只装你信得过的。": "Plugins run on the same machine as MofuBot and can read its files. Only install ones you trust.",
 		"保存自己的数据": "Save its own data",
 		"看每个人存在它那里的数据": "See the data each person keeps in it",
+		"到时间自己做事": "Do things on its own at set times",
+		"主动通知用过它的人和群": "Notify people and groups that have used it",
+		"看群里每个人说的话": "Read what everyone says in groups",
 		"用你配置的模型": "Use the models you set up",
 		"查网站公开的内容": "Search your website's public content",
 		"把网页画成图片": "Turn web pages into images",
@@ -1574,6 +1577,12 @@
 		"从聊天窗口和聊天室打开，个人内容你看不到": "Opened from the chat window and chat rooms. You can't see personal content"
 	},
 	"server": {
+		"占用的内存超过了 {0} MB，已经停下": "It used more than {0} MB of memory and was stopped",
+		"定时任务最多 {0} 项": "At most {0} scheduled tasks",
+		"定时任务的 id {0} 不合法或重复": "Scheduled task id {0} is invalid or repeated",
+		"定时任务 {0} 的间隔要在 1 到 {1} 分钟之间": "Scheduled task {0} must run every 1 to {1} minutes",
+		"不认识的事件 {0}": "Unknown event {0}",
+		"管理员没有开放这个应用": "The administrator hasn't opened this app",
 		"网站返回的权限与所选聊天室不符": "The site returned permissions for a different room.",
 		"无法确定当前网站或对话": "Could not identify the current site or conversation.",
 		"读不到活动记录，请联系管理员检查存档": "Could not read activity records. Ask the administrator to check the saved data.",

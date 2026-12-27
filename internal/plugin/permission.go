@@ -15,14 +15,15 @@ import (
 
 var (
 	// features 是插件可以要求的能力。
-	features = []string{plugin.FeatureStorage, plugin.FeatureTree, plugin.FeatureApp}
+	features = []string{plugin.FeatureStorage, plugin.FeatureTree, plugin.FeatureApp, plugin.FeatureTasks}
 	// basics 是没有写权限的插件能用的，它们在有权限声明之前就可以用。
 	basics = []string{plugin.PermissionModels, plugin.PermissionSearch, plugin.PermissionRender}
-	known  = append([]string{plugin.PermissionStorage, plugin.PermissionUsers, plugin.PermissionUploads}, basics...)
+	known  = append([]string{plugin.PermissionStorage, plugin.PermissionUsers, plugin.PermissionUploads, plugin.PermissionSchedule, plugin.PermissionNotify, plugin.PermissionRooms}, basics...)
 	// needs 是各个方法需要的权限。
 	needs = map[string]string{
 		plugin.MethodHostGenerate: plugin.PermissionModels, plugin.MethodHostSearch: plugin.PermissionSearch, plugin.MethodHostRender: plugin.PermissionRender,
 		plugin.MethodStorageGet: plugin.PermissionStorage, plugin.MethodStorageList: plugin.PermissionStorage, plugin.MethodStorageWrite: plugin.PermissionStorage,
+		plugin.MethodNotify: plugin.PermissionNotify,
 	}
 )
 

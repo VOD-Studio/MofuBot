@@ -33,6 +33,9 @@ type process struct {
 	in   io.Closer
 	done chan struct{}
 	err  error
+	// heard 是等着处理的群消息，behind 表示正在丢掉多出来的，由 Manager.mu 保护。
+	heard  chan heard
+	behind bool
 }
 
 // launch 启动插件并完成初始化。
@@ -63,7 +66,7 @@ func launch(ctx context.Context, dir string, m *plugin.Manifest, params plugin.I
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("启动失败: %w", err)
 	}
-	p := &process{conn: rpc.New(out, in, h), cmd: cmd, in: in, done: make(chan struct{})}
+	p := &process{conn: rpc.New(out, in, h), cmd: cmd, in: in, done: make(chan struct{}), heard: make(chan heard, maxHeard)}
 	over := make(chan struct{})
 	if memory > 0 {
 		go p.limit(memory, over)

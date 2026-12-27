@@ -64,6 +64,8 @@ type Service struct {
 	Memory *memory.Service
 	// Outlet 连接网站以外的平台，可以为空。
 	Outlet Outlet
+	// Heard 得知群里每个人说的话，不能阻塞，可以为空。
+	Heard func(t assistant.Scope, messageID string)
 	// Scale 缩放所有等待时间，供测试加速，0 表示不缩放。
 	Scale float64
 	// Roll 返回 [0, 1) 的随机数，决定是否看一眼聊天，供测试固定结果。
@@ -363,6 +365,9 @@ func (s *Service) Receive(ctx context.Context, current *site.Site, in protocol.C
 	}
 	if !room.Comments && !m.Sender.Automated && !m.Sender.Self && !time.Now().Before(room.PausedUntil) && s.extended(ctx, current, *room, p, config.Chat, said) {
 		return nil
+	}
+	if s.Heard != nil && !room.Comments && !room.Direct && !m.Sender.Automated && !m.Sender.Self {
+		s.Heard(assistant.Scope{SiteID: current.ID, Owner: "room:" + room.ID, Persona: p, Text: own, Room: true, RoomID: room.ID, Admin: m.Sender.Admin, Speaker: s.speaker(ctx, room.ID, m.Sender.ID, m.Sender.Name)}, m.ID)
 	}
 	level := notice(*room, said, toSelf || (m.Quote != nil && m.Quote.Self), append([]string{p.Name}, p.Aliases...), config.Chat, time.Now())
 	if len(m.Images) > 0 && !m.Sender.Automated && !m.Sender.Self && !room.Direct && s.reach(current, room.ID).Stickers {

@@ -280,5 +280,5 @@ func validateCapabilities(c *plugin.Capabilities) error {
 			return err
 		}
 	}
-	return nil
+	return validateTasks(c)
 }

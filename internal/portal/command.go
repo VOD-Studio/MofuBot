@@ -32,7 +32,7 @@ func (s *Service) Commands(ctx context.Context, scope assistant.Scope) []assista
 			who := plugin.ScopeOf(scope)
 			lines := []string{}
 			for _, a := range apps {
-				address, err := s.Link(ctx, a.Plugin, a.UIInfo, sdk.Route{Path: "/"}, who)
+				address, err := s.Link(ctx, a.Plugin, a.UIInfo, sdk.Route{Path: "/"}, who, false)
 				if err != nil {
 					slog.Info("没有给出应用的网址", "plugin", a.Plugin, "error", err)
 					continue

@@ -103,6 +103,8 @@ type instance struct {
 	// migrating 表示插件正在更新数据格式。
 	migrating bool
 	setback   *Setback
+	// noticing 让通知一条一条发。
+	noticing sync.Mutex
 }
 
 // Manager 管理全部插件。
@@ -117,7 +119,10 @@ type Manager struct {
 	// Render 把 HTML 渲染成 JPEG。
 	Render func(ctx context.Context, html string, width int) ([]byte, error)
 	// Link 给出能打开应用的网址，没有时插件要不到。
-	Link func(ctx context.Context, id string, u plugin.UIInfo, to plugin.Route, who plugin.Scope) (string, error)
+	// later 表示对方可能过很久才打开，不能给很快过期的。
+	Link func(ctx context.Context, id string, u plugin.UIInfo, to plugin.Route, who plugin.Scope, later bool) (string, error)
+	// Outlet 送出插件的通知。
+	Outlet Outlet
 	// Memory 是一个插件最多占用的内存，单位 MB，0 表示不限。
 	Memory int
 	// Data 保存插件的数据。
@@ -136,6 +141,8 @@ type Manager struct {
 	items   map[string]*instance
 	streams map[string]func(llm.Delta)
 	calls   map[string]plugin.Scope
+	// held 是插件延长了的调用，值用来收回它。
+	held    map[string]func()
 	screens map[string]*screen
 	// asking 是插件和每个人没做完的界面请求数。
 	asking  map[string]int
@@ -156,7 +163,7 @@ func NewManager(db *store.DB, box *secret.Box, dataDir string, m *models.Service
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"), logs: filepath.Join(base, "plugin-logs"), Data: pluginstore.New(filepath.Join(base, "plugin-store")), calls: map[string]plugin.Scope{}, screens: map[string]*screen{}, asking: map[string]int{},
+	return &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"), logs: filepath.Join(base, "plugin-logs"), Data: pluginstore.New(filepath.Join(base, "plugin-store")), calls: map[string]plugin.Scope{}, held: map[string]func(){}, screens: map[string]*screen{}, asking: map[string]int{},
 		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}, off: map[string]map[string]bool{}, media: newMedia(filepath.Join(base, "plugin-media")), fetched: map[string]fetched{}}, nil
 }
 
@@ -314,12 +321,20 @@ func (m *Manager) supervise(ctx context.Context, i *instance) {
 			report(i, nil)
 			m.register(i.manifest, p.caps.Models)
 			i.logs.Note("已启动，版本 %s", i.manifest.Version)
+			tending, rest := context.WithCancel(ctx)
+			var wg sync.WaitGroup
+			wg.Go(func() { m.tend(tending, i, p) })
 			select {
 			case <-ctx.Done():
 				p.stop()
+			case <-p.done:
+			}
+			rest()
+			wg.Wait()
+			m.releaseAll(id)
+			if ctx.Err() != nil {
 				i.logs.Note("已停止")
 				return
-			case <-p.done:
 			}
 			if err = p.err; err == nil {
 				err = errors.New("插件自行退出")
@@ -840,6 +855,18 @@ func (m *Manager) serve(ctx context.Context, i *instance, method string, raw jso
 			return nil, invalid(err)
 		}
 		return m.link(ctx, i, in)
+	case plugin.MethodNotify:
+		return m.notify(ctx, i, raw)
+	case plugin.MethodHold, plugin.MethodRelease:
+		var in plugin.CallParams
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return nil, invalid(err)
+		}
+		if method == plugin.MethodHold {
+			return m.hold(i.manifest.ID, in.Call)
+		}
+		m.release(i.manifest.ID, in.Call)
+		return nil, nil
 	case plugin.MethodUIPush:
 		return m.pushUI(i.manifest.ID, raw)
 	}

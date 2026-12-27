@@ -19,6 +19,9 @@ const KNOWN: Record<string, Pick<Power, "icon" | "tone" | "title">> = {
 	models: { icon: "sparkle", tone: "lilac", title: "用你配置的模型" },
 	search: { icon: "search", tone: "sky", title: "查网站公开的内容" },
 	render: { icon: "image", tone: "lemon", title: "把网页画成图片" },
+	schedule: { icon: "clock", tone: "lemon", title: "到时间自己做事" },
+	notify: { icon: "bell", tone: "peach", title: "主动通知用过它的人和群" },
+	"rooms.read": { icon: "chat", tone: "pink", title: "看群里每个人说的话" },
 	uploads: { icon: "upload", tone: "sky", title: "收下上传的文件" },
 };
 /** 没有写权限的插件能用的 */

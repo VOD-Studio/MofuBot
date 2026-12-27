@@ -274,7 +274,7 @@ func (m *Manager) OpenScreen(ctx context.Context, id, name string, v plugin.View
 	}
 	s.opening = cancel
 	s.used = time.Now()
-	running := active{id: id, name: i.manifest.Name, manager: m, process: i.process}
+	running := active{id: id, name: i.manifest.Name, manager: m, of: i, process: i.process}
 	m.mu.Unlock()
 
 	if info.View == plugin.ViewApp {
@@ -448,7 +448,7 @@ func (m *Manager) once(ctx context.Context, id string, v plugin.Viewer, key, vie
 		// 连接断开时操作可能已经生效，做完并记下结果，重试时直接给它。
 		ctx = context.WithoutCancel(ctx)
 	}
-	running := active{id: s.plugin, name: i.manifest.Name, manager: m, process: i.process}
+	running := active{id: s.plugin, name: i.manifest.Name, manager: m, of: i, process: i.process}
 	m.mu.Unlock()
 
 	result.reply, result.err = run(ctx, i, running, s)
@@ -490,6 +490,7 @@ func (m *Manager) ask(ctx context.Context, a active, s *screen, method string, r
 	}
 	who, end := m.begin(a.id, scope)
 	defer end()
+	m.met(ctx, a.of, who)
 	err := a.call(ctx, uiTimeout, method, request(files, who.Call), out)
 	if err == nil || ctx.Err() != nil {
 		return cmp.Or(err, ctx.Err())
