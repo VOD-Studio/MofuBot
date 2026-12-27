@@ -3,6 +3,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse, TEXT_NODE, walkSync } from "ultrahtml";
+import { querySelectorAll } from "ultrahtml/selector";
 import type { Section } from "../src/pages/search.json.ts";
 
 // 检查构建结果，因此要先构建。带子路径构建时也能检查。
@@ -60,7 +62,13 @@ test("标题用到的字都在裁好的字体里", () => {
 		const range = /unicode-range:([^}]+)}/.exec(html)?.[1]?.split(",") ?? [];
 		const known = new Set(range.map((code) => String.fromCodePoint(Number.parseInt(code.slice(2), 16))));
 		assert.ok(known.size > 100, `${path} 没有标题字体`);
-		const titles = [...html.matchAll(/<h[1-3][ >].*?<\/h[1-3]>/gs)].map(([title]) => title.replace(/<[^>]*>/g, "")).join("");
+		let titles = "";
+		for (const heading of querySelectorAll(parse(html), "h1,h2,h3")) {
+			walkSync(heading, (node) => {
+				if (node.type === TEXT_NODE) titles += node.value;
+			});
+		}
+		assert.ok(titles.trim(), `${path} 没有标题文字`);
 		assert.deepEqual(
 			[...titles].filter((char) => /\p{Script=Han}/u.test(char) && !known.has(char)),
 			[],
