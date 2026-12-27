@@ -4,7 +4,8 @@ import { Avatar } from "#common/Avatar.tsx";
 import { when } from "#common/format.ts";
 import { Markdown } from "#common/Markdown.tsx";
 import { ADD, BACK, CLOCK, CLOSE, DOC, HEART, MORE, outlined, PICTURE, SEND, TRASH } from "#common/shapes.ts";
-import type { Command, Config, Conversation, Memories } from "../api/client.ts";
+import type { Attachment, Command, Config, Conversation, Memories, UploadFile } from "../api/client.ts";
+import { formatSize, readFile } from "../lib/file.ts";
 import { shrink } from "../lib/picture.ts";
 import type { Chat, Message, PendingConfirmation } from "../model/chat.ts";
 import { Process, SourceStack } from "./Steps.tsx";
@@ -119,18 +120,58 @@ function Picture({ path, alt, chat }: { path: string; alt: string; chat: Chat })
 	);
 }
 
+/** 对话里的文件附件。服务端保存过的带身份下载，刚发出时仅显示名称与大小 */
+function FileCard({ file, chat, onError }: { file: Attachment; chat: Chat; onError: (msg: string) => void }) {
+	const [busy, setBusy] = useState(false);
+	const download = () => {
+		if (!file.path || busy) return;
+		setBusy(true);
+		chat
+			.file(file.path)
+			.then((blob) => {
+				const url = URL.createObjectURL(blob);
+				const a = document.createElement("a");
+				a.href = url;
+				a.download = file.name || "file";
+				a.click();
+				setTimeout(() => URL.revokeObjectURL(url), 10_000);
+			})
+			.catch((error) => onError(error instanceof Error ? error.message : "下载文件失败"))
+			.finally(() => setBusy(false));
+	};
+	const body = (
+		<>
+			<span class="file-icon" aria-hidden="true">
+				{busy ? <span class="spinner" /> : <Icon name="doc" />}
+			</span>
+			<span class="file-meta">
+				<b>{file.name}</b>
+				{file.size > 0 && <small>{formatSize(file.size)}</small>}
+			</span>
+		</>
+	);
+	if (!file.path) return <span class="file-card">{body}</span>;
+	return (
+		<button type="button" class="file-card" disabled={busy} aria-label={`下载 ${file.name}`} onClick={download}>
+			{body}
+		</button>
+	);
+}
+
 function MessageView({
 	message,
 	live,
 	chat,
 	onLink,
+	onError,
 }: {
 	message: Message;
 	live: boolean;
 	chat: Chat;
 	onLink: (e: MouseEvent, href: string) => void;
+	onError: (msg: string) => void;
 }) {
-	const { sources, pictures, sticker, sticker_credit: credit } = message.extra;
+	const { sources, pictures, files, sticker, sticker_credit: credit } = message.extra;
 	if (message.role === "user")
 		return (
 			<div class="mine">
@@ -138,6 +179,13 @@ function MessageView({
 					<div class="shots">
 						{pictures.map((path) => (
 							<Picture key={path} path={path} alt="我发的图片" chat={chat} />
+						))}
+					</div>
+				)}
+				{files && files.length > 0 && (
+					<div class="file-list">
+						{files.map((f, i) => (
+							<FileCard key={f.path || `${f.name}-${i}`} file={f} chat={chat} onError={onError} />
 						))}
 					</div>
 				)}
@@ -168,6 +216,13 @@ function MessageView({
 			{pictures?.map((path) => (
 				<Picture key={path} path={path} alt="生成的图片" chat={chat} />
 			))}
+			{files && files.length > 0 && (
+				<div class="file-list">
+					{files.map((f, i) => (
+						<FileCard key={f.path || `${f.name}-${i}`} file={f} chat={chat} onError={onError} />
+					))}
+				</div>
+			)}
 			{!live && message.text && <SourceStack steps={message.steps} image={image} />}
 			{sources && sources.length > 0 && (
 				<nav class="sources" aria-label="引用内容">
@@ -313,8 +368,12 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 	const doing = !state.busy ? config.site : asking ? "等你确认" : last?.text ? "正在说" : "在想怎么说";
 	const [draft, setDraft] = useState("");
 	const [chosen, setImages] = useState<string[]>([]);
+	const [chosenFiles, setFiles] = useState<UploadFile[]>([]);
 	const limit = state.signedIn ? config.pictures : 0;
+	const fileLimit = state.signedIn ? (config.files ?? 0) : 0;
+	const maxFileSize = config.max_file_size ?? 10 << 20;
 	const images = chosen.slice(0, limit);
+	const pendingFiles = chosenFiles.slice(0, fileLimit);
 	const [notice, setNotice] = useState("");
 	const [menu, setMenu] = useState(false);
 	const [commands, setCommands] = useState<Command[]>([]);
@@ -331,8 +390,10 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 	const panel = useRef<HTMLElement>(null);
 	const scroll = useRef<HTMLDivElement>(null);
 	const input = useRef<HTMLTextAreaElement>(null);
-	const files = useRef<HTMLInputElement>(null);
+	const imagePicker = useRef<HTMLInputElement>(null);
+	const filePicker = useRef<HTMLInputElement>(null);
 	const attach = useRef<HTMLButtonElement>(null);
+	const attachFile = useRef<HTMLButtonElement>(null);
 	const button = useRef<HTMLButtonElement>(null);
 	const more = useRef<HTMLButtonElement>(null);
 	const pinned = useRef(true);
@@ -356,12 +417,13 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 		setNotice("");
 		action.catch((error) => setNotice(error instanceof Error ? error.message : "操作失败"));
 	};
-	const send = (text: string, pictures: string[] = []) => {
-		if (state.busy || (!text.trim() && pictures.length === 0)) return;
+	const send = (text: string, pictures: string[] = [], docs: UploadFile[] = []) => {
+		if (state.busy || (!text.trim() && pictures.length === 0 && docs.length === 0)) return;
 		pinned.current = true;
 		setDraft("");
 		if (pictures.length > 0) setImages([]);
-		guard(chat.send(text, pictures));
+		if (docs.length > 0) setFiles([]);
+		guard(chat.send(text, pictures, docs));
 	};
 	const addImages = (list: File[]) => {
 		const room = limit - images.length;
@@ -372,12 +434,29 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 			}),
 		);
 	};
-	/** 粘贴和拖入的内容里有图片时接下来，其余交给浏览器 */
+	const addFiles = (list: File[]) => {
+		const room = fileLimit - pendingFiles.length;
+		if (room <= 0) {
+			setNotice(`一次最多发 ${fileLimit} 个文件`);
+			return;
+		}
+		guard(
+			Promise.all(list.slice(0, room).map((f) => readFile(f, maxFileSize))).then((added) => {
+				setFiles((old) => [...old, ...added].slice(0, fileLimit));
+				if (list.length > room) throw new Error(`一次最多发 ${fileLimit} 个文件`);
+			}),
+		);
+	};
+	/** 粘贴和拖入的内容里有图片或文件时接下来，其余交给浏览器 */
 	const take = (event: Event, data: DataTransfer | null) => {
-		const list = [...(data?.files ?? [])].filter((f) => f.type.startsWith("image/"));
-		if (limit === 0 || side || list.length === 0) return;
+		const all = [...(data?.files ?? [])];
+		if (side || all.length === 0) return;
+		const imgFiles = limit > 0 ? all.filter((f) => f.type.startsWith("image/")) : [];
+		const docFiles = fileLimit > 0 ? all.filter((f) => !(limit > 0 && f.type.startsWith("image/"))) : [];
+		if (imgFiles.length === 0 && docFiles.length === 0) return;
 		event.preventDefault();
-		addImages(list);
+		if (imgFiles.length > 0) addImages(imgFiles);
+		if (docFiles.length > 0) addFiles(docFiles);
 	};
 	const pick = (action: () => void) => () => {
 		setMenu(false);
@@ -434,7 +513,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 					else if (!inline) close();
 				}}
 				onDragOver={(event) => {
-					if (limit > 0 && event.dataTransfer?.types.includes("Files")) event.preventDefault();
+					if ((limit > 0 || fileLimit > 0) && event.dataTransfer?.types.includes("Files")) event.preventDefault();
 				}}
 				onDrop={(event) => take(event, event.dataTransfer)}
 				onPointerDown={(event) => {
@@ -517,6 +596,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 									live={state.busy && i === state.messages.length - 1}
 									chat={chat}
 									onLink={onLink}
+									onError={setNotice}
 								/>
 							))}
 						</div>
@@ -552,7 +632,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 						<form
 							onSubmit={(event) => {
 								event.preventDefault();
-								send(draft, images);
+								send(draft, images, pendingFiles);
 							}}
 						>
 							{images.length > 0 && (
@@ -574,6 +654,27 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 									))}
 								</ul>
 							)}
+							{pendingFiles.length > 0 && (
+								<ul class="attached-files" aria-label="要发的文件">
+									{pendingFiles.map((f, i) => (
+										<li key={`${f.name}-${i}`} class="file-chip">
+											<Icon name="doc" />
+											<span class="name">{f.name}</span>
+											{f.size !== undefined && f.size > 0 && <small>{formatSize(f.size)}</small>}
+											<button
+												type="button"
+												aria-label={`去掉文件 ${f.name}`}
+												onClick={() => {
+													setFiles(pendingFiles.filter((_, n) => n !== i));
+													attachFile.current?.focus();
+												}}
+											>
+												<Icon name="close" />
+											</button>
+										</li>
+									))}
+								</ul>
+							)}
 							<textarea
 								ref={input}
 								rows={1}
@@ -586,7 +687,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 									// 输入法选词时的回车不发送。
 									if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
 										event.preventDefault();
-										send(draft, images);
+										send(draft, images, pendingFiles);
 									}
 								}}
 								onPaste={(event) => take(event, event.clipboardData)}
@@ -594,7 +695,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 							{limit > 0 && (
 								<>
 									<input
-										ref={files}
+										ref={imagePicker}
 										type="file"
 										accept="image/*"
 										multiple
@@ -611,9 +712,33 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 										class="icon"
 										aria-label="发图片"
 										aria-disabled={images.length >= limit}
-										onClick={() => images.length < limit && files.current?.click()}
+										onClick={() => images.length < limit && imagePicker.current?.click()}
 									>
 										<Icon name="picture" />
+									</button>
+								</>
+							)}
+							{fileLimit > 0 && (
+								<>
+									<input
+										ref={filePicker}
+										type="file"
+										multiple
+										hidden
+										onChange={(event) => {
+											addFiles([...(event.currentTarget.files ?? [])]);
+											event.currentTarget.value = "";
+										}}
+									/>
+									<button
+										ref={attachFile}
+										type="button"
+										class="icon"
+										aria-label="发文件"
+										aria-disabled={pendingFiles.length >= fileLimit}
+										onClick={() => pendingFiles.length < fileLimit && filePicker.current?.click()}
+									>
+										<Icon name="doc" />
 									</button>
 								</>
 							)}
@@ -622,7 +747,12 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 									<span class="stop" />
 								</button>
 							) : (
-								<button type="submit" class="button main send" aria-label="发送" disabled={!draft.trim() && images.length === 0}>
+								<button
+									type="submit"
+									class="button main send"
+									aria-label="发送"
+									disabled={!draft.trim() && images.length === 0 && pendingFiles.length === 0}
+								>
 									<Icon name="send" />
 								</button>
 							)}
