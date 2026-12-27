@@ -24,7 +24,7 @@
 | `cover/` | 翻唱服务，用 Python 写的独立容器，只通过 HTTP 与 MofuBot 往来。镜像里的 Seed-VC 是 GPL-3.0，只在构建时下载，不放进仓库。改动后运行 `make cover-test` |
 | `docs/` | 使用说明，README 只放简介和快速开始，`README.md`（英文）与 `README.zh-CN.md` 一起改。功能变化时同步对应文档 |
 | `web/` | 聊天窗口与后台页面，构建产物内嵌进二进制。窗口用 Preact 以保持小体积，后台用 React 和 shadcn/ui。目录按 [FSD](#前端分层) 划分 |
-| `site/` | 官网，用 Astro 构建成纯静态页面，部署时不需要服务。文档、更新日志、自带的机器人和插件都在构建时读仓库里的原文件，不要另抄一份；新增文档时加进 `src/lib/docs.ts` 的目录。演示对话都是写好的，不能让人以为连着模型。站内地址一律用 `url()`，不带 `.html`，部署在子路径下才不会断。首页和插件页用 `layouts/Story.astro` 和 `story.css`，其余页面用 `layouts/Base.astro` 和 `site.css`，两套样式互不加载。首页的一幕是 `src/scenes` 里的一个文件，功能页的一项是 `src/features` 里的一个文件，文件名开头的数字决定先后。官方插件构建时从插件目录下载，连不上时本地只列自带的，CI 里会构建失败；`src/lib/plugin-notes.ts` 给认识的插件补图标、分类和命令，没写到的照样列出。换页不重新加载，页面脚本从 `onPage` 开始。大图放 `src/img`，用 `Pic` 显示，构建时会压成几种宽度；标题字体只保留页面用到的字。看板娘莫芙就是默认的机器人 Mofu，形象和性格要两边一致。用 `make site` 构建 |
+| `site/` | 官网，用 Astro 构建成纯静态页面，部署时不需要服务。文档、更新日志、自带的机器人和插件都在构建时读仓库里的原文件，不要另抄一份；新增文档时加进 `src/lib/docs.ts` 的目录。演示对话都是写好的，不能让人以为连着模型。站内地址一律用 `url()`，不带 `.html`，部署在子路径下才不会断。首页和插件页用 `layouts/Story.astro` 和 `story.css`，其余页面用 `layouts/Base.astro` 和 `site.css`，两套样式互不加载，只有页脚共用 `components/Footer.astro`。首页的一幕是 `src/scenes` 里的一个文件，功能页的一项是 `src/features` 里的一个文件，文件名开头的数字决定先后。官方插件构建时从插件目录下载，连不上时本地只列自带的，CI 里会构建失败；`src/lib/plugin-notes.ts` 给认识的插件补图标、分类和命令，没写到的照样列出。换页不重新加载，页面脚本从 `onPage` 开始。大图放 `src/img`，用 `Pic` 显示，构建时会压成几种宽度；标题字体只保留页面用到的字。看板娘莫芙就是默认的机器人 Mofu，形象和性格要两边一致。用 `make site` 构建 |
 | `examples/plant-shop/` | 示例网站，每次协议变化都要用它验证 |
 | `examples/plugin-toolbox/` | 示例插件，随镜像提供 |
 | `plugins/` | 其他自带插件，镜像会构建这里的每个目录 |

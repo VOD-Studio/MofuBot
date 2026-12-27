@@ -1,0 +1,45 @@
+/* 全站的页脚。两套外观的页面都用它，颜色和字体写在这里，不取页面的变量。左右边距跟着页面自己的 .wrap。 */
+.foot {
+	position: relative;
+	z-index: 20;
+	background: #17152f;
+	color: #cbc8e6;
+	font:
+		500 16px / 1.7 "Manrope Variable",
+		"PingFang SC",
+		"HarmonyOS Sans SC",
+		"MiSans",
+		"Microsoft YaHei",
+		sans-serif;
+}
+.foot .wrap {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 26px;
+	min-height: 76px;
+}
+.foot a {
+	display: flex;
+	align-items: center;
+	min-height: 44px;
+	color: inherit;
+	font-weight: 600;
+	text-decoration: none;
+}
+.foot a:hover {
+	color: #fff;
+}
+.foot span {
+	margin-left: auto;
+	font-size: 14px;
+}
+@media (max-width: 860px) {
+	.foot .wrap {
+		padding-block: 14px;
+	}
+	.foot span {
+		width: 100%;
+		margin-left: 0;
+	}
+}
