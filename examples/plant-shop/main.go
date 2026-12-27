@@ -51,6 +51,10 @@ func run(ctx context.Context) error {
 		return err
 	}
 	s := shop.New(env("SHOP_URL", "http://"+addr))
+	// 演示里只有一个聊天室，登录了就在里面，alice 管理它。真实网站要查成员表。
+	s.OnRoom = func(_ context.Context, r protocol.RoomRequest) (protocol.RoomResult, error) {
+		return protocol.RoomResult{Access: r.RoomID == "lobby", Manage: r.RoomID == "lobby" && r.UserID == "alice", Name: "花友茶话会"}, nil
+	}
 	bot, err := s.Connect(endpoint, key, private)
 	if err != nil {
 		return err

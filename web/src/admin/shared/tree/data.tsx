@@ -151,7 +151,7 @@ function Line({ item, index, selected, onSelect, tick, handle }: RowProps) {
 			className={cn(
 				"relative flex min-h-16 min-w-0 items-center gap-3 rounded-3xl px-3 py-2.5 transition-colors data-[state=busy]:opacity-60",
 				press && "cover-host",
-				selected ? "bg-lilac" : press && "hover:bg-off",
+				selected ? "bg-[var(--chosen,var(--lilac))]" : press && "hover:bg-off",
 			)}
 		>
 			{tick}
@@ -469,7 +469,7 @@ function Twig({ branch, now, depth, onPick }: { branch: Branch; now: string; dep
 			<div
 				className={cn(
 					"flex min-h-11 items-center rounded-[18px] transition-colors",
-					branch.key === now ? "bg-sun text-plum" : "hover:bg-lilac",
+					branch.key === now ? "bg-pick text-pick-ink" : "hover:bg-lilac",
 				)}
 				style={{ paddingLeft: `${depth * 1.1}rem` }}
 			>
@@ -652,7 +652,7 @@ export function CalendarNode({ param, month, value, marks = [] }: Calendar) {
 								tree.step();
 								tree.choose(param, date);
 							}}
-							className="relative flex h-12 flex-col items-center justify-center rounded-2xl font-cute text-base transition-colors not-aria-pressed:hover:bg-lilac aria-[current=date]:bg-off aria-pressed:bg-sun aria-pressed:text-plum"
+							className="relative flex h-12 flex-col items-center justify-center rounded-2xl font-cute text-base transition-colors not-aria-pressed:hover:bg-lilac aria-[current=date]:bg-off aria-pressed:bg-pick aria-pressed:text-pick-ink"
 						>
 							{d.getUTCDate()}
 							<span className="flex h-1.5 gap-0.5">

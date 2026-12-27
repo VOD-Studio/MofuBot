@@ -3,8 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Avatar } from "#common/Avatar.tsx";
 import { when } from "#common/format.ts";
 import { Markdown } from "#common/Markdown.tsx";
-import { ADD, BACK, CLOCK, CLOSE, DOC, HEART, MORE, outlined, PICTURE, SEND, TRASH } from "#common/shapes.ts";
-import type { Attachment, Command, Config, Conversation, Memories, UploadFile } from "../api/client.ts";
+import { ADD, BACK, CLOCK, CLOSE, COPY, DOC, HEART, MORE, outlined, PICTURE, PLUGIN, SEND, TRASH } from "#common/shapes.ts";
+import type { Attachment, Command, Config, Conversation, Entry, Memories, UploadFile } from "../api/client.ts";
 import { formatSize, readFile } from "../lib/file.ts";
 import { shrink } from "../lib/picture.ts";
 import type { Chat, Message, PendingConfirmation } from "../model/chat.ts";
@@ -15,10 +15,12 @@ const ICONS = {
 	back: outlined(BACK),
 	clock: outlined(CLOCK),
 	close: outlined(CLOSE),
+	copy: outlined(COPY),
 	doc: outlined(DOC),
 	heart: outlined(HEART),
 	more: outlined(MORE),
 	picture: outlined(PICTURE),
+	plugin: outlined(PLUGIN),
 	send: outlined(SEND),
 	trash: outlined(TRASH),
 };
@@ -42,7 +44,11 @@ export interface WidgetProps {
 	launcher: boolean;
 	setOpen: (open: boolean) => void;
 	navigate?: (url: string) => boolean | undefined;
+	/** 想打开应用却没有登录 */
+	locked?: boolean;
 }
+
+const titleOf = (entry: Entry) => entry.locales?.zh ?? entry.title;
 
 type Guard = (action: Promise<unknown>) => void;
 
@@ -158,19 +164,74 @@ function FileCard({ file, chat, onError }: { file: Attachment; chat: Chat; onErr
 	);
 }
 
+/** 点开一句话出现的菜单：复制，和插件放进来的操作 */
+function Options({
+	message,
+	chat,
+	run,
+	close,
+}: {
+	message: Message;
+	chat: Chat;
+	run: (entry: Entry) => void;
+	close: () => void;
+}) {
+	const box = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		box.current?.scrollIntoView({ block: "nearest" });
+		box.current?.querySelector("button")?.focus({ preventScroll: true });
+	}, []);
+	const items = message.id ? chat.state.plugins.filter((p) => p.at === "message.menu") : [];
+	return (
+		<div ref={box} class="options">
+			<button
+				type="button"
+				onClick={() => {
+					void navigator.clipboard?.writeText(message.text);
+					close();
+				}}
+			>
+				<Icon name="copy" />
+				复制
+			</button>
+			{items.map((entry) => (
+				<button
+					key={`${entry.plugin}/${entry.id}`}
+					type="button"
+					onClick={() => {
+						close();
+						run(entry);
+					}}
+				>
+					<img src={chat.icon(entry.icon)} alt="" />
+					{titleOf(entry)}
+				</button>
+			))}
+		</div>
+	);
+}
+
 function MessageView({
 	message,
 	live,
 	chat,
 	onLink,
 	onError,
+	picked,
+	pick,
+	run,
 }: {
 	message: Message;
 	live: boolean;
 	chat: Chat;
 	onLink: (e: MouseEvent, href: string) => void;
 	onError: (msg: string) => void;
+	/** 菜单开着 */
+	picked: boolean;
+	pick: (open: boolean) => void;
+	run: (entry: Entry) => void;
 }) {
+	const opener = useRef<HTMLButtonElement>(null);
 	const { sources, pictures, files, sticker, sticker_credit: credit } = message.extra;
 	if (message.role === "user")
 		return (
@@ -198,8 +259,42 @@ function MessageView({
 		<div class="assistant">
 			{message.steps.length > 0 && <Process steps={message.steps} live={live} image={image} />}
 			{message.text && (
-				<div class="bubble">
-					<Markdown text={message.text} onLink={onLink} />
+				<div class="said">
+					{/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: 旁边有同样作用的按钮给键盘和读屏用 */}
+					<div
+						class="bubble"
+						onClick={(event) => {
+							// 点的是链接，或正在选文字时不打扰
+							const root = event.currentTarget.getRootNode() as Document;
+							const chosen = root.getSelection?.() ?? getSelection();
+							if (!live && !(event.target as Element).closest("a") && !chosen?.toString()) pick(!picked);
+						}}
+					>
+						<Markdown text={message.text} onLink={onLink} />
+					</div>
+					{!live && (
+						<button
+							ref={opener}
+							type="button"
+							class="icon opener"
+							aria-label="这句话的操作"
+							aria-expanded={picked}
+							onClick={() => pick(!picked)}
+						>
+							<Icon name="more" />
+						</button>
+					)}
+					{picked && (
+						<Options
+							message={message}
+							chat={chat}
+							run={run}
+							close={() => {
+								pick(false);
+								opener.current?.focus({ preventScroll: true });
+							}}
+						/>
+					)}
 				</div>
 			)}
 			{live && !message.text && !running && (
@@ -359,7 +454,7 @@ function MemoryList({ value, chat, guard }: { value: Memories; chat: Chat; guard
 	);
 }
 
-export function Widget({ config, chat, open, inline, launcher, setOpen, navigate }: WidgetProps) {
+export function Widget({ config, chat, open, inline, launcher, setOpen, navigate, locked }: WidgetProps) {
 	const { state } = chat;
 	const side = state.history ? "聊过的" : state.memories ? "记住的事" : "";
 	const { persona, widget } = config;
@@ -376,6 +471,20 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 	const pendingFiles = chosenFiles.slice(0, fileLimit);
 	const [notice, setNotice] = useState("");
 	const [menu, setMenu] = useState(false);
+	/** 打开着菜单的那句话 */
+	const [picked, setPicked] = useState("");
+	const [dock, setDock] = useState(false);
+	const docked = state.plugins.filter((p) => p.at !== "message.menu");
+	useEffect(() => {
+		if (locked) setNotice("登录以后就能打开应用了");
+	}, [locked]);
+	// 说明结果的话看过就收起来，出错的留着
+	const [said, setSaid] = useState("");
+	useEffect(() => {
+		if (!said) return;
+		const timer = setTimeout(() => setSaid(""), 5000);
+		return () => clearTimeout(timer);
+	}, [said]);
 	const [commands, setCommands] = useState<Command[]>([]);
 	const typingCommand = /^\/\S*$/.test(draft);
 	const matches = typingCommand
@@ -395,6 +504,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 	const attach = useRef<HTMLButtonElement>(null);
 	const attachFile = useRef<HTMLButtonElement>(null);
 	const button = useRef<HTMLButtonElement>(null);
+	const plug = useRef<HTMLButtonElement>(null);
 	const more = useRef<HTMLButtonElement>(null);
 	const pinned = useRef(true);
 	const wasOpen = useRef(false);
@@ -416,6 +526,19 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 	const guard: Guard = (action) => {
 		setNotice("");
 		action.catch((error) => setNotice(error instanceof Error ? error.message : "操作失败"));
+	};
+	const run = (entry: Entry, message?: number) => {
+		setSaid("");
+		if (entry.at === "app") {
+			guard(chat.openApp(`/${entry.plugin}/${entry.id}`));
+			return;
+		}
+		guard(
+			chat.run(entry, message).then(({ text, open }) => {
+				setSaid(text);
+				if (open) return chat.openApp(open);
+			}),
+		);
 	};
 	const send = (text: string, pictures: string[] = [], docs: UploadFile[] = []) => {
 		if (state.busy || (!text.trim() && pictures.length === 0 && docs.length === 0)) return;
@@ -510,14 +633,21 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 					event.stopPropagation();
 					if (event.key !== "Escape") return;
 					if (menu) pick(() => undefined)();
-					else if (!inline) close();
+					else if (picked) setPicked("");
+					else if (dock) {
+						setDock(false);
+						plug.current?.focus();
+					} else if (!inline) close();
 				}}
 				onDragOver={(event) => {
 					if ((limit > 0 || fileLimit > 0) && event.dataTransfer?.types.includes("Files")) event.preventDefault();
 				}}
 				onDrop={(event) => take(event, event.dataTransfer)}
 				onPointerDown={(event) => {
-					if (menu && !(event.target as Element).closest(".menu, .more")) setMenu(false);
+					const on = event.target as Element;
+					if (menu && !on.closest(".menu, .more")) setMenu(false);
+					if (picked && !on.closest(".said")) setPicked("");
+					if (dock && !on.closest(".dock, .plug")) setDock(false);
 				}}
 			>
 				<div class="face" data-busy={state.busy && !asking} data-hidden={Boolean(side)}>
@@ -597,6 +727,9 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 									chat={chat}
 									onLink={onLink}
 									onError={setNotice}
+									picked={picked === m.key}
+									pick={(open) => setPicked(open ? m.key : "")}
+									run={(entry) => run(entry, m.id)}
 								/>
 							))}
 						</div>
@@ -624,12 +757,38 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 								))}
 							</ul>
 						)}
+						{said && !side && (
+							<p class="notice" role="status">
+								{said}
+							</p>
+						)}
 						{notice && !side && (
 							<p class="notice error-text" role="alert">
 								{notice}
 							</p>
 						)}
+						{docked.length > 0 && (
+							<div class="dock" data-shown={dock} inert={!dock}>
+								<ul>
+									{docked.map((entry) => (
+										<li key={`${entry.plugin}/${entry.id}`}>
+											<button
+												type="button"
+												onClick={() => {
+													setDock(false);
+													run(entry);
+												}}
+											>
+												<img src={chat.icon(entry.icon)} alt="" />
+												<span>{titleOf(entry)}</span>
+											</button>
+										</li>
+									))}
+								</ul>
+							</div>
+						)}
 						<form
+							data-plug={docked.length > 0}
 							onSubmit={(event) => {
 								event.preventDefault();
 								send(draft, images, pendingFiles);
@@ -674,6 +833,21 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 										</li>
 									))}
 								</ul>
+							)}
+							{docked.length > 0 && (
+								<button
+									ref={plug}
+									type="button"
+									class="icon plug"
+									aria-label="插件"
+									aria-expanded={dock}
+									onClick={() => {
+										if (!dock) void chat.loadPlugins();
+										setDock(!dock);
+									}}
+								>
+									<Icon name="plugin" />
+								</button>
 							)}
 							<textarea
 								ref={input}

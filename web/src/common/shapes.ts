@@ -16,6 +16,10 @@ export const HEART =
 	'<path d="M32 55C14 43 7 33 7 23A13 13 0 0 1 32 17A13 13 0 0 1 57 23C57 33 50 43 32 55Z" fill="#ff7fa2"/><path d="M14.5 23Q15 17 20 16" fill="none" stroke="#ffffff" stroke-width="3" opacity=".9"/>';
 export const PICTURE =
 	'<rect x="6" y="11" width="52" height="43" rx="9" fill="#ffffff"/><rect x="13" y="18" width="38" height="29" rx="4" fill="#cfe8ff" stroke="none"/><circle cx="41" cy="26.5" r="4.5" fill="#ffdf70" stroke-width="2.5"/><path d="M13.5 46.5L25 30Q27 27.5 29 30L36 39L38.5 36Q40.5 34 42.5 36L50.5 46.5Z" fill="#8fe3c6" stroke-width="2.5"/>';
+export const PLUGIN =
+	'<path d="M12 20H24Q20 9 29 8Q38 9 34 20H46Q50 20 50 24V32Q60 27 60 36.5T50 41V51Q50 55 46 55H34Q37 46 29 46T24 55H12Q8 55 8 51V24Q8 20 12 20Z" fill="#ffb98a"/><ellipse cx="18.4" cy="37.6" rx="2.6" ry="1.7" fill="#ff8fae" stroke="none"/><ellipse cx="39.6" cy="37.6" rx="2.6" ry="1.7" fill="#ff8fae" stroke="none"/><circle cx="22" cy="33" r="2.1" fill="#43355f" stroke="none"/><circle cx="36" cy="33" r="2.1" fill="#43355f" stroke="none"/><path d="M26 36.4q1.5 2 3 0q1.5 2 3 0" fill="none" stroke="#43355f" stroke-width="2"/><path d="M14 32V27Q14 26 16 26H18" fill="none" stroke="#ffffff" stroke-width="3" opacity=".75"/>';
+export const COPY =
+	'<rect x="22" y="8" width="33" height="37" rx="8" fill="#cfe8ff"/><rect x="9" y="19" width="33" height="37" rx="8" fill="#ffffff"/><path d="M18 32H33M18 42H28" fill="none" stroke-width="3.5"/>';
 export const CLOCK =
 	'<path d="M16 53L11 59M48 53L53 59" fill="none" stroke="#43355f" stroke-width="5"/><circle cx="32" cy="33" r="24" fill="#ffdf70"/><circle cx="32" cy="33" r="17" fill="#ffffff"/><path d="M32 23V33L39 37" fill="none" stroke="#43355f" stroke-width="3"/><path d="M12 30Q14 20 21 16" fill="none" stroke="#ffffff" stroke-width="3" opacity=".9"/>';
 

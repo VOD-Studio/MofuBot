@@ -1,4 +1,4 @@
-// 示例插件：插件界面能用的每一种组件，以及设置、应用、概览和机器人页四个位置的写法。
+// 示例插件：插件界面能用的每一种组件，以及每个位置和每种观众的写法。
 //
 // 不随镜像提供，打包方式见 sdk/plugin/README.md。
 package main
@@ -26,6 +26,11 @@ func build() *plugin.Plugin {
 			{ID: "gallery", Open: a.openGallery, Act: a.actGallery},
 			{ID: "today", Open: a.openToday, Act: a.actFeeds},
 			{ID: "note", Open: a.openNote, Act: a.actNote},
+			{ID: "notebook", Open: a.openNotebook, Act: a.actNotebook},
+			{ID: "keep", Act: a.keep},
+			{ID: "lot", Act: a.lot},
+			{ID: "board", Open: a.openBoard, Act: a.actBoard},
+			{ID: "pad", Call: a.callPad},
 		},
 	}
 }

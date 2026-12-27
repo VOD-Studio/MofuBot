@@ -1,4 +1,4 @@
-import type { Route } from "./types.ts";
+import type { NavItem, Route } from "./types.ts";
 
 /** 写进页面地址的样子 */
 export interface RouteSearch {
@@ -36,3 +36,10 @@ export function amended(route: Route, set: Record<string, string>, drop: string[
 /** 参数的先后不影响是不是同一个位置 */
 export const keyOf = ({ path, query = {} }: Route) =>
 	`${path}?${new URLSearchParams(Object.entries(query).toSorted(([a], [b]) => (a < b ? -1 : 1)))}`;
+
+const pathOf = (item: NavItem) => follow(item.to).path;
+/** 现在在哪一部分。路径在它下面就算，几个都符合时取最长的 */
+export function partOf(nav: NavItem[] = [], path: string): NavItem | undefined {
+	const under = nav.filter((n) => pathOf(n) === path || path.startsWith(`${pathOf(n).replace(/\/$/, "")}/`));
+	return under.toSorted((a, b) => pathOf(b).length - pathOf(a).length)[0];
+}

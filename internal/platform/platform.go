@@ -233,6 +233,8 @@ type Service struct {
 	Version string
 	// WeixinURL 覆盖微信扫码接口的地址，默认使用官方的。
 	WeixinURL string
+	// Resume 给出从群里点过来的人打开应用的网址，payload 是 Start 用的那一段，过期时为空。
+	Resume func(v Visitor, payload string) string
 	// Backoff 是第一次重连前的等待时间，默认 2 秒。
 	Backoff time.Duration
 

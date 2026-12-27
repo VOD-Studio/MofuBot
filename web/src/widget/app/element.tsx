@@ -12,6 +12,27 @@ export type NavigateHandler = (url: string) => boolean | undefined;
 
 const PROPERTIES = ["site", "endpoint", "theme", "launcher", "mode", "identity", "confirm", "navigate"] as const;
 
+const WANTED = "mofubot:app";
+/** 想打开的应用。去登录多半要离开这个页面，所以记在标签页里；过了十分钟再登录就不是为了它 */
+const wanted = {
+	keep(path: string) {
+		try {
+			if (path) sessionStorage.setItem(WANTED, `${Date.now()} ${path}`);
+			else sessionStorage.removeItem(WANTED);
+		} catch {
+			// 浏览器禁用存储时要自己再打开一次
+		}
+	},
+	path() {
+		try {
+			const [at, path] = (sessionStorage.getItem(WANTED) ?? "").split(" ", 2);
+			return Date.now() - Number(at) < 600_000 ? path : undefined;
+		} catch {
+			return;
+		}
+	},
+};
+
 /** 一次连接。标签移除或换了网站后作废，迟到的结果不再生效 */
 interface Session {
 	api: Api;
@@ -39,6 +60,7 @@ export class MofuBotElement extends HTMLElement {
 	#target = "";
 	#opened = false;
 	#queued = "";
+	#locked = false;
 
 	constructor() {
 		super();
@@ -119,6 +141,7 @@ export class MofuBotElement extends HTMLElement {
 		// 服务端渲染的页面往往在窗口出现之后才接上身份，这时补上登录用户上次的对话。
 		if (value && !chat.state.conversationId && !chat.state.busy) void this.#restore(this.#session);
 		void chat.checkNotices();
+		void this.#enter();
 	}
 	/** 处理用户对操作的确认，应直接请求网站自己的接口 */
 	get confirm() {
@@ -157,6 +180,7 @@ export class MofuBotElement extends HTMLElement {
 		api.forget();
 		chat.reset();
 		if (config) void chat.checkNotices();
+		void this.#enter();
 	}
 
 	open() {
@@ -226,6 +250,33 @@ export class MofuBotElement extends HTMLElement {
 			this.send(text);
 		}
 		void session.chat.checkNotices();
+		addEventListener("hashchange", () => void this.#enter(), { signal: stop.signal });
+		await this.#enter();
+	}
+
+	/** 从应用回来登录，或点了指向应用的链接：登录过就带着身份打开，没有登录就先说一声 */
+	async #enter() {
+		const session = this.#session;
+		const path = new URLSearchParams(location.hash.slice(1)).get("mofubot-app");
+		if (path) {
+			wanted.keep(path);
+			history.replaceState(history.state, "", location.pathname + location.search);
+		}
+		if (!session?.config || !wanted.path()) return;
+		const signedIn = await session.api.signedIn().catch(() => false);
+		const to = wanted.path();
+		if (session !== this.#session || !to) return;
+		if (signedIn) {
+			wanted.keep("");
+			const url = await session.api.app(to).catch(() => "");
+			if (url) location.replace(url);
+			return;
+		}
+		// 登录前后会换几次页面，只在带着地址进来的那一次说
+		if (!path) return;
+		this.#locked = true;
+		this.#setOpen(true);
+		this.#draw();
 	}
 
 	/** 恢复上次的对话。回答途中跳转页面时，自动展开并继续显示 */
@@ -262,6 +313,7 @@ export class MofuBotElement extends HTMLElement {
 				launcher={!inline && this.launcher !== "none"}
 				setOpen={(value) => this.#setOpen(value)}
 				navigate={this.#navigate ?? undefined}
+				locked={this.#locked}
 			/>,
 			this.#mount,
 		);

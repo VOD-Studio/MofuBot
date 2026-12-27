@@ -12,6 +12,10 @@
 		},
 		"./ui": {
 			"types": "./dist/ui.d.ts"
+		},
+		"./app": {
+			"types": "./dist/app.d.ts",
+			"default": "./dist/app.js"
 		}
 	},
 	"files": [

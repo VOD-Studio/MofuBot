@@ -3,6 +3,7 @@ package plugin
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -194,6 +195,9 @@ func extract(target *os.Root, f *zip.File, name string, limit int64) (n int64, e
 
 // prepare 检查程序存在并补上执行权限，Windows 上打的压缩包不带权限信息。
 func prepare(dir string, m *plugin.Manifest) error {
+	if err := checkWeb(dir, m); err != nil {
+		return err
+	}
 	program := command(m)[0]
 	if !strings.HasPrefix(program, "./") {
 		return nil
@@ -207,6 +211,42 @@ func prepare(dir string, m *plugin.Manifest) error {
 	}
 	return os.Chmod(file, 0o755) // #nosec G302 -- 插件程序需要执行权限
 }
+
+// maxWeb 是安装包 web 文件夹的大小上限。
+const maxWeb = 32 << 20
+
+// checkWeb 检查安装包的 web 文件夹没有太大，独立前端的网页都在。
+func checkWeb(dir string, m *plugin.Manifest) error {
+	web := filepath.Join(dir, "web")
+	size := int64(0)
+	err := filepath.WalkDir(web, func(_ string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		info, err := d.Info()
+		if err == nil {
+			size += info.Size()
+		}
+		return err
+	})
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if size > maxWeb {
+		return fmt.Errorf("%w: web 文件夹有 %d MB，最多 %d MB", ErrInvalid, size>>20, maxWeb>>20)
+	}
+	for _, v := range m.UI {
+		if v.View != plugin.ViewApp {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(web, filepath.FromSlash(entryOf(v)))); err != nil || !info.Mode().IsRegular() {
+			return fmt.Errorf("%w: 安装包里没有界面 %s 的网页 web/%s", ErrInvalid, v.ID, entryOf(v))
+		}
+	}
+	return nil
+}
+
+func entryOf(u plugin.UIInfo) string { return cmp.Or(u.Entry, "index.html") }
 
 func validateCapabilities(c *plugin.Capabilities) error {
 	seen := map[string]bool{}

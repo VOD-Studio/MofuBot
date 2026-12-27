@@ -5,7 +5,8 @@ import { Button, Mini } from "../ui/button.tsx";
 import { Tape } from "../ui/icon.tsx";
 import { Scroll } from "../ui/scroll.tsx";
 import { Seg, Thumb } from "../ui/segment.tsx";
-import { Fill, Nodes, useFill } from "./nodes.tsx";
+import { Fill, useFill } from "./fill.ts";
+import { Nodes } from "./nodes.tsx";
 import { useAct, useParam, useScrolled, useTree } from "./screen.ts";
 import type { Breadcrumbs, Container, Grid, Link, Node, Press, Row, Sidebar, Split, Stack, Tabs, Tone } from "./types.ts";
 
@@ -88,30 +89,90 @@ export function GridNode({ min = "s", columns = 0, gap = "m", children }: Grid) 
 }
 
 const WIDTHS = { s: 15, m: 21, l: 28, fill: 0 };
+/** 有自己的网页时地方大一些 */
+const ROOMY = { s: 16, m: 24.5, l: 30, fill: 0 };
 /** 一栏至少多宽，放不下时按窄屏的办法排 */
 const LEAST = 22;
-const track = (width: keyof typeof WIDTHS = "fill") => (WIDTHS[width] ? `${WIDTHS[width]}rem` : "minmax(0,1fr)");
+const track = (rem: number) => (rem ? `${rem}rem` : "minmax(0,1fr)");
+const filled = (nodes?: Node[]) => nodes !== undefined && nodes.length > 0;
 
-/** 一栏自己滚动，返回到这一页时接着看；第一个节点换了 id 表示换了内容，从头显示 */
-function Rolling({ part, nodes, className, inner }: { part: string; nodes: Node[]; className?: string; inner: string }) {
+/**
+ * 一栏自己滚动，返回到这一页时接着看；第一个节点换了 id 表示换了内容，从头显示。
+ * 上面和下面的不跟着滚动，gutter 是左右的空白，三处对齐
+ */
+function Rolling({
+	part,
+	top,
+	head,
+	nodes,
+	foot,
+	gutter = "px-3",
+	className,
+	inner,
+}: {
+	part: string;
+	/** 外面放在这一栏最上面的 */
+	top?: ReactNode;
+	head?: Node[];
+	nodes: Node[];
+	foot?: Node[];
+	gutter?: string;
+	className?: string;
+	inner?: string;
+}) {
 	const first = nodes[0];
 	const { key, restore, save } = useScrolled(`#${part}#${(first && "id" in first && first.id) || ""}`);
 	return (
-		<Scroll key={key} viewport={restore} onScroll={save} className={className} inner={inner}>
-			<Fill value={false}>
-				<Nodes nodes={nodes} />
-			</Fill>
-		</Scroll>
+		<Fill value={false}>
+			<div className={cn("flex min-h-0 min-w-0 flex-col", className)}>
+				{top}
+				{filled(head) && (
+					<div className={cn("flex shrink-0 flex-col gap-3 pt-1 pb-2", gutter)}>
+						<Nodes nodes={head} />
+					</div>
+				)}
+				<Scroll
+					key={key}
+					viewport={restore}
+					onScroll={save}
+					className="grow basis-0"
+					inner={cn("flex min-h-full flex-col gap-4 pt-1 pb-8", gutter, inner)}
+				>
+					<Nodes nodes={nodes} />
+				</Scroll>
+				{filled(foot) && (
+					<div className={cn("flex shrink-0 flex-col gap-2 pt-2 pb-[max(--spacing(4),env(safe-area-inset-bottom))]", gutter)}>
+						<Nodes nodes={foot} />
+					</div>
+				)}
+			</div>
+		</Fill>
 	);
 }
+
+/** 跟着外面一起滚动的一栏 */
+const Still = ({ head, nodes, foot, className }: { head?: Node[]; nodes: Node[]; foot?: Node[]; className?: string }) => (
+	<div className={cn("flex min-w-0 flex-col gap-4", className)}>
+		<Nodes nodes={head} />
+		<Nodes nodes={nodes} />
+		<Nodes nodes={foot} />
+	</div>
+);
+
+/** 有自己的网页时，除第一栏以外都放在白纸上 */
+const SHEET = "bg-card [--field:var(--off)] [--track:transparent]";
+
+/** 一次只看一栏时，回到目录就没有正在看的，不标出选中的一项 */
+const UNCHOSEN = "[--chosen:transparent]";
 
 export function SplitNode({ id, panes, narrow = "drill", active = 0 }: Split) {
 	const { steps } = useTree();
 	const [state, act] = useAct();
 	const [ref, width] = useWidth<HTMLDivElement>();
 	const fill = useFill();
-	const need = panes.reduce((sum, p) => sum + (WIDTHS[p.width ?? "fill"] || LEAST), 0) * 16;
-	const wide = width === 0 || width >= need;
+	const shell = typeof fill === "object" ? fill : undefined;
+	const sizes = panes.map((p) => (shell ? ROOMY : WIDTHS)[p.width ?? "fill"]);
+	const wide = width === 0 || width >= sizes.reduce((sum, rem) => sum + (rem || LEAST), 0) * 16;
 	// 在浏览器里退回的一栏，再点什么就重新听插件的
 	const [back, setBack] = useState<{ to: number; steps: number }>();
 	const at = Math.min(panes.length - 1, back?.steps === steps ? back.to : active);
@@ -122,95 +183,173 @@ export function SplitNode({ id, panes, narrow = "drill", active = 0 }: Split) {
 		return (
 			<div
 				ref={ref}
-				className={cn("grid min-w-0 gap-x-6", fill ? "min-h-0 grow basis-0 grid-rows-[minmax(0,1fr)]" : "items-start")}
-				style={{ gridTemplateColumns: panes.map((p) => track(p.width)).join(" ") }}
+				className={cn(
+					"grid min-w-0",
+					!shell && "gap-x-6",
+					fill ? "min-h-0 grow basis-0 grid-rows-[minmax(0,1fr)]" : "items-start",
+				)}
+				style={{ gridTemplateColumns: sizes.map(track).join(" ") }}
 			>
 				{panes.map((pane, i) =>
 					fill ? (
 						<Rolling
 							key={i}
 							part={`${id}${i}`}
+							top={i === 0 && shell?.lead}
+							head={pane.head}
 							nodes={pane.children}
-							className="-mx-3"
-							inner="flex min-h-full flex-col gap-4 px-3 pt-1 pb-8"
+							foot={pane.foot}
+							gutter={shell ? (i > 0 && !sizes[i] ? "px-8 xl:px-14" : "px-4") : undefined}
+							className={
+								shell
+									? cn(
+											i > 0 && `${SHEET} pt-3.5`,
+											i === 1 && "rounded-l-[34px] shadow-[0_0_26px_-14px_var(--shade)]",
+											i > 1 && "shadow-[inset_2px_0_0_var(--off)]",
+										)
+									: "-mx-3"
+							}
 						/>
 					) : (
-						<div key={i} className="flex min-w-0 flex-col gap-4">
-							<Nodes nodes={pane.children} />
-						</div>
+						<Still key={i} head={pane.head} nodes={pane.children} foot={pane.foot} />
 					),
 				)}
 			</div>
 		);
 	const shown = narrow === "tabs" ? tab : at;
 	const pane = panes[shown];
-	if (narrow === "stack" || !pane)
-		return (
+	if (narrow === "stack" || !pane) {
+		const all = panes.map((p, i) => <Still key={i} head={p.head} nodes={p.children} foot={p.foot} />);
+		return shell ? (
+			<div ref={ref} className="flex min-h-0 grow basis-0 flex-col">
+				{shell.header}
+				<Scroll className="grow" inner="flex flex-col gap-6 px-4 pt-1 pb-28">
+					<Fill value={false}>{all}</Fill>
+				</Scroll>
+				{shell.bottom}
+			</div>
+		) : (
 			<div ref={ref} className="flex min-w-0 flex-col gap-6">
-				{panes.map((p, i) => (
-					<div key={i} className="flex min-w-0 flex-col gap-4">
-						<Nodes nodes={p.children} />
-					</div>
-				))}
+				{all}
 			</div>
 		);
+	}
+	const choose = narrow === "tabs" && (
+		<Seg
+			label="看哪一栏"
+			value={String(shown)}
+			items={panes.map((p, i) => [String(i), p.title || String(i + 1)])}
+			onChange={(v) => setTab(Number(v))}
+		/>
+	);
+	const leave = () => (pane.back ? void act(pane.back) : setBack({ to: shown - 1, steps }));
+	const from = panes[shown - 1]?.title || "返回";
+	if (shell) {
+		const inside = !choose && shown > 0;
+		return (
+			<div ref={ref} className={cn("flex min-h-0 grow basis-0 flex-col", inside ? SHEET : !choose && UNCHOSEN)}>
+				<Rolling
+					key={shown}
+					part={`${id}${shown}`}
+					top={
+						inside ? (
+							<div className="flex min-h-16 shrink-0 items-center gap-1 px-2.5 pt-2">
+								<Button kind="plain" icon="back" label={`返回${panes[shown - 1]?.title ?? ""}`} state={state} onClick={leave} />
+								<div className="min-w-0 grow">
+									{filled(pane.head) ? (
+										<Fill value={false}>
+											<Nodes nodes={pane.head?.slice(0, 1)} />
+										</Fill>
+									) : (
+										<h2 className="truncate font-cute text-[23px]/8">{pane.title}</h2>
+									)}
+								</div>
+							</div>
+						) : (
+							<>
+								{shell.header}
+								{choose && <div className="shrink-0 px-4 pb-2">{choose}</div>}
+							</>
+						)
+					}
+					head={inside ? pane.head?.slice(1) : pane.head}
+					nodes={pane.children}
+					foot={pane.foot}
+					gutter="px-4"
+					className="enter grow basis-0"
+					inner={!inside && shell.bottom ? "pb-28" : undefined}
+				/>
+				{!inside && shell.bottom}
+			</div>
+		);
+	}
 	return (
 		<div ref={ref} className="flex min-w-0 flex-col gap-4">
-			{narrow === "tabs" ? (
-				<Seg
-					label="看哪一栏"
-					value={String(shown)}
-					items={panes.map((p, i) => [String(i), p.title || String(i + 1)])}
-					onChange={(v) => setTab(Number(v))}
-				/>
-			) : (
-				shown > 0 && (
+			{choose ||
+				(shown > 0 && (
 					<div className="-ml-2 flex items-center gap-1">
-						<Button
-							kind="plain"
-							icon="back"
-							state={state}
-							onClick={() => (pane.back ? void act(pane.back) : setBack({ to: shown - 1, steps }))}
-						>
-							{panes[shown - 1]?.title || "返回"}
+						<Button kind="plain" icon="back" state={state} onClick={leave}>
+							{from}
 						</Button>
 					</div>
-				)
-			)}
-			<div key={shown} className="enter flex min-w-0 flex-col gap-4">
-				<Nodes nodes={pane.children} />
-			</div>
+				))}
+			<Still
+				key={shown}
+				className={cn("enter", !choose && shown === 0 && UNCHOSEN)}
+				head={pane.head}
+				nodes={pane.children}
+				foot={pane.foot}
+			/>
 		</div>
 	);
 }
 
-export function SidebarNode({ id, end, side, narrow = "drawer", label, children }: Sidebar) {
+export function SidebarNode({ id, end, side, foot, narrow = "drawer", label, children }: Sidebar) {
 	const { steps } = useTree();
 	const [ref, width] = useWidth<HTMLDivElement>();
 	const fill = useFill();
+	const shell = typeof fill === "object" ? fill : undefined;
 	// 左边多半是目录，右边多半是要填的，宽一些
-	const rem = end ? WIDTHS.m : WIDTHS.s;
+	const rem = (shell ? ROOMY : WIDTHS)[end ? "m" : "s"];
 	const wide = width === 0 || width >= (rem + 26) * 16;
 	const [open, setOpen] = useState(false);
 	// 在抽屉里选好以后收起来
 	useEffect(() => setOpen(false), [steps]);
 	if (wide) {
 		const aside = fill ? (
-			<Rolling part={`${id}s`} nodes={side} className="-mx-3" inner="flex flex-col gap-4 px-3 pt-1 pb-8" />
+			<Rolling
+				part={`${id}s`}
+				top={!end && shell?.lead}
+				nodes={side}
+				foot={foot}
+				gutter={shell && "px-4"}
+				className={
+					shell ? (end ? `${SHEET} my-4 mr-4 rounded-[38px] pt-5 shadow-[0_14px_30px_-14px_var(--shade)]` : "") : "-mx-3"
+				}
+			/>
 		) : (
-			<div className="flex min-w-0 flex-col gap-4">
-				<Nodes nodes={side} />
-			</div>
+			<Still nodes={side} foot={foot} />
 		);
 		return (
 			<div
 				ref={ref}
-				className={cn("grid min-w-0 gap-x-7", fill ? "min-h-0 grow basis-0 grid-rows-[minmax(0,1fr)]" : "items-start")}
+				className={cn(
+					"grid min-w-0",
+					!shell && "gap-x-7",
+					fill ? "min-h-0 grow basis-0 grid-rows-[minmax(0,1fr)]" : "items-start",
+				)}
 				style={{ gridTemplateColumns: end ? `minmax(0,1fr) ${rem}rem` : `${rem}rem minmax(0,1fr)` }}
 			>
 				{!end && aside}
 				{fill ? (
-					<Rolling part={`${id}m`} nodes={children} className="-mx-3" inner="flex flex-col gap-5 px-3 pt-1 pb-8" />
+					<Rolling
+						part={`${id}m`}
+						top={end && shell?.lead}
+						nodes={children}
+						gutter={shell && "px-6 xl:px-11"}
+						className={shell ? (!end ? `${SHEET} rounded-l-[34px] pt-5 shadow-[0_0_26px_-14px_var(--shade)]` : "") : "-mx-3"}
+						inner="gap-5"
+					/>
 				) : (
 					<div className="flex min-w-0 flex-col gap-5">
 						<Nodes nodes={children} />
@@ -220,10 +359,10 @@ export function SidebarNode({ id, end, side, narrow = "drawer", label, children 
 			</div>
 		);
 	}
-	return (
-		<div ref={ref} className="flex min-w-0 flex-col gap-5">
+	const content = (
+		<>
 			{narrow === "top" ? (
-				<Nodes nodes={side} />
+				<Still nodes={side} foot={foot} />
 			) : (
 				<div>
 					<Button icon="more" onClick={() => setOpen(true)}>
@@ -232,14 +371,25 @@ export function SidebarNode({ id, end, side, narrow = "drawer", label, children 
 					<Sheet open={open} onOpenChange={setOpen}>
 						<SheetContent side={end ? "right" : "left"} aria-describedby={undefined} className="gap-0">
 							<SheetTitle className="truncate py-5 pr-18 pl-5">{label || "更多"}</SheetTitle>
-							<Scroll inner="flex flex-col gap-4 px-5 pt-1 pb-8">
-								<Nodes nodes={side} />
-							</Scroll>
+							<Rolling part={`${id}s`} nodes={side} foot={foot} gutter="px-5" className="grow" />
 						</SheetContent>
 					</Sheet>
 				</div>
 			)}
 			<Nodes nodes={children} />
+		</>
+	);
+	return shell ? (
+		<div ref={ref} className="flex min-h-0 grow basis-0 flex-col">
+			{shell.header}
+			<Scroll className="grow" inner="flex flex-col gap-5 px-4 pt-1 pb-28">
+				<Fill value={false}>{content}</Fill>
+			</Scroll>
+			{shell.bottom}
+		</div>
+	) : (
+		<div ref={ref} className="flex min-w-0 flex-col gap-5">
+			{content}
 		</div>
 	);
 }
@@ -326,7 +476,7 @@ export function TabsNode({ param, value, items, look = "pill" }: Tabs) {
 	const note = (o: Tabs["items"][number]) => o.note && <span className="ml-1.5 text-[13px] opacity-75">{o.note}</span>;
 	if (look === "days")
 		return group(
-			"grid auto-cols-[minmax(4.25rem,1fr)] grid-flow-col gap-1.5 rounded-[26px] bg-lemon p-2",
+			"grid auto-cols-[minmax(4.25rem,1fr)] grid-flow-col gap-1.5 rounded-[26px] bg-strip p-2",
 			"rounded-[20px] bg-paper shadow-[0_5px_12px_-5px_var(--shade)] -rotate-1",
 			(o) => (
 				<>
@@ -335,7 +485,7 @@ export function TabsNode({ param, value, items, look = "pill" }: Tabs) {
 					{o.note && <span className="block text-mut text-xs/4">{o.note}</span>}
 				</>
 			),
-			"min-h-14 rounded-[20px] px-2 py-2 not-aria-pressed:hover:bg-lemon-deep",
+			"min-h-14 rounded-[20px] px-2 py-2 not-aria-pressed:hover:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)]",
 		);
 	if (look === "line")
 		return group(
@@ -350,15 +500,15 @@ export function TabsNode({ param, value, items, look = "pill" }: Tabs) {
 			"h-11 text-[17px] text-mut hover:text-ink aria-pressed:text-ink",
 		);
 	return group(
-		"flex w-fit gap-1 rounded-[20px] bg-field p-1",
-		"rounded-2xl bg-sun",
+		"flex w-fit gap-1 rounded-[20px] bg-track p-1",
+		"rounded-2xl bg-pick",
 		(o) => (
 			<>
 				{o.label}
 				{note(o)}
 			</>
 		),
-		"h-10 rounded-2xl px-4 text-base not-aria-pressed:hover:bg-lilac aria-pressed:text-plum",
+		"h-10 rounded-2xl px-4 text-base not-aria-pressed:hover:bg-lilac aria-pressed:text-pick-ink",
 	);
 }
 

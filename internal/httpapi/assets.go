@@ -54,9 +54,14 @@ func readAsset(files fs.FS, name string) *asset {
 }
 
 // serve 输出 name，浏览器里的还是最新时只回 304。
+func (a *assets) has(name string) bool {
+	info, err := fs.Stat(a.files, name)
+	return err == nil && !info.IsDir()
+}
+
 func (a *assets) serve(w http.ResponseWriter, r *http.Request, name string) {
 	// 只缓存真实存在的文件，否则随便请求不存在的地址就能占满内存。
-	if info, err := fs.Stat(a.files, name); err != nil || info.IsDir() {
+	if !a.has(name) {
 		w.Header().Del("Cache-Control")
 		http.NotFound(w, r)
 		return

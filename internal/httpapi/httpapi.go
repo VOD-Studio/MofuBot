@@ -26,6 +26,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/memory"
 	"github.com/VOD-Studio/mofubot/internal/platform"
 	"github.com/VOD-Studio/mofubot/internal/plugin"
+	"github.com/VOD-Studio/mofubot/internal/portal"
 	"github.com/VOD-Studio/mofubot/internal/reminder"
 	"github.com/VOD-Studio/mofubot/internal/site"
 	"github.com/VOD-Studio/mofubot/internal/songbook"
@@ -50,6 +51,7 @@ type Deps struct {
 	Reminders   *reminder.Service
 	Journal     *journal.Service
 	Platforms   *platform.Service
+	Portal      *portal.Service
 	Files       *files.Service
 	// Logs 是保留的运行日志。
 	Logs *logs.Keeper
@@ -90,6 +92,7 @@ func New(d Deps) *Server {
 	s.voiceRoutes()
 	s.platformRoutes()
 	s.fileRoutes()
+	s.portalRoutes()
 	s.assetRoutes()
 	return s
 }
@@ -130,6 +133,12 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	switch {
+	case errors.Is(err, errSignedOut):
+		writeError(w, http.StatusUnauthorized, "signed_out", err.Error())
+	case errors.Is(err, portal.ErrNoAccess):
+		writeError(w, http.StatusForbidden, "no_access", err.Error())
+	case errors.Is(err, portal.ErrNoRooms):
+		writeError(w, http.StatusConflict, "no_rooms", err.Error())
 	case errors.Is(err, site.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 	case errors.Is(err, site.ErrUnauthorized):
@@ -232,7 +241,9 @@ func (s *Server) siteRoutes() {
 	handle("POST /v1/site/identities/revoke", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
 		var in protocol.RevokeIdentities
 		if decode(w, r, 1<<20, &in) {
-			noContent(w, r, s.Sites.RevokeIdentities(r.Context(), current.ID, in.TokenIDs))
+			err := s.Sites.RevokeIdentities(r.Context(), current.ID, in.TokenIDs)
+			s.Portal.Revoke(current.ID, in.TokenIDs)
+			noContent(w, r, err)
 		}
 	})
 	handle("PUT /v1/site/functions", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
@@ -294,6 +305,17 @@ func (s *Server) siteRoutes() {
 			return
 		}
 		noContent(w, r, s.Broker.FinishGrants(current.ID, r.PathValue("id"), in))
+	})
+	handle("POST /v1/site/rooms/{id}/result", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.RoomResult
+		if !decode(w, r, 16<<10, &in) {
+			return
+		}
+		if err := in.Validate(); err != nil {
+			fail(w, r, fmt.Errorf("%w: %w", site.ErrInvalid, err))
+			return
+		}
+		noContent(w, r, s.Broker.FinishRoom(current.ID, r.PathValue("id"), in))
 	})
 	handle("POST /v1/site/chat", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
 		var in protocol.ChatIncoming
@@ -371,15 +393,37 @@ func (s *Server) assetRoutes() {
 		writeImage(w, r, icon.Data, icon.MIME, err)
 	})
 	// 文件名里带有内容的摘要，内容变了地址也会变。
-	s.mux.HandleFunc("GET /admin/files/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		files.serve(w, r, strings.TrimPrefix(path.Clean(r.URL.Path), "/"))
+	for _, at := range []string{"admin", "app"} {
+		s.mux.HandleFunc("GET /"+at+"/files/{name...}", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			files.serve(w, r, path.Join("admin/files", path.Clean("/"+r.PathValue("name"))))
+		})
+	}
+	// 插件可以写任何名称，没有这个图标时显示拼图。
+	s.mux.HandleFunc("GET /icons/{name}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
+		name := path.Join("admin/icons", path.Clean("/"+r.PathValue("name")))
+		if !files.has(name) {
+			name = "admin/icons/plugin.svg"
+		}
+		files.serve(w, r, name)
 	})
-	s.mux.HandleFunc("GET /admin/", func(w http.ResponseWriter, r *http.Request) {
+	page := func(w http.ResponseWriter) {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		// default-src 也管着框：插件的前端不能把自己的框换成别的网站。
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https:; media-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+	}
+	// 插件的应用和后台一起构建，共用文件。
+	s.mux.HandleFunc("GET /app/{$}", func(w http.ResponseWriter, r *http.Request) {
+		page(w)
+		files.serve(w, r, "admin/portal.html")
+	})
+	s.mux.HandleFunc("GET /plugin-web/{token}/{path...}", s.pluginWeb(files))
+	s.mux.HandleFunc("GET /admin/", func(w http.ResponseWriter, r *http.Request) {
+		page(w)
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if name == "admin" {
 			name = "admin/index.html"

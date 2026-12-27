@@ -10,12 +10,30 @@ export interface Request {
 	form?: Record<string, unknown>;
 	/** 同一个 key 只执行一次 */
 	key?: string;
+	/** MofuBot 在浏览器里的地址，打开独立前端时要用 */
+	base?: string;
+}
+/** 独立前端交给插件处理的一次请求 */
+export interface Call {
+	lang: string;
+	method: string;
+	params?: unknown;
+	key?: string;
+}
+/** 打开的界面：组件树，或者独立前端的网页 */
+export interface Opened {
+	instance: string;
+	view?: View;
+	app?: { src: string };
 }
 export interface Push {
 	ops?: Op[];
 	reload?: boolean;
 	/** 插件停下了，不会再有更新 */
 	closed?: boolean;
+	/** 给独立前端的消息 */
+	event?: string;
+	data?: unknown;
 }
 
 /** 服务端没有答应，code 是原因的代号 */
@@ -31,8 +49,9 @@ export class Refused extends Error {
 
 /** 界面和服务端之间的往来 */
 export interface Host {
-	open(plugin: string, ui: string, input: Request, signal: AbortSignal): Promise<{ instance: string; view: View }>;
+	open(plugin: string, ui: string, input: Request, signal: AbortSignal): Promise<Opened>;
 	act(instance: string, input: Request): Promise<Reply>;
+	call(instance: string, input: Call): Promise<unknown>;
 	close(instance: string): void;
 	upload(instance: string, file: File): Promise<Upload>;
 	/** 一直等着插件推送，断开时返回 */
@@ -67,6 +86,7 @@ export function hostAt(
 	return {
 		open: (plugin, ui, input, signal) => post(`open/${plugin}/${ui}`, input, signal),
 		act: (instance, input) => post(`${instance}/act`, input),
+		call: async (instance, input) => (await post<{ result: unknown }>(`${instance}/call`, input)).result,
 		close(instance) {
 			void fetch(`${base}/${instance}`, { method: "DELETE", keepalive: true, headers: headers() }).catch(() => undefined);
 		},

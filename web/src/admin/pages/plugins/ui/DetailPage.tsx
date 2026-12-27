@@ -1,6 +1,6 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { type ReactNode, Suspense, useState } from "react";
-import { about, said, spoken } from "#admin/entities/plugin/lib/text.ts";
+import { about, said, spoken, titled } from "#admin/entities/plugin/lib/text.ts";
 import type { Plugin } from "#admin/entities/plugin/model/types.ts";
 import { PluginIcon } from "#admin/entities/plugin/ui/PluginIcon.tsx";
 import { Screen } from "#admin/entities/plugin/ui/Screen.tsx";
@@ -71,6 +71,8 @@ function Detail({ plugin }: { plugin: Plugin }) {
 						<Screen
 							plugin={id}
 							ui={u.id}
+							title={titled(u, language)}
+							view={u.view}
 							fill
 							route={routeOf(search)}
 							go={({ path, query }, replace) =>

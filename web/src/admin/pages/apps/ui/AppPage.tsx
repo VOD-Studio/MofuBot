@@ -36,6 +36,8 @@ export function AppPage() {
 				key={app.key}
 				plugin={id}
 				ui={ui}
+				title={app.title}
+				view={app.view}
 				fill
 				route={route}
 				go={({ path, query }, replace) =>

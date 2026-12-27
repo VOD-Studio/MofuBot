@@ -1,0 +1,55 @@
+/* 颜色、动效和字体。后台、插件的应用和独立前端用同一份，见 src/kit */
+:root {
+	color-scheme: light dark;
+	--ink: light-dark(#43355f, #f3edfb);
+	--mut: light-dark(#6c5f8a, #c4b9d9);
+	--page: light-dark(#c3e2ff, #1d1929);
+	--check: light-dark(rgb(255 255 255 / 0.34), rgb(150 180 255 / 0.05));
+	--card: light-dark(#fff, #2a2438);
+	/* 有颜色的块里的输入框、按钮和气泡 */
+	--paper: light-dark(#fff, #3e3552);
+	--sky: light-dark(#e6f3ff, #2a3a55);
+	--pink: light-dark(#ffe8f0, #4c2f42);
+	--lemon: light-dark(#fff4cc, #4f4536);
+	--mint: light-dark(#dff7ec, #2f4d4c);
+	--lilac: light-dark(#f0eaff, #3c3259);
+	--peach: light-dark(#ffeddd, #533f3c);
+	--off: light-dark(#f5f2fa, #342c46);
+	/* 选中的色块加深一档 */
+	--sky-deep: light-dark(#bfe0ff, #3c5b8a);
+	--pink-deep: light-dark(#ffc9da, #7d3f5d);
+	--lemon-deep: light-dark(#ffe48f, #7a6538);
+	--mint-deep: light-dark(#b2edd6, #357464);
+	--lilac-deep: light-dark(#dfd3ff, #59468a);
+	--peach-deep: light-dark(#ffd4b3, #7b5431);
+	--off-deep: light-dark(#e2daf1, #4d4266);
+	--hot: #ff9dbb;
+	--hot-edge: #ee7199;
+	--cool: light-dark(#d5eaff, #3d5478);
+	--cool-edge: light-dark(#a9d0f7, #2b3e5d);
+	--sun: #ffe070;
+	--accent: light-dark(#e4588a, #ff8fb4);
+	--bad: light-dark(#b0234f, #ffa6bf);
+	--off-switch: light-dark(#d8d0e6, #5b4f73);
+	--shade: light-dark(rgb(67 53 95 / 0.3), rgb(0 0 0 / 0.6));
+	--shine: light-dark(rgb(255 255 255 / 0.85), rgb(255 255 255 / 0.08));
+	--field: var(--sky);
+	/* 选中的一项，几个选项的底，星期条的底。插件的应用有自己的配色 */
+	--pick: var(--sun);
+	--pick-ink: #43355f;
+	--track: var(--field);
+	--strip: var(--lemon);
+	--out: cubic-bezier(0.22, 1, 0.36, 1);
+	--spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+	--slide: cubic-bezier(0.3, 1.25, 0.5, 1);
+}
+
+/* 站酷快乐体没有假名，日文里会和系统字体混在一起，因此整句都用系统的圆体 */
+html {
+	--han: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+	--han-cute: "ZCOOL KuaiLe", "PingFang SC", "Microsoft YaHei", sans-serif;
+	&:lang(ja) {
+		--han: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+		--han-cute: "Hiragino Maru Gothic ProN", "BIZ UDPGothic", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+	}
+}

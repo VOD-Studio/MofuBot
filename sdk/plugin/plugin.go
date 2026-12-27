@@ -260,12 +260,28 @@ func (p *Plugin) handleUI(ctx context.Context, method string, raw json.RawMessag
 		}
 		ctx = during(ctx, Scope{Call: in.Call})
 		if method == MethodUIOpen {
+			if v.Open == nil {
+				return nil, notFound("界面", in.UI)
+			}
 			return v.Open(ctx, in)
 		}
 		if v.Act == nil {
 			return nil, errors.New("这个界面没有可以执行的操作")
 		}
 		return v.Act(ctx, in)
+	case MethodAppCall:
+		in, err := decode[AppRequest](raw)
+		if err != nil {
+			return nil, err
+		}
+		v, err := find(in.UI)
+		if err != nil {
+			return nil, err
+		}
+		if v.Call == nil {
+			return nil, notFound("方法", in.Method)
+		}
+		return v.Call(during(ctx, Scope{Call: in.Call}), in)
 	case MethodUIClose:
 		in, err := decode[UICloseParams](raw)
 		if err != nil {

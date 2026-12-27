@@ -1,6 +1,6 @@
 import type { Language } from "#admin/shared/i18n/i18n.ts";
 import type { IconName } from "#admin/shared/ui/icon.tsx";
-import type { Place, Plugin, Shelf } from "../model/types.ts";
+import type { Place, Plugin, Shelf, UIInfo } from "../model/types.ts";
 import { about, iconOf, titled } from "./text.ts";
 
 /** 插件带来的一个界面，key 是它在 Shelf 里的写法 */
@@ -16,10 +16,12 @@ export interface Surface {
 	about: string;
 	icon: IconName;
 	at: Place;
+	audience: UIInfo["audience"];
+	view: UIInfo["view"];
 }
 
-/** 启用的插件带来的界面，旧写法的页面也算给管理员的应用 */
-export function surfaces(plugins: Plugin[], language: Language, audience: "admin" | "user" = "admin"): Surface[] {
+/** 启用的插件带来的界面，旧写法的页面也算给管理员的应用。others 时列出给管理员以外的人看的 */
+export function surfaces(plugins: Plugin[], language: Language, others = false): Surface[] {
 	return plugins
 		.filter((p) => p.settings.enabled)
 		.flatMap((plugin) => {
@@ -27,7 +29,7 @@ export function surfaces(plugins: Plugin[], language: Language, audience: "admin
 			const common = { plugin, about: about(manifest, language) };
 			return [
 				...(manifest.ui ?? [])
-					.filter((u) => u.audience === audience)
+					.filter((u) => (u.audience !== "admin") === others)
 					.map((u) => ({
 						...common,
 						key: `${manifest.id}/${u.id}`,
@@ -36,8 +38,10 @@ export function surfaces(plugins: Plugin[], language: Language, audience: "admin
 						title: titled(u, language),
 						icon: iconOf(manifest, u.icon),
 						at: u.at,
+						audience: u.audience,
+						view: u.view,
 					})),
-				...(audience === "admin" ? (manifest.pages ?? []) : []).map((page) => ({
+				...(others ? [] : (manifest.pages ?? [])).map((page) => ({
 					...common,
 					key: `${manifest.id}/pages/${page.id}`,
 					id: page.id,
@@ -45,6 +49,8 @@ export function surfaces(plugins: Plugin[], language: Language, audience: "admin
 					title: titled(page, language),
 					icon: iconOf(manifest, page.icon),
 					at: "app" as const,
+					audience: "admin" as const,
+					view: undefined,
 				})),
 			];
 		});

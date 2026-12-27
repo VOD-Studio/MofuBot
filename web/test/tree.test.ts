@@ -25,6 +25,8 @@ test("按 id 局部更新，没动到的不变", () => {
 	assert.deepEqual((next.children[1] as { rows: unknown }).rows, [{ key: "1", cells: [text("cell", "新")] }]);
 	assert.equal(next.children[2], view.children[2], "操作的参数不是节点");
 	assert.equal(patch(view, [{ op: "remove", id: "没有" }]), view);
+	const barred = { ...view, tools: [text("now", "旧")] };
+	assert.deepEqual(patch(barred, [{ op: "replace", id: "now", nodes: [text("now", "新")] }]).tools, [text("now", "新")]);
 });
 
 test("地址里只留认识的", () => {

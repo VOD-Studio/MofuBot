@@ -11,13 +11,16 @@
 	"author": "MofuBot",
 	"network": [],
 	"protocol": 1,
-	"requires": ["storage/1", "ui.tree/1"],
-	"min_mofubot": "0.2.24",
+	"requires": ["storage/1", "ui.tree/1", "ui.app/1"],
+	"min_mofubot": "0.2.26",
 	"permissions": [
 		{
 			"id": "storage",
-			"reason": "Keeps the feeds you add and where the robots note things.",
-			"locales": { "zh": "保存你加的订阅源和给机器人写的话。", "ja": "追加した購読先とロボットへのメモを保存します。" }
+			"reason": "Keeps the feeds you add, notes for the robots, and what people write and draw.",
+			"locales": {
+				"zh": "保存订阅源、给机器人写的话，还有大家记的和画的。",
+				"ja": "購読先、ロボットへのメモ、みんなが書いたり描いたりしたものを保存します。"
+			}
 		},
 		{
 			"id": "uploads",
@@ -50,6 +53,48 @@
 			"audience": "admin",
 			"title": "Handover note",
 			"locales": { "zh": "交接的话", "ja": "引き継ぎメモ" }
+		},
+		{
+			"id": "notebook",
+			"at": "app",
+			"audience": "user",
+			"icon": "diary",
+			"title": "Notebook",
+			"locales": { "zh": "小本子", "ja": "メモ帳" }
+		},
+		{
+			"id": "board",
+			"at": "app",
+			"audience": "room",
+			"icon": "bubbles",
+			"title": "Message Wall",
+			"locales": { "zh": "留言墙", "ja": "伝言板" }
+		},
+		{
+			"id": "pad",
+			"at": "app",
+			"audience": "site",
+			"view": "app",
+			"entry": "pad/index.html",
+			"icon": "paint",
+			"title": "Drawing Pad",
+			"locales": { "zh": "一起画", "ja": "みんなで描く" }
+		},
+		{
+			"id": "keep",
+			"at": "message.menu",
+			"audience": "user",
+			"icon": "diary",
+			"title": "Note this down",
+			"locales": { "zh": "记到小本子", "ja": "メモ帳に残す" }
+		},
+		{
+			"id": "lot",
+			"at": "chat.toolbar",
+			"audience": "user",
+			"icon": "sticker",
+			"title": "Draw a lot",
+			"locales": { "zh": "抽一签", "ja": "おみくじ" }
 		}
 	]
 }

@@ -32,7 +32,10 @@
 
 ## 前端分层
 
-`web/src/admin/` 与 `web/src/widget/` 是两个独立的应用，各自按 Feature-Sliced Design 分层，只能引用下面的层，同一层的业务块互不引用，`test/layers.test.ts` 会检查。两边都用的放在 `web/src/common/`。
+`web/src/admin/`、`web/src/widget/` 与 `web/src/portal/` 是三个独立的应用，各自按 Feature-Sliced Design 分层，只能引用下面的层，同一层的业务块互不引用，`test/layers.test.ts` 会检查。都用的放在 `web/src/common/`。
+
+- `portal/` 是用户打开插件应用的网页（`/app/`），和后台一起构建，可以引用 `admin/shared/`，不能引用后台的其他层。
+- `web/src/kit/` 是随插件的独立前端提供的 `mofubot/app.js` 和 `mofubot/app.css`。插件直接引用里面的类名和变量，只加不改，用法写在 `sdk/plugin/README.md`。
 
 | 层 | 放什么 |
 | --- | --- |

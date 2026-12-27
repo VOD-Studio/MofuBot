@@ -35,7 +35,9 @@ export type Place = "settings" | "app" | "overview.card" | "robot.tab" | "chat.t
 export interface UIInfo {
 	id: string;
 	at: Place;
-	audience: "admin" | "user";
+	audience: "admin" | "user" | "site" | "room";
+	/** app 是插件自己写的网页，没有时由组件树拼成 */
+	view?: "tree" | "app";
 	title: string;
 	locales?: Texts;
 	icon?: string;

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -41,18 +43,23 @@ const (
 	maxScreens = 20
 	maxEvents  = 32
 	maxQuery   = 2 << 10
+	// maxUI 是一个插件最多登记几个界面。更多的页面放在应用里，用路径区分。
+	maxUI = 16
 )
 
 // places 是每个位置可以给谁看。
 var places = map[string][]string{
 	plugin.AtSettings: {plugin.ForAdmin}, plugin.AtOverview: {plugin.ForAdmin}, plugin.AtRobot: {plugin.ForAdmin},
-	plugin.AtApp:     {plugin.ForAdmin, plugin.ForUser},
+	plugin.AtApp:     {plugin.ForAdmin, plugin.ForUser, plugin.ForSite, plugin.ForRoom},
 	plugin.AtToolbar: {plugin.ForUser}, plugin.AtMessage: {plugin.ForUser},
 }
 
+// button 表示这个位置只有一个按钮：点了执行操作，没有自己的画面。
+func button(u plugin.UIInfo) bool { return u.At == plugin.AtToolbar || u.At == plugin.AtMessage }
+
 func validateUI(m *plugin.Manifest) error {
-	if len(m.UI) > maxPages {
-		return fmt.Errorf("%w: 最多带 %d 个界面", ErrInvalid, maxPages)
+	if len(m.UI) > maxUI {
+		return fmt.Errorf("%w: 最多带 %d 个界面", ErrInvalid, maxUI)
 	}
 	seen := map[string]bool{}
 	for _, v := range m.UI {
@@ -60,10 +67,22 @@ func validateUI(m *plugin.Manifest) error {
 			return fmt.Errorf("%w: 界面的 id 不合法、重复，或没有标题：%q", ErrInvalid, v.ID)
 		}
 		seen[v.ID] = true
+		if button(v) && v.View == plugin.ViewApp {
+			return fmt.Errorf("%w: 界面 %s 只是一个按钮，点了执行操作，不能带网页", ErrInvalid, v.ID)
+		}
 		if !slices.Contains(places[v.At], v.Audience) {
 			return fmt.Errorf("%w: 界面 %s 不能放在 %q 给 %q 看", ErrInvalid, v.ID, v.At, v.Audience)
 		}
-		if v.View != "" && v.View != "tree" {
+		switch v.View {
+		case "", plugin.ViewTree:
+			if v.Entry != "" {
+				return fmt.Errorf("%w: 界面 %s 写了 entry，view 要写 app", ErrInvalid, v.ID)
+			}
+		case plugin.ViewApp:
+			if entry := entryOf(v); !filepath.IsLocal(entry) || path.Clean(entry) != entry || path.Ext(entry) != ".html" {
+				return fmt.Errorf("%w: 界面 %s 的 entry 要是 web 文件夹里的 .html 文件", ErrInvalid, v.ID)
+			}
+		default:
 			return fmt.Errorf("%w: 这个版本的 MofuBot 还不能显示 %q 界面", ErrInvalid, v.View)
 		}
 		if app := "app for " + v.Audience; v.At == plugin.AtApp {
@@ -88,6 +107,8 @@ type Screen struct {
 	Form     map[string]any    `json:"form"`
 	// Key 由浏览器为每次点击生成。
 	Key string `json:"key"`
+	// Base 是 MofuBot 在浏览器里的地址，以 / 结尾，独立前端的文件从这里取，也只能放在这里的页面里。接口核对过它的来源。
+	Base string `json:"base"`
 }
 
 func (s *Screen) valid() error {
@@ -102,15 +123,25 @@ func (s *Screen) valid() error {
 	return nil
 }
 
-// Opened 是打开的界面。
+// Opened 是打开的界面，View 和 App 有一项。
 type Opened struct {
-	Instance string  `json:"instance"`
-	View     ui.View `json:"view"`
+	Instance string   `json:"instance"`
+	View     *ui.View `json:"view,omitempty"`
+	App      *App     `json:"app,omitempty"`
+}
+
+// App 是独立前端，放在隔离的框里。
+type App struct {
+	// Src 是网页的地址，一段时间后失效。
+	Src string `json:"src"`
 }
 
 // ScreenEvent 是推给浏览器的更新。
 type ScreenEvent struct {
 	Ops []ui.Op `json:"ops,omitempty"`
+	// Event 和 Data 交给独立前端。
+	Event string `json:"event,omitempty"`
+	Data  any    `json:"data,omitempty"`
 	// Reload 要重新打开一次，Closed 表示插件停下了，不会再有更新。
 	Reload bool `json:"reload,omitempty"`
 	Closed bool `json:"closed,omitempty"`
@@ -130,14 +161,18 @@ type screen struct {
 	// watching 停下正在推送的连接。
 	watching context.CancelFunc
 	// files 是在这个界面里传上来的文件。
-	files   []plugin.Upload
+	files []plugin.Upload
+	// base 见 Screen.Base。
+	base string
+	// context 是打开时说明的所在位置，独立前端之后的请求里都带着它。
+	context map[string]string
 	watcher *context.CancelFunc
 }
 
 // outcome 是带 Key 的操作的结果，finished 关闭后才能读。
 type outcome struct {
 	finished chan struct{}
-	reply    ui.Reply
+	reply    any
 	err      error
 }
 
@@ -159,7 +194,21 @@ func (m *Manager) visible(id, name string, v plugin.Viewer) (*instance, plugin.U
 
 // allows 判断一个人能不能打开插件的界面，由调用方持有 mu。
 func (m *Manager) allows(i *instance, v plugin.Viewer) bool {
-	return v.Audience == plugin.ForAdmin || m.usable(i, assistant.Scope{SiteID: v.SiteID, Identity: &protocol.Identity{Subject: strings.TrimPrefix(v.UserID, "user:"), Admin: v.Admin}})
+	at := assistant.Scope{SiteID: v.SiteID}
+	switch v.Audience {
+	case plugin.ForAdmin:
+		return true
+	case plugin.ForRoom:
+		at.Room, at.RoomID = true, v.RoomID
+	default:
+		// 聊天平台上没有绑定的人不是网站的用户，和游客一样只能用对所有人开放的。
+		if user, ok := strings.CutPrefix(v.UserID, "user:"); ok {
+			at.Identity = &protocol.Identity{Subject: user, Admin: v.Admin}
+		} else if v.Audience == plugin.ForSite {
+			return false
+		}
+	}
+	return m.usable(i, at)
 }
 
 // recheck 在使用范围变化后收起不能再看的界面，由调用方持有 mu。
@@ -173,9 +222,9 @@ func (m *Manager) recheck() {
 
 // Entry 是一个人可以打开的界面。
 type Entry struct {
-	Plugin  string                         `json:"plugin"`
-	Name    string                         `json:"name"`
-	Locales map[string]plugin.ManifestText `json:"locales,omitempty"`
+	Plugin string `json:"plugin"`
+	Name   string `json:"name"`
+	// Icon 没有写时是插件的。
 	plugin.UIInfo
 }
 
@@ -190,7 +239,8 @@ func (m *Manager) Entries(v plugin.Viewer) []Entry {
 		}
 		for _, u := range i.manifest.UI {
 			if u.Audience == v.Audience && !m.closed(id, u) {
-				out = append(out, Entry{Plugin: id, Name: i.manifest.Name, Locales: i.manifest.Locales, UIInfo: u})
+				u.Icon = cmp.Or(u.Icon, i.manifest.Icon)
+				out = append(out, Entry{Plugin: id, Name: i.manifest.Name, UIInfo: u})
 			}
 		}
 	}
@@ -208,6 +258,9 @@ func (m *Manager) OpenScreen(ctx context.Context, id, name string, v plugin.View
 	defer cancel()
 	m.mu.Lock()
 	i, info, err := m.visible(id, name, v)
+	if err == nil && button(info) {
+		err = store.ErrNotFound
+	}
 	if err != nil {
 		m.mu.Unlock()
 		return Opened{}, err
@@ -224,8 +277,15 @@ func (m *Manager) OpenScreen(ctx context.Context, id, name string, v plugin.View
 	running := active{id: id, name: i.manifest.Name, manager: m, process: i.process}
 	m.mu.Unlock()
 
+	if info.View == plugin.ViewApp {
+		src, err := m.media.page(id, in.Base, entryOf(info))
+		m.mu.Lock()
+		s.base, s.context = in.Base, in.Context
+		m.mu.Unlock()
+		return Opened{Instance: s.id, App: &App{src}}, err
+	}
 	var view ui.View
-	if err := m.ask(ctx, running, s, plugin.MethodUIOpen, in, &view); err != nil {
+	if err := m.ask(ctx, running, s, plugin.MethodUIOpen, uiRequest(s, in), in.Form, &view); err != nil {
 		if ctx.Err() != nil && outer.Err() == nil {
 			err = ErrReplaced
 		}
@@ -235,44 +295,154 @@ func (m *Manager) OpenScreen(ctx context.Context, id, name string, v plugin.View
 		return Opened{}, m.broken(i, name, err)
 	}
 	m.media.signed(id, &view)
-	return Opened{Instance: s.id, View: view}, nil
+	return Opened{Instance: s.id, View: &view}, nil
+}
+
+// Ran 是点了聊天窗口里的按钮之后的结果。
+type Ran struct {
+	Toast *ui.Toast `json:"toast,omitempty"`
+	// App 和 To 是接着要打开的个人应用和里面的路径。
+	App string `json:"app,omitempty"`
+	To  string `json:"to,omitempty"`
+}
+
+// RunScreen 执行聊天窗口里的一个按钮。同一个人的同一个按钮用同一个实例，这样重复的 Key 才认得出来。
+func (m *Manager) RunScreen(ctx context.Context, id, name string, v plugin.Viewer, in Screen) (Ran, error) {
+	m.mu.Lock()
+	i, info, err := m.visible(id, name, v)
+	if err == nil && !button(info) {
+		err = store.ErrNotFound
+	}
+	if err != nil {
+		m.mu.Unlock()
+		return Ran{}, err
+	}
+	var s *screen
+	for _, opened := range m.screens {
+		if opened.plugin == id && opened.ui.ID == name && opened.viewer == v {
+			s = opened
+		}
+	}
+	if s == nil {
+		s = m.addScreen(id, info, v)
+	}
+	var app string
+	for _, u := range i.manifest.UI {
+		if u.At == plugin.AtApp && u.Audience == plugin.ForUser && !m.closed(id, u) {
+			app = u.ID
+		}
+	}
+	m.mu.Unlock()
+	in.Action = plugin.ActionRun
+	reply, err := m.ActScreen(ctx, s.id, v, in)
+	out := Ran{Toast: reply.Toast}
+	if app != "" && reply.To != "" {
+		out.App, out.To = app, reply.To
+	}
+	return out, err
+}
+
+func uiRequest(s *screen, in Screen) func([]plugin.Upload, string) any {
+	return func(files []plugin.Upload, call string) any {
+		return plugin.UIRequest{UI: s.ui.ID, Instance: s.id, Viewer: s.viewer, Lang: in.Lang, Route: in.Route, Context: in.Context, Action: in.Action, Args: in.Args, Form: in.Form, Files: files, Call: call}
+	}
 }
 
 // ActScreen 执行界面里的一个操作。
-func (m *Manager) ActScreen(ctx context.Context, instance string, v plugin.Viewer, in Screen) (ui.Reply, error) {
+func (m *Manager) ActScreen(ctx context.Context, opened string, v plugin.Viewer, in Screen) (ui.Reply, error) {
 	if err := in.valid(); err != nil {
 		return ui.Reply{}, err
 	}
 	if in.Action == "" || len(in.Key) > 100 {
 		return ui.Reply{}, fmt.Errorf("%w: 没有说明要执行什么", ErrInvalid)
 	}
-	m.mu.Lock()
-	s := m.screens[instance]
-	if s == nil || s.viewer != v {
+	out, err := m.once(ctx, opened, v, in.Key, plugin.ViewTree, func(ctx context.Context, i *instance, a active, s *screen) (any, error) {
+		var reply ui.Reply
+		if err := m.ask(ctx, a, s, plugin.MethodUIAct, uiRequest(s, in), in.Form, &reply); err != nil {
+			return nil, err
+		}
+		if err := reply.Check(); err != nil {
+			return nil, m.broken(i, s.ui.ID, err)
+		}
+		m.media.signed(s.plugin, &reply)
+		return reply, nil
+	})
+	reply, _ := out.(ui.Reply)
+	return reply, err
+}
+
+// Call 是独立前端用 host.call 发来的请求。
+type Call struct {
+	Lang   string `json:"lang"`
+	Method string `json:"method"`
+	Params any    `json:"params"`
+	Key    string `json:"key"`
+}
+
+// maxResult 是 host.call 的结果和推送的内容的大小上限。
+const maxResult = 1 << 20
+
+// CallScreen 把独立前端的请求交给插件。
+func (m *Manager) CallScreen(ctx context.Context, opened string, v plugin.Viewer, in Call) (any, error) {
+	if in.Method == "" || len(in.Method) > 100 || len(in.Key) > 100 {
+		return nil, fmt.Errorf("%w: 没有说明要做什么", ErrInvalid)
+	}
+	params, err := json.Marshal(in.Params)
+	if err != nil {
+		return nil, err
+	}
+	return m.once(ctx, opened, v, in.Key, plugin.ViewApp, func(ctx context.Context, i *instance, a active, s *screen) (any, error) {
+		m.mu.Lock()
+		base, at := s.base, s.context
 		m.mu.Unlock()
-		return ui.Reply{}, store.ErrNotFound
+		var out json.RawMessage
+		if err := m.ask(ctx, a, s, plugin.MethodAppCall, func(files []plugin.Upload, call string) any {
+			return plugin.AppRequest{UI: s.ui.ID, Instance: s.id, Viewer: s.viewer, Lang: in.Lang, Context: at, Method: in.Method, Params: params, Files: files, Call: call}
+		}, in.Params, &out); err != nil {
+			return nil, err
+		}
+		if len(out) > maxResult {
+			return nil, m.broken(i, s.ui.ID, fmt.Errorf("%s 的结果有 %d KB，最多 %d KB", in.Method, len(out)>>10, maxResult>>10))
+		}
+		var result any
+		if len(out) > 0 {
+			if err := json.Unmarshal(out, &result); err != nil {
+				return nil, err
+			}
+		}
+		return m.media.addressed(s.plugin, base, result), nil
+	})
+}
+
+// once 确认看的人还能用这个界面后执行 run。带同一个 key 的只执行一次。
+func (m *Manager) once(ctx context.Context, id string, v plugin.Viewer, key, view string, run func(context.Context, *instance, active, *screen) (any, error)) (any, error) {
+	m.mu.Lock()
+	s := m.screens[id]
+	if s == nil || s.viewer != v || cmp.Or(s.ui.View, plugin.ViewTree) != view {
+		m.mu.Unlock()
+		return nil, store.ErrNotFound
 	}
 	i, _, err := m.visible(s.plugin, s.ui.ID, v)
 	if err != nil {
 		m.mu.Unlock()
-		return ui.Reply{}, err
+		return nil, err
 	}
 	s.used = time.Now()
-	if before := s.done[in.Key]; in.Key != "" && before != nil {
+	if before := s.done[key]; key != "" && before != nil {
 		m.mu.Unlock()
 		select {
 		case <-before.finished:
 			return before.reply, before.err
 		case <-ctx.Done():
-			return ui.Reply{}, ctx.Err()
+			return nil, ctx.Err()
 		}
 	}
 	result := &outcome{finished: make(chan struct{})}
-	if in.Key != "" {
-		s.done[in.Key] = result
+	if key != "" {
+		s.done[key] = result
 		time.AfterFunc(uiRepeat, func() {
 			m.mu.Lock()
-			delete(s.done, in.Key)
+			delete(s.done, key)
 			m.mu.Unlock()
 		})
 		// 连接断开时操作可能已经生效，做完并记下结果，重试时直接给它。
@@ -281,24 +451,19 @@ func (m *Manager) ActScreen(ctx context.Context, instance string, v plugin.Viewe
 	running := active{id: s.plugin, name: i.manifest.Name, manager: m, process: i.process}
 	m.mu.Unlock()
 
-	result.err = m.ask(ctx, running, s, plugin.MethodUIAct, in, &result.reply)
-	if result.err == nil {
-		if err := result.reply.Check(); err != nil {
-			result.reply, result.err = ui.Reply{}, m.broken(i, s.ui.ID, err)
-		}
-		m.media.signed(s.plugin, &result.reply)
-	}
+	result.reply, result.err = run(ctx, i, running, s)
 	m.mu.Lock()
 	if errors.Is(result.err, ErrInvalid) || errors.Is(result.err, ErrBusy) {
 		// 插件明确拒绝的，或还没交给插件的，可以再来。
-		delete(s.done, in.Key)
+		delete(s.done, key)
 	}
 	m.mu.Unlock()
 	close(result.finished)
 	return result.reply, result.err
 }
 
-func (m *Manager) ask(ctx context.Context, a active, s *screen, method string, in Screen, out any) error {
+// ask 把请求交给插件，request 用上传的文件和这次调用的编号写成参数。给出的内容里提到的文件才会交给插件。
+func (m *Manager) ask(ctx context.Context, a active, s *screen, method string, request func([]plugin.Upload, string) any, given, out any) error {
 	person := a.id + "|" + s.viewer.Audience + "|" + s.viewer.SiteID + "|" + s.viewer.UserID
 	m.mu.Lock()
 	if m.asking[a.id] >= maxAsking || m.asking[person] >= maxAskingPerson {
@@ -307,7 +472,7 @@ func (m *Manager) ask(ctx context.Context, a active, s *screen, method string, i
 	}
 	m.asking[a.id]++
 	m.asking[person]++
-	files := s.uploaded(in.Form)
+	files := s.uploaded(given)
 	m.mu.Unlock()
 	defer func() {
 		m.mu.Lock()
@@ -318,11 +483,14 @@ func (m *Manager) ask(ctx context.Context, a active, s *screen, method string, i
 			}
 		}
 	}()
-	who, end := m.begin(a.id, plugin.Scope{SiteID: s.viewer.SiteID, Speaker: s.viewer.UserID, UserName: s.viewer.Name, Admin: s.viewer.Admin})
+	scope := plugin.Scope{SiteID: s.viewer.SiteID, Speaker: s.viewer.UserID, UserName: s.viewer.Name, Admin: s.viewer.Admin}
+	if s.viewer.Audience == plugin.ForRoom {
+		// 与聊天室里的命令相同，两边才是同一份数据。
+		scope.Room, scope.Owner = true, "room:"+s.viewer.RoomID
+	}
+	who, end := m.begin(a.id, scope)
 	defer end()
-	err := a.call(ctx, uiTimeout, method, plugin.UIRequest{
-		UI: s.ui.ID, Instance: s.id, Viewer: s.viewer, Lang: in.Lang, Route: in.Route, Context: in.Context, Action: in.Action, Args: in.Args, Form: in.Form, Files: files, Call: who.Call,
-	}, out)
+	err := a.call(ctx, uiTimeout, method, request(files, who.Call), out)
 	if err == nil || ctx.Err() != nil {
 		return cmp.Or(err, ctx.Err())
 	}
@@ -469,8 +637,17 @@ func (m *Manager) pushUI(id string, raw json.RawMessage) (any, error) {
 	if (in.Instance == "") == (in.UI == "") {
 		return nil, invalid("instance 和 ui 要写一个")
 	}
-	if len(in.Ops) > 0 == in.Reload {
-		return nil, invalid("ops 和 reload 要写一个")
+	kinds := 0
+	for _, has := range []bool{len(in.Ops) > 0, in.Reload, in.Event != ""} {
+		if has {
+			kinds++
+		}
+	}
+	if kinds != 1 {
+		return nil, invalid("ops、reload 和 event 要写一个")
+	}
+	if len(raw) > maxResult {
+		return nil, invalid(fmt.Sprintf("一次最多推送 %d KB", maxResult>>10))
 	}
 	if err := ui.CheckOps(in.Ops); err != nil {
 		return nil, invalid(err.Error())
@@ -480,14 +657,31 @@ func (m *Manager) pushUI(id string, raw json.RawMessage) (any, error) {
 	defer m.mu.Unlock()
 	var out plugin.UIPushResult
 	for _, s := range m.screens {
-		if s.plugin != id || in.Instance != "" && s.id != in.Instance || in.UI != "" && s.ui.ID != in.UI || in.SiteID != "" && s.viewer.SiteID != in.SiteID || in.UserID != "" && s.viewer.UserID != in.UserID {
+		if s.plugin != id || in.Instance != "" && s.id != in.Instance || in.UI != "" && s.ui.ID != in.UI || in.SiteID != "" && s.viewer.SiteID != in.SiteID || in.UserID != "" && s.viewer.UserID != in.UserID || in.RoomID != "" && s.viewer.RoomID != in.RoomID {
 			continue
 		}
-		if s.viewer.Audience == plugin.ForUser && in.Instance == "" && (in.SiteID == "" || in.UserID == "") && len(in.Ops) > 0 {
-			return nil, invalid("同时更新几个人的界面时只能用 reload")
+		// 组件树不认识 event，独立前端没有组件可以更新。
+		if app := s.ui.View == plugin.ViewApp; app && len(in.Ops) > 0 || !app && in.Event != "" {
+			continue
 		}
-		s.push(ScreenEvent{Ops: in.Ops, Reload: in.Reload})
+		if in.Instance == "" && (len(in.Ops) > 0 || in.Data != nil) && !aimed(s.viewer.Audience, in) {
+			return nil, invalid("没有说清是谁的界面时，只能用 reload 或不带内容的 event")
+		}
+		s.push(ScreenEvent{Ops: in.Ops, Reload: in.Reload, Event: in.Event, Data: m.media.addressed(id, s.base, in.Data)})
 		out.Reached++
 	}
 	return out, nil
+}
+
+// aimed 判断更新有没有说清是哪个人、网站或聊天室的，免得把一个人的内容发给另一个人。
+func aimed(audience string, in plugin.UIPushParams) bool {
+	switch audience {
+	case plugin.ForUser:
+		return in.SiteID != "" && in.UserID != ""
+	case plugin.ForSite:
+		return in.SiteID != ""
+	case plugin.ForRoom:
+		return in.SiteID != "" && in.RoomID != ""
+	}
+	return true
 }

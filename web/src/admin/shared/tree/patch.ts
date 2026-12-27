@@ -43,9 +43,15 @@ function edit(value: unknown, op: Op): unknown {
 	return out ?? value;
 }
 
+/** 一个界面里的所有节点，标题栏里的也算 */
+export const nodesOf = (view?: View): Node[] => (view ? [...(view.tools ?? []), ...view.children] : []);
+
 /** 按 id 局部更新，没有这个 id 时不变。没有动到的部分还是原来的对象 */
 export function patch(view: View, ops: Op[] = []): View {
-	let { children } = view;
-	for (const op of ops) children = edit(children, op) as Node[];
-	return children === view.children ? view : { ...view, children };
+	let { children, tools } = view;
+	for (const op of ops) {
+		children = edit(children, op) as Node[];
+		tools = edit(tools, op) as Node[] | undefined;
+	}
+	return children === view.children && tools === view.tools ? view : { ...view, children, tools };
 }

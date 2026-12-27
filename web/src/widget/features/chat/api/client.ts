@@ -98,6 +98,23 @@ export interface Command {
 	source?: string;
 }
 
+/** 插件放在聊天窗口里的一项，或能打开的应用 */
+export interface Entry {
+	plugin: string;
+	id: string;
+	at: "app" | "chat.toolbar" | "message.menu";
+	title: string;
+	locales?: Record<string, string>;
+	icon?: string;
+}
+
+/** 点了插件的按钮之后，to 是接着要打开的应用里的路径 */
+export interface Ran {
+	toast?: { text: string; tone?: string };
+	app?: string;
+	to?: string;
+}
+
 export interface TurnEvent {
 	type: "start" | "thinking" | "delta" | "step" | "confirm" | "page_call" | "done" | "error";
 	text?: string;
@@ -163,6 +180,16 @@ export class Api {
 	/** 表情只保存在 MofuBot 上的路径，插件也可以直接给出 data URL */
 	image(path: string) {
 		return path.startsWith("/") ? this.#endpoint + path : path;
+	}
+
+	icon(name = "plugin") {
+		return `${this.#endpoint}/icons/${encodeURIComponent(name)}.svg`;
+	}
+
+	/** 用本人的身份换一个只能用一次的应用网址，path 是应用网页里 # 之后的地址 */
+	async app(path: string) {
+		const { code } = await this.json<{ code: string }>("POST", "/apps/code", { back: location.href.replace(/#.*$/, "") });
+		return `${this.#endpoint}/app/#login=${code}&to=${encodeURIComponent(path)}`;
 	}
 
 	setIdentity(source: IdentitySource) {

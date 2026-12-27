@@ -219,6 +219,9 @@ func (s *Service) command(ctx context.Context, r *running, account Account, in p
 		if value == "" {
 			return false, nil // 第一次打开对话，当作打招呼
 		}
+		if strings.HasPrefix(value, StartApp) {
+			return true, s.visit(ctx, r, account, in, value)
+		}
 		fallthrough
 	case "绑定", "bind":
 		current, err := s.Sites.Get(ctx, account.SiteID)

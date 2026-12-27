@@ -370,3 +370,48 @@ test("站内聊天支持登记文件能力并双向收发文件", async () => {
 	]);
 	assert.deepEqual((outgoing[0] as { file: unknown }).file, replyFile);
 });
+
+test("说明谁在聊天室里，没有答应时带着原因", async () => {
+	const stopRooms = new AbortController();
+	const requests = [
+		{ id: "room_1", room_id: "r1", user_id: "alice" },
+		{ id: "room_2", room_id: "r1", user_id: "eve" },
+		{ id: "room_3", room_id: "gone", user_id: "alice" },
+	];
+	const received: Record<string, unknown> = {};
+	const fake = createHttpServer(async (request, response) => {
+		let body = "";
+		for await (const chunk of request) body += chunk;
+		received[request.url ?? ""] = JSON.parse(body);
+		response.setHeader("content-type", "application/json");
+		if (request.url === "/v1/site") response.end(JSON.stringify({ site_id: "s1" }));
+		else if (request.url === "/v1/site/events")
+			response.end(JSON.stringify({ events: requests.splice(0).map((room) => ({ type: "room", room })) }));
+		else response.writeHead(204).end();
+	});
+	await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
+	const address = fake.address();
+	assert.ok(address && typeof address !== "string");
+	const site = new MofuBot({
+		endpoint: `http://127.0.0.1:${address.port}`,
+		siteKey,
+		site: { name: "书店", url: "https://books.example", origins: [] },
+		onRoom: async ({ room_id, user_id }) => {
+			if (room_id === "gone") throw new SiteError("not_found", "没有这个聊天室");
+			return user_id === "alice" ? { access: true, manage: true, name: "读书会" } : { access: false };
+		},
+	});
+	const done = site.run(stopRooms.signal);
+	await until(async () => [1, 2, 3].every((id) => `/v1/site/rooms/room_${id}/result` in received));
+	stopRooms.abort();
+	await done;
+	fake.closeAllConnections();
+	await new Promise((resolve) => fake.close(resolve));
+	assert.equal((received["/v1/site"] as { rooms: boolean }).rooms, true);
+	assert.deepEqual(received["/v1/site/rooms/room_1/result"], { access: true, manage: true, name: "读书会" });
+	assert.deepEqual(received["/v1/site/rooms/room_2/result"], { access: false });
+	assert.deepEqual(received["/v1/site/rooms/room_3/result"], {
+		access: false,
+		error: { code: "not_found", message: "没有这个聊天室" },
+	});
+});

@@ -159,6 +159,7 @@ func (b *Broker) Introduce(siteID string, profile protocol.Profile) error {
 const (
 	songID   = "song_"
 	grantsID = "grants_"
+	roomID   = "room_"
 )
 
 // Song 向网站要一首歌的原曲，网站没有时结果里带着原因。
@@ -181,6 +182,17 @@ func (b *Broker) Grants(ctx context.Context, siteID string, want protocol.Grants
 // FinishGrants 接收网站对权限的答复。
 func (b *Broker) FinishGrants(siteID, id string, r protocol.GrantsResult) error {
 	return b.answer(siteID, id, grantsID, r)
+}
+
+// Room 问网站一个用户能不能看某个聊天室。
+func (b *Broker) Room(ctx context.Context, siteID string, want protocol.RoomRequest) (*protocol.RoomResult, error) {
+	want.ID, want.ExpiresAt = roomID+b.newID(), b.now().Add(callTimeout).UTC()
+	return await[protocol.RoomResult](ctx, b, siteID, want.ID, protocol.Event{Type: protocol.EventRoom, Room: &want})
+}
+
+// FinishRoom 接收网站对聊天室的答复。
+func (b *Broker) FinishRoom(siteID, id string, r protocol.RoomResult) error {
+	return b.answer(siteID, id, roomID, r)
 }
 
 // await 把一件事交给网站，等到答复为止。

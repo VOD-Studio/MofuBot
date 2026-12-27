@@ -57,6 +57,8 @@ type Shop struct {
 	OnSong func(context.Context, protocol.SongRequest) (*protocol.SongResult, error)
 	// OnGrants 办理在其他网站的权限，需要在 Connect 之前设置。留空表示不和别的网站互通。
 	OnGrants func(context.Context, protocol.GrantsRequest) ([]protocol.GrantSite, error)
+	// OnRoom 说明一个用户能不能看某个聊天室，需要在 Connect 之前设置。留空表示聊天室里不能打开应用。
+	OnRoom func(context.Context, protocol.RoomRequest) (protocol.RoomResult, error)
 
 	mu      sync.Mutex
 	plants  []Plant
@@ -78,7 +80,7 @@ func New(url string) *Shop {
 // Connect 登记功能并返回可运行的 MofuBot 客户端。
 func (s *Shop) Connect(endpoint, siteKey string, key ed25519.PrivateKey) (*mofubot.Client, error) {
 	c, err := mofubot.New(mofubot.Options{
-		Endpoint: endpoint, SiteKey: siteKey, IdentityKey: key, Source: s, OnChat: s.OnChat, OnProfile: s.OnProfile, OnAsk: s.OnAsk, OnChatFunction: s.OnChatFunction, OnSong: s.OnSong, OnGrants: s.OnGrants,
+		Endpoint: endpoint, SiteKey: siteKey, IdentityKey: key, Source: s, OnChat: s.OnChat, OnProfile: s.OnProfile, OnAsk: s.OnAsk, OnChatFunction: s.OnChatFunction, OnSong: s.OnSong, OnGrants: s.OnGrants, OnRoom: s.OnRoom,
 		Site: protocol.Hello{Name: "半亩植物店", URL: s.URL, Description: "卖室内绿植，也教人养护。", Locale: "zh-CN", Origins: []string{s.URL}},
 	})
 	if err != nil {
