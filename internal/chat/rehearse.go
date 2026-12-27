@@ -32,6 +32,8 @@ type Rehearsal struct {
 	Texts    []string `json:"texts"`
 	Sticker  string   `json:"sticker,omitempty"`
 	Pictures []string `json:"pictures,omitempty"`
+	// Files 是本次回复附带的文件。
+	Files []protocol.ChatFile `json:"files,omitempty"`
 	// Voice 是语音，VoiceText 是它说的内容。
 	Voice     string `json:"voice,omitempty"`
 	VoiceText string `json:"voice_text,omitempty"`
@@ -58,7 +60,7 @@ func (s *Service) Rehearse(ctx context.Context, current *site.Site, p persona.Pe
 	said, err := s.Assistant.Speak(ctx, assistant.Speech{
 		Site: current, RoomID: room.ID, Persona: &p, Rules: rules(room, config, false),
 		Note:      func(p persona.Persona) string { return p.Private },
-		Situation: situation("", room, config, t, len(messages), called, occasion{}), Text: lines[len(lines)-1].Text, Voice: true,
+		Situation: situation("", room, config, t, len(messages), called, occasion{}), Text: lines[len(lines)-1].Text, Voice: true, CanSendFiles: true,
 	})
 	if err != nil {
 		return nil, err
@@ -104,7 +106,7 @@ func (s *Service) RehearseIn(ctx context.Context, current *site.Site, roomID str
 		Site: current, RoomID: room.ID, Persona: &p, Rules: rules(*room, config, false),
 		Note:      func(p persona.Persona) string { return p.Group },
 		Situation: situation(reach.Platform, *room, config, t, target, level, occasion{}) + s.elsewhere(ctx, current.ID, *room, config) + s.recall(ctx, current.ID, *room, config, messages, target) + s.lookBack(ctx, current.ID, *room, config, messages, target) + s.learned(ctx, current.ID, *room, config.Chat, messages),
-		Text:      messages[target-1].Text, Voice: reach.Voice, NoPictures: !reach.Pictures,
+		Text:      messages[target-1].Text, Voice: reach.Voice, NoPictures: !reach.Pictures, CanSendFiles: reach.Files,
 	})
 	if err != nil {
 		return nil, err
@@ -172,7 +174,7 @@ func testMessages(lines []Line) []Message {
 }
 
 func rehearsed(said assistant.Spoken, t transcript, config settings.Chat) *Rehearsal {
-	out := &Rehearsal{Texts: []string{}, Sticker: said.Sticker, Pictures: said.Pictures}
+	out := &Rehearsal{Texts: []string{}, Sticker: said.Sticker, Pictures: said.Pictures, Files: said.Files}
 	if said.Voice != nil {
 		out.Voice, out.VoiceText, said.Text = said.Voice.Data, said.Voice.Text, strings.ReplaceAll(said.Text, voiceOnly, "")
 	}

@@ -48,6 +48,7 @@ type Message struct {
 	Sender  protocol.ChatSender
 	Text    string
 	Images  string
+	Files   string
 	ReplyTo string
 	// Quote 是被引用的话，写成“名字：内容”，不知道时为空。
 	Quote     string
@@ -167,6 +168,11 @@ func (s *Service) describe(ctx context.Context, siteID, roomID, id, text string)
 	return err
 }
 
+func (s *Service) saveFilesNote(ctx context.Context, siteID, roomID, id, text string) error {
+	_, err := s.DB.Write.ExecContext(ctx, `UPDATE chat_messages SET files = ? WHERE site_id = ? AND room_id = ? AND id = ?`, text, siteID, roomID, id)
+	return err
+}
+
 // heard 把语音说的内容接在消息文字后面。
 func (s *Service) heard(ctx context.Context, siteID, roomID, id, text string) error {
 	_, err := s.DB.Write.ExecContext(ctx, `UPDATE chat_messages SET text = text || ? WHERE site_id = ? AND room_id = ? AND id = ?`, "［语音内容："+text+"］", siteID, roomID, id)
@@ -192,11 +198,13 @@ func quoted(q *protocol.ChatQuote) string {
 func (s *Service) recent(ctx context.Context, siteID, roomID string, limit int) ([]Message, error) {
 	list, err := store.Query(ctx, s.DB.Read, func(r *sql.Rows) (m Message, err error) {
 		var sent int64
-		err = r.Scan(&m.Seq, &m.ID, &m.Sender.ID, &m.Sender.Name, &m.Sender.Automated, &m.Sender.Self, &m.Sender.Admin, &m.Text, &m.Images, &m.ReplyTo, &m.Quote, &sent)
+		err = r.Scan(&m.Seq, &m.ID, &m.Sender.ID, &m.Sender.Name, &m.Sender.Automated, &m.Sender.Self, &m.Sender.Admin, &m.Text, &m.Images, &m.Files, &m.ReplyTo, &m.Quote, &sent)
 		m.SentAt = time.Unix(sent, 0)
 		return m, err
-	}, `SELECT seq, id, sender_id, sender_name, automated, self, admin, text, images, reply_to,
-		COALESCE((SELECT CASE WHEN q.self THEN '你' ELSE q.sender_name END || '：' || q.text || CASE WHEN q.images = '' THEN '' ELSE '［图片：' || q.images || '］' END
+	}, `SELECT seq, id, sender_id, sender_name, automated, self, admin, text, images, files, reply_to,
+		COALESCE((SELECT CASE WHEN q.self THEN '你' ELSE q.sender_name END || '：' || q.text ||
+			CASE WHEN q.images = '' THEN '' ELSE '［图片：' || q.images || '］' END ||
+			CASE WHEN q.files = '' THEN '' ELSE '［文件：' || q.files || '］' END
 			FROM chat_messages q WHERE q.site_id = m.site_id AND q.room_id = m.room_id AND q.id = m.reply_to), m.quote), sent_at
 		FROM chat_messages m WHERE site_id = ? AND room_id = ? ORDER BY seq DESC LIMIT ?`, siteID, roomID, limit)
 	slices.Reverse(list)

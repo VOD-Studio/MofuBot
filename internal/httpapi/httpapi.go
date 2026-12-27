@@ -297,7 +297,7 @@ func (s *Server) siteRoutes() {
 	})
 	handle("POST /v1/site/chat", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
 		var in protocol.ChatIncoming
-		if !decode(w, r, 32<<20, &in) {
+		if !decode(w, r, 64<<20, &in) {
 			return
 		}
 		if strings.HasPrefix(in.Room.ID, chat.ExternalPrefix) {
