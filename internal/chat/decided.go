@@ -131,5 +131,5 @@ func (s *Service) asked(ctx context.Context, siteID, roomID string, messages []M
 		}
 		b.WriteByte('\n')
 	}
-	return b.String() + "</代办>\n已经办好的不要再提出。还在等的请决定的人点卡片，只在聊天里说同意不算，也不要再发一张。"
+	return b.String() + "</代办>\n办好的只有「」里写的那一项，不等于对方要的整件事，你以前说错了就更正。已经办好的不要再提出。还在等的请决定的人点卡片，只在聊天里说同意不算，也不要再发一张。"
 }

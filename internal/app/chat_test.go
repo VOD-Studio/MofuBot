@@ -467,6 +467,9 @@ func TestChatReportsWhatWasDecided(t *testing.T) {
 	if m := r.next(); m.Text != "下好单啦" {
 		t.Fatalf("同意之后应回来说一声：%+v", m)
 	}
+	if seen := r.model.lastMessages(); !strings.Contains(seen, "其余的都还没有做") {
+		t.Errorf("应说明只办了卡片上的这一项：%s", seen)
+	}
 	if seen := r.model.lastMessages(); !strings.Contains(seen, "A-17") || strings.Contains(seen, `"name":"place_order"`) {
 		t.Errorf("应知道结果，且不能再提出操作：%s", seen)
 	}
