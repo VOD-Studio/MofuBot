@@ -13,6 +13,8 @@ export interface GrantFunction {
 export interface GrantRoom {
 	id: string;
 	name: string;
+	/** 本群申请的答复期限，没有待答复的申请或网站没有提供时省略 */
+	pending_until?: string;
 }
 export interface GrantTicket {
 	status: "pending" | "approved" | "rejected" | "withdrawn" | "expired";
@@ -20,6 +22,12 @@ export interface GrantTicket {
 	reason?: string;
 	created_at: string;
 	expires_at: string;
+	/** 发起申请的人显示的名字 */
+	requested_by?: string;
+	/** 此前获准会接着办原来的事 */
+	continue_until?: string;
+	/** 被拒绝后可以再次申请的时间 */
+	retry_at?: string;
 }
 /** 一个互通的网站，以及机器人在那里的权限 */
 export interface GrantSite {

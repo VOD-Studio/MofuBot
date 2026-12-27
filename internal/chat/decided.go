@@ -119,7 +119,7 @@ func (s *Service) asked(ctx context.Context, siteID, roomID string, messages []M
 		fmt.Fprintf(&b, "提出「%s」：", a.Title)
 		switch {
 		case a.Waiting(now):
-			b.WriteString("还在等" + a.By() + "点卡片上的“同意”")
+			b.WriteString("还在等" + a.By() + "在卡片上答复")
 		case a.Status == protocol.ResultConfirmation:
 			b.WriteString("卡片已经过期，没有收到" + a.By() + "的决定")
 		case a.Status == protocol.ResultOK:

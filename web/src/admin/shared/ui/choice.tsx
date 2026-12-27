@@ -31,12 +31,28 @@ export function Choice({
 	options,
 	placeholder,
 	label,
-}: Value<string> & { options: Option[]; placeholder?: string; label?: string }) {
+	tall,
+}: Value<string> & {
+	options: Option[];
+	placeholder?: string;
+	label?: string;
+	/** 框高一些，名称太长时换行，选中项的 note 也显示在框里 */
+	tall?: boolean;
+}) {
 	const groups = Map.groupBy(options, (o) => o.group ?? "");
+	const note = tall && options.find((o) => o.value === value)?.note;
 	return (
 		<Select value={placeholder && !value ? "" : value || NONE} onValueChange={(v) => onChange(v === NONE ? "" : v)}>
-			<SelectTrigger {...useField()} aria-label={label}>
+			<SelectTrigger
+				{...useField()}
+				aria-label={label}
+				className={cn(
+					tall &&
+						"wrap-anywhere whitespace-normal py-2 text-[17px] data-[size=default]:h-auto data-[size=default]:min-h-13 *:data-[slot=select-value]:line-clamp-none *:data-[slot=select-value]:flex-1",
+				)}
+			>
 				<SelectValue placeholder={placeholder} />
+				{note}
 			</SelectTrigger>
 			<SelectContent>
 				{[...groups].map(([group, list]) => (

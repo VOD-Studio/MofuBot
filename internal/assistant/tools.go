@@ -616,7 +616,7 @@ func (r *run) askedAlready(ctx context.Context, f protocol.Function, args json.R
 		}
 		switch {
 		case a.Waiting(now):
-			return "这件事已经发过确认卡片，还在等" + a.By() + "点“同意”，没有再发一张。只在聊天里说同意不算，要点那张卡片上的按钮", nil
+			return "这件事已经发过确认卡片，还在等" + a.By() + "在卡片上答复，没有再发一张。只在聊天里说同意不算，要在那张卡片上点按钮", nil
 		case a.Status == protocol.ResultOK && now.Sub(a.CreatedAt) < justDone && a.MessageID == r.asker.MessageID:
 			return "这件事刚刚已经办好，没有再提出一次", nil
 		}

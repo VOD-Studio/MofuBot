@@ -20,12 +20,12 @@ func TestGrantsAtOtherSites(t *testing.T) {
 			if want.Site == "closed.example" {
 				return nil, &protocol.Error{Code: "peer_not_allowed", Message: "对方没有开放权限"}
 			}
+			until := time.Now().Add(time.Hour)
 			if want.Action == protocol.GrantsRoom {
-				until := time.Now().Add(time.Hour)
 				return []protocol.GrantSite{{
 					ID: "b.example", Name: "小镇广播", RoomID: "r1",
 					Functions: []protocol.GrantFunction{{Name: "member.kick", Title: "移出成员", Granted: true, ExpiresAt: &until}},
-					Request:   &protocol.GrantTicket{Status: protocol.GrantPending, Functions: []string{"post.create"}, ExpiresAt: until},
+					Request:   &protocol.GrantTicket{Status: protocol.GrantPending, Functions: []string{"post.create"}, ExpiresAt: until, RequestedBy: "阿禾", RetryAt: &until},
 				}}, nil
 			}
 			if want.Action != protocol.GrantsList {
@@ -33,7 +33,7 @@ func TestGrantsAtOtherSites(t *testing.T) {
 			}
 			return []protocol.GrantSite{{
 				ID: "b.example", Name: "小镇广播",
-				Rooms:     []protocol.GrantRoom{{ID: "r1", Name: "花友群"}},
+				Rooms:     []protocol.GrantRoom{{ID: "r1", Name: "花友群", PendingUntil: &until}},
 				Functions: []protocol.GrantFunction{{Name: "member.kick", Title: "移出成员", Granted: true, Permanent: true}, {Name: "post.create", Title: "发公告", Confirm: true, SiteOnly: true}},
 				Request:   &protocol.GrantTicket{Status: protocol.GrantPending, Functions: []string{"post.create"}, Reason: "帮忙", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)},
 			}}, nil
@@ -50,12 +50,12 @@ func TestGrantsAtOtherSites(t *testing.T) {
 	if want := <-asked; want.Action != protocol.GrantsList || want.ID == "" {
 		t.Errorf("%+v", want)
 	}
-	if s := list.Sites[0]; len(s.Rooms) != 1 || s.Rooms[0].ID != "r1" || !s.Functions[0].Permanent || !s.Functions[1].SiteOnly {
+	if s := list.Sites[0]; len(s.Rooms) != 1 || s.Rooms[0].ID != "r1" || s.Rooms[0].PendingUntil == nil || !s.Functions[0].Permanent || !s.Functions[1].SiteOnly {
 		t.Fatalf("全站权限应带群列表、期限和范围：%+v", s)
 	}
 	roomPath := base + "/b.example/rooms/"
 	var room protocol.GrantSite
-	if code := r.admin("GET", roomPath+"r1", nil, &room); code != http.StatusOK || room.RoomID != "r1" || len(room.Functions) != 1 || room.Functions[0].ExpiresAt == nil || room.Request == nil {
+	if code := r.admin("GET", roomPath+"r1", nil, &room); code != http.StatusOK || room.RoomID != "r1" || len(room.Functions) != 1 || room.Functions[0].ExpiresAt == nil || room.Request == nil || room.Request.RequestedBy != "阿禾" || room.Request.RetryAt == nil {
 		t.Fatalf("应返回本群的实际权限和申请：%d %+v", code, room)
 	}
 	if want := <-asked; want.Action != protocol.GrantsRoom || want.RoomID != "r1" || want.Site != "b.example" {
