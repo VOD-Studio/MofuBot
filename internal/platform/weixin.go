@@ -57,7 +57,7 @@ func newWeixin(config map[string]string, version string) *weixin {
 	return w
 }
 
-func (w *weixin) abilities() abilities { return abilities{Pictures: true} }
+func (w *weixin) abilities() abilities { return abilities{Pictures: true, Files: true} }
 
 func (w *weixin) reachable(room string) bool {
 	w.mu.Lock()
@@ -97,6 +97,11 @@ type wxItem struct {
 	Voice *struct {
 		Text string `json:"text"`
 	} `json:"voice_item,omitempty"`
+	File *struct {
+		Media wxMedia `json:"media"`
+		Name  string  `json:"file_name,omitempty"`
+		Len   string  `json:"len,omitempty"`
+	} `json:"file_item,omitempty"`
 	Quote *struct {
 		ID   wxID    `json:"svr_id"`
 		Item *wxItem `json:"message_item"`
@@ -267,6 +272,26 @@ func (w *weixin) take(ctx context.Context, h host, m wxMessage) error {
 			in.Message.Text += "［语音内容：" + v.Voice.Text + "］"
 		case v.Type == wxVoice:
 			in.Message.Text += "［语音］"
+		case v.Type == wxFile && v.File != nil:
+			name := strings.TrimSpace(v.File.Name)
+			label := "［文件］"
+			if name != "" {
+				label = "［文件：" + protocol.CleanFileName(name) + "］"
+			}
+			size, _ := strconv.ParseInt(v.File.Len, 10, 64)
+			if len(in.Message.Files) < protocol.MaxChatFiles && size <= maxMedia && (v.File.Media.URL != "" || v.File.Media.Param != "") {
+				data, err := w.fetch(ctx, v.File.Media, v.File.Media.Key)
+				if err != nil {
+					slog.Warn("取回微信文件失败", "error", err)
+					in.Message.Text += label
+				} else if len(data) > 0 {
+					in.Message.Files = append(in.Message.Files, protocol.NewChatFile(name, detectMIME(name, data), data))
+				} else {
+					in.Message.Text += label
+				}
+			} else {
+				in.Message.Text += label
+			}
 		case v.Type == wxFile:
 			in.Message.Text += "［文件］"
 		case v.Type == wxVideo:
@@ -278,7 +303,7 @@ func (w *weixin) take(ctx context.Context, h host, m wxMessage) error {
 		w.contexts[m.From] = m.Context
 		w.mu.Unlock()
 	}
-	if in.Message.ID == "" || (strings.TrimSpace(in.Message.Text) == "" && len(in.Message.Images) == 0) {
+	if in.Message.ID == "" || (strings.TrimSpace(in.Message.Text) == "" && len(in.Message.Images) == 0 && len(in.Message.Files) == 0) {
 		return nil
 	}
 	return h.receive(ctx, in)
@@ -321,12 +346,18 @@ func (w *weixin) send(ctx context.Context, out outgoing) (string, error) {
 		return "", w.typing(ctx, out.RoomID, token)
 	}
 	var item map[string]any
-	if image := out.Sticker + out.Image; image != "" {
+	switch {
+	case out.File != nil:
 		var err error
-		if item, err = w.upload(ctx, out.RoomID, image); err != nil {
+		if item, err = w.uploadFile(ctx, out.RoomID, *out.File); err != nil {
 			return "", err
 		}
-	} else {
+	case out.Sticker+out.Image != "":
+		var err error
+		if item, err = w.uploadImage(ctx, out.RoomID, out.Sticker+out.Image); err != nil {
+			return "", err
+		}
+	default:
 		item = map[string]any{"type": wxText, "text_item": map[string]string{"text": out.plain()}}
 	}
 	var sent struct {
@@ -367,17 +398,48 @@ func (w *weixin) typing(ctx context.Context, person, token string) error {
 	return errors.Join(err, status.err())
 }
 
-// upload 加密上传一张图片，返回消息里的写法。
-func (w *weixin) upload(ctx context.Context, person, address string) (map[string]any, error) {
+// uploadImage 加密上传一张图片，返回消息里的写法。
+func (w *weixin) uploadImage(ctx context.Context, person, address string) (map[string]any, error) {
 	_, data, err := decode(address)
 	if err != nil {
 		return nil, err
 	}
+	media, _, sealedLen, err := w.uploadMedia(ctx, person, 1, data)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"type": wxImage, "image_item": map[string]any{
+		"media":    media,
+		"mid_size": sealedLen,
+	}}, nil
+}
+
+// uploadFile 加密上传一个文件，返回消息里的写法。
+func (w *weixin) uploadFile(ctx context.Context, person string, f protocol.ChatFile) (map[string]any, error) {
+	name, _, data, err := f.Decode()
+	if err != nil {
+		return nil, err
+	}
+	media, sumHex, _, err := w.uploadMedia(ctx, person, 3, data)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"type": wxFile, "file_item": map[string]any{
+		"media":     media,
+		"file_name": name,
+		"md5":       sumHex,
+		"len":       strconv.Itoa(len(data)),
+	}}, nil
+}
+
+// uploadMedia 按微信协议加密上传附件（mediaType：1 为图片，3 为文件）。
+func (w *weixin) uploadMedia(ctx context.Context, person string, mediaType int, data []byte) (media wxMedia, sumHex string, sealedLen int, err error) {
 	var key, name [16]byte
 	_, _ = rand.Read(key[:])
 	_, _ = rand.Read(name[:])
 	sealed := sealECB(key[:], data)
 	sum := md5.Sum(data) // #nosec G401 -- 接口要求的校验值
+	sumHex = hex.EncodeToString(sum[:])
 	file := hex.EncodeToString(name[:])
 	var to struct {
 		wxStatus
@@ -385,34 +447,35 @@ func (w *weixin) upload(ctx context.Context, person, address string) (map[string
 		URL   string `json:"upload_full_url"`
 	}
 	if err := w.call(ctx, "getuploadurl", map[string]any{
-		"filekey": file, "media_type": 1, "to_user_id": person, "rawsize": len(data), "rawfilemd5": hex.EncodeToString(sum[:]),
+		"filekey": file, "media_type": mediaType, "to_user_id": person, "rawsize": len(data), "rawfilemd5": sumHex,
 		"filesize": len(sealed), "no_need_thumb": true, "aeskey": hex.EncodeToString(key[:]),
 	}, &to); err != nil {
-		return nil, err
+		return wxMedia{}, "", 0, err
 	}
 	if err := to.err(); err != nil {
-		return nil, err
+		return wxMedia{}, "", 0, err
 	}
 	if to.URL == "" {
 		to.URL = w.cdn + "/upload?encrypted_query_param=" + url.QueryEscape(to.Param) + "&filekey=" + file
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, to.URL, bytes.NewReader(sealed))
 	if err != nil {
-		return nil, errors.New("上传地址无效")
+		return wxMedia{}, "", 0, errors.New("上传地址无效")
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 	header, err := do(req, nil)
 	if err != nil {
-		return nil, err
+		return wxMedia{}, "", 0, err
 	}
 	param := header.Get("X-Encrypted-Param")
 	if param == "" {
-		return nil, errors.New("上传图片后没有得到地址")
+		if mediaType == 1 {
+			return wxMedia{}, "", 0, errors.New("上传图片后没有得到地址")
+		}
+		return wxMedia{}, "", 0, errors.New("上传文件后没有得到地址")
 	}
-	return map[string]any{"type": wxImage, "image_item": map[string]any{
-		"media":    wxMedia{Param: param, Key: base64.StdEncoding.EncodeToString([]byte(hex.EncodeToString(key[:]))), Encrypt: 1},
-		"mid_size": len(sealed),
-	}}, nil
+	media = wxMedia{Param: param, Key: base64.StdEncoding.EncodeToString([]byte(hex.EncodeToString(key[:]))), Encrypt: 1}
+	return media, sumHex, len(sealed), nil
 }
 
 // sealECB 与 openECB 是接口规定的 AES-128-ECB 加 PKCS#7 填充，标准库不直接提供。

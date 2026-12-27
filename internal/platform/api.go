@@ -12,7 +12,9 @@ type api struct {
 	broker *broker.Broker
 }
 
-func (a *api) abilities() abilities { return abilities{Pictures: true, Voice: true, Groups: true} }
+func (a *api) abilities() abilities {
+	return abilities{Pictures: true, Voice: true, Files: true, Groups: true}
+}
 
 func (a *api) reachable(string) bool { return a.broker.Online(a.id) }
 

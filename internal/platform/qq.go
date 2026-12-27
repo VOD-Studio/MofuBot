@@ -75,7 +75,7 @@ func newQQ(config map[string]string) *qq {
 	return q
 }
 
-func (q *qq) abilities() abilities { return abilities{Pictures: true, Groups: true} }
+func (q *qq) abilities() abilities { return abilities{Pictures: true, Files: true, Groups: true} }
 
 func (q *qq) reachable(room string) bool {
 	q.mu.Lock()
@@ -282,8 +282,10 @@ type qqMessage struct {
 		You bool `json:"is_you"`
 	} `json:"mentions"`
 	Attachments []struct {
-		Type string `json:"content_type"`
-		URL  string `json:"url"`
+		Type     string `json:"content_type"`
+		URL      string `json:"url"`
+		Filename string `json:"filename"`
+		Size     int64  `json:"size"`
 		// Text 是平台识别出来的语音内容。
 		Text string `json:"asr_refer_text"`
 		Wav  string `json:"voice_wav_url"`
@@ -347,9 +349,9 @@ func (q *qq) dispatch(ctx context.Context, h host, f qqFrame) error {
 		in.Room.Name = in.Message.Sender.Name
 	}
 	for _, a := range m.Attachments {
-		q.attach(ctx, a.Type, a.URL, a.Wav, a.Text, &in.Message)
+		q.attach(ctx, a.Type, a.URL, a.Filename, a.Size, a.Wav, a.Text, &in.Message)
 	}
-	if in.Message.Text == "" && len(in.Message.Images) == 0 && in.Message.Voice == "" {
+	if in.Message.Text == "" && len(in.Message.Images) == 0 && len(in.Message.Files) == 0 && in.Message.Voice == "" {
 		if !in.Message.Mentioned && !in.Room.Direct {
 			return nil
 		}
@@ -368,7 +370,7 @@ func (q *qq) dispatch(ctx context.Context, h host, f qqFrame) error {
 	return h.receive(ctx, in)
 }
 
-func (q *qq) attach(ctx context.Context, kind, address, wav, heard string, out *protocol.ChatMessage) {
+func (q *qq) attach(ctx context.Context, kind, address, filename string, size int64, wav, heard string, out *protocol.ChatMessage) {
 	if strings.HasPrefix(address, "//") {
 		address = "https:" + address
 	}
@@ -392,7 +394,26 @@ func (q *qq) attach(ctx context.Context, kind, address, wav, heard string, out *
 		}
 		out.Text += "［语音］"
 	default:
-		out.Text += "［文件］"
+		name := strings.TrimSpace(filename)
+		label := "［文件］"
+		if name != "" {
+			label = "［文件：" + protocol.CleanFileName(name) + "］"
+		}
+		if address != "" && len(out.Files) < protocol.MaxChatFiles && size <= maxMedia {
+			data, err := download(ctx, address)
+			if err == nil && len(data) > 0 {
+				mime := kind
+				if mime == "" || mime == "file" {
+					mime = detectMIME(name, data)
+				}
+				out.Files = append(out.Files, protocol.NewChatFile(name, mime, data))
+				return
+			}
+			if err != nil {
+				slog.Warn("取回 QQ 文件失败", "error", err)
+			}
+		}
+		out.Text += label
 	}
 }
 
@@ -403,6 +424,9 @@ func (q *qq) send(ctx context.Context, out outgoing) (string, error) {
 	path, err := qqPath(out.RoomID)
 	if err != nil {
 		return "", err
+	}
+	if out.File != nil {
+		return q.sendFile(ctx, out.RoomID, path, *out.File)
 	}
 	if image := out.Sticker + out.Image; image != "" {
 		return q.sendPicture(ctx, out.RoomID, path, image)
@@ -469,6 +493,31 @@ func (q *qq) sendPicture(ctx context.Context, room, path, address string) (strin
 		Info string `json:"file_info"`
 	}
 	if err := q.call(ctx, http.MethodPost, path+"/files", map[string]any{"file_type": 1, "file_data": base64.StdEncoding.EncodeToString(data), "srv_send_msg": false}, &file); err != nil {
+		return "", err
+	}
+	return q.reply(ctx, room, path, map[string]any{"msg_type": 7, "media": map[string]string{"file_info": file.Info}})
+}
+
+// qqMaxFile 是 QQ 官方接口通过 file_data 直接上传文件的大小上限。
+const qqMaxFile = 5 << 20
+
+func (q *qq) sendFile(ctx context.Context, room, path string, f protocol.ChatFile) (string, error) {
+	name, _, data, err := f.Decode()
+	if err != nil {
+		return "", err
+	}
+	if len(data) > qqMaxFile {
+		return "", errors.New("QQ 只能发送 5 MB 以内的文件")
+	}
+	var file struct {
+		Info string `json:"file_info"`
+	}
+	if err := q.call(ctx, http.MethodPost, path+"/files", map[string]any{
+		"file_type":    4,
+		"file_name":    name,
+		"file_data":    base64.StdEncoding.EncodeToString(data),
+		"srv_send_msg": false,
+	}, &file); err != nil {
 		return "", err
 	}
 	return q.reply(ctx, room, path, map[string]any{"msg_type": 7, "media": map[string]string{"file_info": file.Info}})

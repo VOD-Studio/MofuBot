@@ -41,12 +41,24 @@ func TestWeixin(t *testing.T) {
 		}
 	})
 	reply("sendmessage", func(in map[string]any) string { sent <- in["msg"].(map[string]any); return `{"message_id":99}` })
-	reply("getuploadurl", func(map[string]any) string { return `{"upload_param":"up"}` })
+	var uploadTypes []int
+	reply("getuploadurl", func(in map[string]any) string {
+		if mt, ok := in["media_type"].(float64); ok {
+			uploadTypes = append(uploadTypes, int(mt))
+		}
+		return `{"upload_param":"up"}`
+	})
 	mux.HandleFunc("POST /upload", func(w http.ResponseWriter, r *http.Request) {
 		uploaded, _ = io.ReadAll(r.Body)
 		w.Header().Set("x-encrypted-param", "down")
 	})
-	mux.HandleFunc("GET /download", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(sealECB(key, image)) })
+	mux.HandleFunc("GET /download", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("encrypted_query_param") == "docp" {
+			_, _ = w.Write(sealECB(key, []byte("weixin file content")))
+			return
+		}
+		_, _ = w.Write(sealECB(key, image))
+	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 
@@ -59,12 +71,15 @@ func TestWeixin(t *testing.T) {
 	go func() { stopped <- w.run(ctx, box.host()) }()
 	// 编号超过了浮点数能精确表示的范围。
 	updates <- `{"get_updates_buf":"c1%.0s","msgs":[{"message_id":9007199254740993,"from_user_id":"abcd1234@im.wechat","message_type":1,"context_token":"ctx","create_time_ms":1767225600000,
-		"item_list":[{"type":1,"text_item":{"text":"你好"}},{"type":2,"image_item":{"aeskey":"` + hex.EncodeToString(key) + `","media":{"encrypt_query_param":"p"}}},{"type":3,"voice_item":{"text":"晚上吃什么"}}]},
+		"item_list":[{"type":1,"text_item":{"text":"你好"}},{"type":2,"image_item":{"aeskey":"` + hex.EncodeToString(key) + `","media":{"encrypt_query_param":"p"}}},{"type":3,"voice_item":{"text":"晚上吃什么"}},{"type":4,"file_item":{"file_name":"notes.txt","len":"19","media":{"encrypt_query_param":"docp","aes_key":"` + base64.StdEncoding.EncodeToString([]byte(hex.EncodeToString(key))) + `"}}}]},
 		{"message_id":2,"from_user_id":"bot","message_type":2,"item_list":[{"type":1,"text_item":{"text":"自己的话"}}]}]}`
 	next(t, box.ready)
 	in := next(t, box.messages)
-	if in.Message.ID != "9007199254740993" || !in.Room.Direct || in.Message.Text != "你好［语音内容：晚上吃什么］" || len(in.Message.Images) != 1 || !strings.HasSuffix(in.Message.Images[0], pixel) {
+	if in.Message.ID != "9007199254740993" || !in.Room.Direct || in.Message.Text != "你好［语音内容：晚上吃什么］" || len(in.Message.Images) != 1 || !strings.HasSuffix(in.Message.Images[0], pixel) || len(in.Message.Files) != 1 {
 		t.Fatalf("转换不正确：%+v", in)
+	}
+	if name, _, data, err := in.Message.Files[0].Decode(); err != nil || name != "notes.txt" || string(data) != "weixin file content" {
+		t.Fatalf("微信文件解码不正确：name=%q data=%q err=%v", name, data, err)
 	}
 	room := in.Room.ID
 	if !w.reachable(room) || w.reachable("stranger") {
@@ -84,6 +99,18 @@ func TestWeixin(t *testing.T) {
 	raw, _ := hex.DecodeString(string(encoded))
 	if plain, err := openECB(raw, uploaded); err != nil || string(plain) != string(image) || media["encrypt_query_param"] != "down" {
 		t.Error("对方无法解开图片", err)
+	}
+
+	outFile := protocol.NewChatFile("reply.csv", "text/csv", []byte("a,b\n1,2\n"))
+	if _, err := w.send(ctx, outgoing{ChatOutgoing: protocol.ChatOutgoing{RoomID: room, File: &outFile}}); err != nil {
+		t.Fatal(err)
+	}
+	fileItem := next(t, sent)["item_list"].([]any)[0].(map[string]any)["file_item"].(map[string]any)
+	fileMedia := fileItem["media"].(map[string]any)
+	encodedFileKey, _ := base64.StdEncoding.DecodeString(fileMedia["aes_key"].(string))
+	rawFileKey, _ := hex.DecodeString(string(encodedFileKey))
+	if plain, err := openECB(rawFileKey, uploaded); err != nil || string(plain) != "a,b\n1,2\n" || fileItem["file_name"] != "reply.csv" || fileItem["len"] != "8" || len(uploadTypes) < 2 || uploadTypes[1] != 3 {
+		t.Errorf("微信文件发送不正确：item=%+v types=%v err=%v", fileItem, uploadTypes, err)
 	}
 
 	// 重启后从保存的位置继续，仍能回复之前的人。

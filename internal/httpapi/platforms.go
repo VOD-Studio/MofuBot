@@ -13,7 +13,7 @@ import (
 func (s *Server) platformRoutes() {
 	s.mux.HandleFunc("POST /v1/platform/chat", func(w http.ResponseWriter, r *http.Request) {
 		var in protocol.ChatIncoming
-		if decode(w, r, 32<<20, &in) {
+		if decode(w, r, 64<<20, &in) {
 			respond(w, r, nil, s.Platforms.Accept(r.Context(), bearer(r), in))
 		}
 	})
