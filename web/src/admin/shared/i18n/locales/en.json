@@ -1178,7 +1178,13 @@
 		"新增 {0}": "{0} new",
 		"已经有": "Already here",
 		"已经导入": "Imported",
-		"导入选中的": "Import selected"
+		"导入选中的": "Import selected",
+		"{0} 个来源": "{0} {0|source|sources}",
+		"{0} 个": "{0}",
+		"这 7 天 {0}": "{0} in 7 days",
+		"今天 {0} 条出错": "{0} {0|error|errors} today",
+		"今天正常": "No errors today",
+		"{0} 备份过": "Backed up {0}"
 	},
 	"server": {
 		"无法确定当前网站或对话": "Could not identify the current site or conversation.",
