@@ -13,6 +13,7 @@ import { Icon, type IconName } from "#admin/shared/ui/icon.tsx";
 import { LanguagePicker } from "#admin/shared/ui/LanguagePicker.tsx";
 import { Thumb } from "#admin/shared/ui/segment.tsx";
 import logo from "../../../../logo/logo-sticker.svg";
+import { MORE, MoreList } from "./More.tsx";
 
 export const PAGES = [
 	{ to: "/", label: "概览", icon: "home" },
@@ -24,28 +25,6 @@ export const PAGES = [
 ] as const satisfies { to: string; label: string; icon: IconName; gap?: boolean }[];
 /** 从第一个栏目开始看。不写明时会沿用现在地址里的栏目 */
 export const FIRST = { tab: undefined, robot: undefined };
-/** 手机底部放不下的，收进“更多”，直接列出里面的栏目 */
-const MORE = {
-	skills: {
-		to: "/skills/{-$tab}",
-		label: "能力",
-		tabs: {
-			models: { label: "模型", icon: "model" },
-			tools: { label: "联网与工具", icon: "web" },
-			agents: { label: "智能体", icon: "program" },
-			plugins: { label: "插件", icon: "plugin" },
-		},
-	},
-	system: {
-		to: "/system/{-$tab}",
-		label: "系统",
-		tabs: {
-			usage: { label: "用量", icon: "usage" },
-			logs: { label: "日志", icon: "doc" },
-			care: { label: "维护", icon: "toolbox" },
-		},
-	},
-} as const satisfies Record<string, { to: string; label: string; tabs: Record<string, { label: string; icon: IconName }> }>;
 /** 这个地址属于哪个页面，网站和平台的设置都算在渠道里 */
 const pageOf = (path: string) => PAGES.find(({ to }) => to !== "/" && path.startsWith(to.replace(/\/\{.*/, "")))?.to ?? "/";
 
@@ -87,26 +66,8 @@ function BottomBar({ page }: { page: string }) {
 					<SheetHeader className="p-6 pb-0">
 						<SheetTitle>更多</SheetTitle>
 					</SheetHeader>
-					<div className="flex flex-col gap-5 overflow-y-auto px-5 pb-[max(--spacing(6),env(safe-area-inset-bottom))]">
-						{groups.map(({ to, label, tabs }) => (
-							<section key={to} aria-label={label} className="flex flex-col gap-2">
-								<h3 className="font-cute text-xl">{label}</h3>
-								<div className="grid grid-cols-2 gap-2.5">
-									{Object.entries(tabs).map(([tab, { label, icon }]) => (
-										<Link
-											key={tab}
-											to={to}
-											params={{ tab }}
-											onClick={() => setMore(false)}
-											className="flex h-15 items-center gap-2 rounded-3xl bg-sky px-3.5 font-cute text-lg"
-										>
-											<Icon name={icon} size={38} />
-											{label}
-										</Link>
-									))}
-								</div>
-							</section>
-						))}
+					<div className="flex flex-col gap-3.5 overflow-y-auto px-5 pb-[max(--spacing(6),env(safe-area-inset-bottom))]">
+						<MoreList onPick={() => setMore(false)} />
 						<div className="flex items-center gap-3">
 							<LanguagePicker className="flex-1" />
 							<Button kind="plain" icon="power" onClick={signOut}>
