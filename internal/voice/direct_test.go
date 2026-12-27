@@ -185,3 +185,38 @@ func TestBuildDirectionPluginEmphasisAndMaxOneEvent(t *testing.T) {
 		t.Errorf("单句最多只应放行 1 个声音事件：%+v", dir.Events)
 	}
 }
+
+func TestVoiceTracesRingBuffer(t *testing.T) {
+	svc := &Service{}
+	base := time.Date(2026, 12, 27, 19, 0, 0, 0, time.UTC)
+	for i := range keepTraces + 5 {
+		site := "site-a"
+		if i%2 == 1 {
+			site = "site-b"
+		}
+		svc.recordTrace(false, VoiceTrace{
+			At:          base.Add(time.Duration(i) * time.Second),
+			SiteID:      site,
+			Performance: "hum",
+			Sources:     []string{"mood"},
+		})
+	}
+	// 私聊记录绝不进入站点诊断环。
+	svc.recordTrace(true, VoiceTrace{
+		At:           base.Add(time.Hour),
+		SiteID:       "site-a",
+		Instructions: "私聊内容绝不能出现",
+	})
+	all := svc.Traces("")
+	if len(all) != keepTraces {
+		t.Fatalf("应保留最近 %d 条公开记录，实际 %d", keepTraces, len(all))
+	}
+	if !all[0].At.After(all[len(all)-1].At) {
+		t.Fatalf("Traces 应按新到旧排列：首=%v 尾=%v", all[0].At, all[len(all)-1].At)
+	}
+	for _, tr := range svc.Traces("site-a") {
+		if tr.SiteID != "site-a" || strings.Contains(tr.Instructions, "私聊") {
+			t.Fatalf("站点过滤或隐私脱敏失效：%+v", tr)
+		}
+	}
+}

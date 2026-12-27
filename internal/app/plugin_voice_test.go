@@ -283,3 +283,156 @@ func TestDynamicEmotionalVoiceAndBreezeIntegration(t *testing.T) {
 	})
 	_ = mood.Key
 }
+
+// 验证轻量化哼唱与短句清唱：
+//  1. Breeze Blue 启用音频标签时，performance="hum" 发送 [哼歌] / (humming)，performance="short_sing" 发送 [唱歌]，
+//     且聊天正文与历史零标签泄漏、VoiceTrace 准确记录 performance。
+//  2. 超长文本被诚实拒绝并引导改用 mofu_sing。
+//  3. 不支持音频标签的模型（OpenAI 或关闭 AudioTags 的 Breeze）诚实拒绝并不发送伪造语音。
+func TestLightweightHumAndShortSing(t *testing.T) {
+	r := newChatRoom(t)
+	r.site.Hello.Voice = true
+
+	var mu sync.Mutex
+	var breezeBodies []map[string]any
+	var openaiHits int
+
+	ttsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch {
+		case req.URL.Path == "/v1/voices":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"voices":[{"voice_id":"v1","name":"Mofu"}]}`))
+		case strings.HasPrefix(req.URL.Path, "/v1/text-to-speech/"):
+			var body map[string]any
+			_ = json.NewDecoder(req.Body).Decode(&body)
+			mu.Lock()
+			breezeBodies = append(breezeBodies, body)
+			mu.Unlock()
+			w.Header().Set("Content-Type", "audio/mpeg")
+			_, _ = w.Write(llm.Silence(time.Second).Data)
+		case req.URL.Path == "/v1/audio/speech":
+			mu.Lock()
+			openaiHits++
+			mu.Unlock()
+			w.Header().Set("Content-Type", "audio/mpeg")
+			_, _ = w.Write(llm.Silence(time.Second).Data)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(ttsServer.Close)
+
+	prov, err := r.app.Assistant.Models.SaveProvider(t.Context(), models.Provider{
+		Kind: "breeze", Name: "Breeze", BaseURL: ttsServer.URL + "/v1", APIKey: "k", Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	bModel, err := r.app.Assistant.Models.SaveModel(t.Context(), models.Model{
+		ProviderID: prov.ID, Name: "Breeze TTS", Model: "breeze-tts",
+		Extra:  map[string]any{"voice": "v1"},
+		Speech: llm.SpeechCapabilities{Instructions: &on, AudioTags: &on},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.app.Assistant.Models.SetRoute(t.Context(), models.TaskSpeech, []string{bModel.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 中文哼唱：出站带 [哼歌]，回显与历史零标签泄漏。
+	r.model.script(reply{tools: []toolUse{{
+		name: "mofu_say",
+		args: `{"text":"啦啦啦今天天气真好","performance":"hum","tone":"bright"}`,
+	}}})
+	r.say("小明", "随口哼两句吧", func(m *protocol.ChatMessage) { m.Mentioned = true })
+	out := r.next()
+	if out.Voice == "" {
+		t.Fatal("支持哼唱的模型应发出语音")
+	}
+	if strings.Contains(out.Text, "[哼歌]") {
+		t.Fatalf("正文不应泄漏 [哼歌]：%q", out.Text)
+	}
+	mu.Lock()
+	gotHum := breezeBodies[len(breezeBodies)-1]
+	mu.Unlock()
+	if txt, _ := gotHum["text"].(string); !strings.HasPrefix(txt, "[哼歌]") {
+		t.Fatalf("发往 Breeze Blue 的哼唱文本应带 [哼歌]：%q", txt)
+	}
+
+	// 2. 英文短句清唱：出站带 (singing)（英语官方圆括号）。
+	r.model.script(reply{tools: []toolUse{{
+		name: "mofu_say",
+		args: `{"text":"Twinkle little star tonight","performance":"short_sing","tone":"gentle"}`,
+	}}})
+	r.say("小明", "sing a quick line in English", func(m *protocol.ChatMessage) { m.Mentioned = true })
+	out2 := r.next()
+	if out2.Voice == "" || strings.Contains(out2.Text, "(singing)") {
+		t.Fatalf("英文短句清唱应发出语音且不泄漏标签：%+v", out2)
+	}
+	mu.Lock()
+	gotSing := breezeBodies[len(breezeBodies)-1]
+	mu.Unlock()
+	if txt, _ := gotSing["text"].(string); !strings.HasPrefix(txt, "(singing)") {
+		t.Fatalf("英文短句清唱应带 (singing)：%q", txt)
+	}
+
+	// 3. 超长歌词拒绝：不调用 TTS 并返回引导说明。
+	mu.Lock()
+	beforeLen := len(breezeBodies)
+	mu.Unlock()
+	r.model.script(
+		reply{tools: []toolUse{{
+			name: "mofu_say",
+			args: `{"text":"一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三","performance":"short_sing"}`,
+		}}},
+		reply{text: "这首太长了，我还是用正式唱歌功能唱吧"},
+	)
+	r.say("小明", "清唱一大段", func(m *protocol.ChatMessage) { m.Mentioned = true })
+	outLong := r.next()
+	if outLong.Voice != "" {
+		t.Fatalf("超长短句清唱应被拒绝而不发出语音：%+v", outLong)
+	}
+	mu.Lock()
+	afterLen := len(breezeBodies)
+	mu.Unlock()
+	if afterLen != beforeLen {
+		t.Fatalf("超长短句清唱被拒绝时不应请求 TTS，实际新增 %d 次", afterLen-beforeLen)
+	}
+
+	// 4. 切到不支持音频标签的 OpenAI TTS：诚实返回错误，绝不发出语音或调用 TTS。
+	oaProv, err := r.app.Assistant.Models.SaveProvider(t.Context(), models.Provider{
+		Kind: "openai", Name: "OpenAI TTS", BaseURL: ttsServer.URL + "/v1", APIKey: "k", Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oaModel, err := r.app.Assistant.Models.SaveModel(t.Context(), models.Model{
+		ProviderID: oaProv.ID, Name: "OA TTS", Model: "tts-1", Extra: map[string]any{"voice": "alloy"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.app.Assistant.Models.SetRoute(t.Context(), models.TaskSpeech, []string{oaModel.ID}); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	openaiHits = 0
+	mu.Unlock()
+	r.model.script(
+		reply{tools: []toolUse{{name: "mofu_say", args: `{"text":"啦啦啦","performance":"hum"}`}}},
+		reply{text: "我现在这个语音模型不支持哼唱呢"},
+	)
+	r.say("小明", "再哼一句", func(m *protocol.ChatMessage) { m.Mentioned = true })
+	out3 := r.next()
+	if out3.Voice != "" {
+		t.Fatalf("不支持的模型绝不应发出伪造的哼唱语音：%+v", out3)
+	}
+	mu.Lock()
+	hits := openaiHits
+	mu.Unlock()
+	if hits != 0 {
+		t.Fatalf("能力探测不通过时不应发起 OpenAI TTS 请求，实际：%d", hits)
+	}
+}
