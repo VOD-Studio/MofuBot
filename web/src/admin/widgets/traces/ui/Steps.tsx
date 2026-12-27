@@ -22,7 +22,6 @@ export function Steps({ path }: { path: string }) {
 	let passed = 0;
 	return (
 		<>
-			<h2 className="wrap-anywhere line-clamp-3 shrink-0 font-cute text-2xl/8.5 max-lg:hidden">{t.question}</h2>
 			<p className="mb-6 text-mut text-sm">
 				{t.owner}，{moment(t.created_at)}，{number(t.tokens)} token
 				{t.cost > 0 && `，${yuan(t.cost)}`}

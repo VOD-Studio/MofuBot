@@ -149,18 +149,25 @@ export function Columns({ at = "lg", className, children }: { at?: "lg" | "xl"; 
 /** 这一栏是不是自己滚动，不是时跟着页面滚动 */
 export const useApart = () => useContext(Apart);
 
+/** 跟着页面滚动时停在顶上的一条。停住时上沿会被页面的渐隐盖住，留出的空白正好在那里 */
+export const Pinned = ({ children }: { children: ReactNode }) => (
+	<div className="sticky top-0 z-10 -mt-3 bg-card pt-3 pb-2 md:-mt-6 md:pt-6">{children}</div>
+);
+
 /**
  * Columns 里的一栏。pin 是决定“看什么”的那部分，固定在上面，只有 children 滚动；view 变了从头显示。
- * 跟着页面滚动时 pin 停在顶上，太高的东西不要放进来
+ * 跟着页面滚动时 pin 停在顶上，太高的东西不要放进来。tools 是操作和状态，也固定在上面，跟着页面滚动时一起滚走
  */
 export function Column({
 	label,
+	tools,
 	pin,
 	view,
 	className,
 	children,
 }: {
 	label?: string;
+	tools?: ReactNode;
 	pin?: ReactNode;
 	view?: string;
 	className?: string;
@@ -171,14 +178,15 @@ export function Column({
 	if (!apart)
 		return (
 			<div {...named} className={cn("flex min-w-0 flex-col", className)}>
-				{/* 停住时上沿会被页面的渐隐盖住，留出的空白正好在那里 */}
-				{pin && <div className="sticky top-0 z-10 -mt-3 bg-card pt-3 pb-2 md:-mt-6 md:pt-6">{pin}</div>}
+				{tools}
+				{pin && <Pinned>{pin}</Pinned>}
 				{children}
 			</div>
 		);
-	if (!pin)
+	if (!tools && !pin)
 		return (
 			<Scroll
+				key={view}
 				{...named}
 				className="-mx-4 last:-mr-8 last:[&>.scroll-view>*]:pr-8"
 				inner={cn("flex min-h-full flex-col px-4 pt-5 pb-8", className)}
@@ -187,8 +195,14 @@ export function Column({
 			</Scroll>
 		);
 	return (
-		<div {...named} className="-mx-4 flex min-h-0 min-w-0 flex-col">
-			<div className="shrink-0 px-4 pt-5 pb-2">{pin}</div>
+		<div
+			{...named}
+			className="-mx-4 flex min-h-0 min-w-0 flex-col last:-mr-8 last:[&>.scroll>.scroll-view>*]:pr-8 last:[&>:first-child]:pr-8"
+		>
+			<div className="flex shrink-0 flex-col gap-4 px-4 pt-5 pb-2">
+				{tools}
+				{pin}
+			</div>
 			<Scroll key={view} className="grow" inner={cn("flex min-h-full flex-col px-4 pt-2 pb-8", className)}>
 				{children}
 			</Scroll>

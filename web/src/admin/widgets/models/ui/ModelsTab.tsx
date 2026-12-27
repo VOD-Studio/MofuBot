@@ -36,38 +36,43 @@ export function ModelsTab() {
 	return (
 		<>
 			<Columns className="lg:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]">
-				<Column label="任务分配" className="gap-4">
-					<Card
-						tone="lemon"
-						tape
-						className="py-3! pr-3!"
-						title={
-							<span role="status" className="text-[19px]">
-								{detecting
-									? "正在逐个试用模型，可能要一两分钟"
-									: usable.length === 0
-										? "先添加一个来源，模型会自动选好"
-										: missing.length > 0
-											? `${missing.map((t) => t.label).join("、")}还缺模型`
-											: "全部配好啦"}
-							</span>
-						}
-						actions={
-							usable.length > 0 && (
-								<>
-									{data.models.length > 0 && <Button onClick={testAll}>测一遍</Button>}
-									<Button
-										kind="primary"
-										state={detecting ? "busy" : undefined}
-										disabled={missing.length === 0 && !detecting}
-										onClick={() => detect(usable.map((p) => p.id))}
-									>
-										自动配好
-									</Button>
-								</>
-							)
-						}
-					/>
+				<Column
+					label="任务分配"
+					className="gap-4"
+					tools={
+						<Card
+							tone="lemon"
+							tape
+							className="py-3! pr-3!"
+							title={
+								<span role="status" className="text-[19px]">
+									{detecting
+										? "正在逐个试用模型，可能要一两分钟"
+										: usable.length === 0
+											? "先添加一个来源，模型会自动选好"
+											: missing.length > 0
+												? `${missing.map((t) => t.label).join("、")}还缺模型`
+												: "全部配好啦"}
+								</span>
+							}
+							actions={
+								usable.length > 0 && (
+									<>
+										{data.models.length > 0 && <Button onClick={testAll}>测一遍</Button>}
+										<Button
+											kind="primary"
+											state={detecting ? "busy" : undefined}
+											disabled={missing.length === 0 && !detecting}
+											onClick={() => detect(usable.map((p) => p.id))}
+										>
+											自动配好
+										</Button>
+									</>
+								)
+							}
+						/>
+					}
+				>
 					<ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))] gap-3.5">
 						{data.tasks.map((t, i) => (
 							<li key={t.id} className="enter" style={{ "--i": i }}>

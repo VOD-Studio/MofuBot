@@ -1,5 +1,4 @@
 import type { Place } from "#admin/entities/place/model/usePlaces.ts";
-import { PlaceLink } from "#admin/entities/place/ui/PlaceLink.tsx";
 import type { ChatRoom, ChatSettings, Settings } from "#admin/entities/site/model/types.ts";
 import { amend } from "#admin/shared/api/query.ts";
 import { useSettled } from "#admin/shared/ui/action.ts";
@@ -48,18 +47,6 @@ export function RoomSettings({
 	const followsDefault = frequency === null && room.frequency === null;
 	return (
 		<section aria-label="这个群的设置" className="flex flex-col">
-			<h2 className="wrap-anywhere font-cute text-2xl/8.5 max-lg:hidden">{room.name || room.id}</h2>
-			<p className="mb-3.5 text-mut text-sm">
-				{place && (
-					<>
-						<PlaceLink place={place} className="rounded-md underline underline-offset-4">
-							{place.name}
-						</PlaceLink>
-						{`，${place.robot.name}接待。`}
-					</>
-				)}
-				{room.direct ? "私聊，总会回复" : paused ? "正在安静" : "群聊"}
-			</p>
 			{!room.direct && (
 				<>
 					<label className="relative flex h-13 items-center justify-between overflow-hidden rounded-[20px] bg-pink px-4.5 has-focus-visible:outline-2 has-focus-visible:outline-accent has-focus-visible:outline-offset-2">
