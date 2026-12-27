@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -16,12 +16,17 @@ const pages = readdirSync(dist, { recursive: true })
 	.map((path) => ({ path, html: readFileSync(join(dist, path), "utf8") }));
 const ids = new Map(pages.map(({ path, html }) => [path, [...html.matchAll(/\sid="([^"]+)"/g)].map(([, id = ""]) => id)]));
 
+const isFile = (name: string) => statSync(join(dist, name), { throwIfNoEntry: false })?.isFile() ?? false;
+
 /** 站内地址有问题时返回原因。地址都从部署的子路径算起，在哪一级目录都一样。 */
 function problem(page: string, url: string): string | undefined {
 	const [file = "", hash] = url.split("#");
 	if (file && !file.startsWith(base)) return "没有带上子路径";
-	const target = file ? decodeURIComponent(file.slice(base.length)) : page;
-	if (!existsSync(join(dist, target))) return "文件不存在";
+	if (file.endsWith(".html")) return "地址带着 .html";
+	const path = decodeURIComponent(file.slice(base.length));
+	// 与 nginx.conf 查找文件的顺序相同
+	const target = file ? [path, `${path}.html`, `${path}index.html`].find((name) => isFile(name)) : page;
+	if (!target) return "文件不存在";
 	if (hash && !ids.get(target)?.includes(decodeURIComponent(hash))) return "没有这个锚点";
 }
 

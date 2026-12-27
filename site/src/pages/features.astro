@@ -23,7 +23,7 @@ const PLATFORMS = [
 ];
 ---
 
-<Base title="功能" description="回答站内问题、替用户办事、群聊、语音画图、性格记忆、模型与扩展" active="features.html">
+<Base title="功能" description="回答站内问题、替用户办事、群聊、语音画图、性格记忆、模型与扩展" active="features">
 	<PageHead image="head-features" side="right" title="她会的，都在这面墙上" lead="需要哪件拿哪件，用不上的都可以关掉。" />
 	<nav class="wrap chips" aria-label="功能">
 		{NAV.map(([id, icon, title]) => <a href={`#${id}`}><Pic name={`i-${icon}`} width={40} height={40} loading="eager" />{title}</a>)}
@@ -37,7 +37,7 @@ const PLATFORMS = [
 			"还可以补充常见问题、活动说明，导入文本和 Markdown",
 			"没有嵌入模型时按关键词检索，也能用",
 		]}
-		href="docs/integration.html"
+		href="docs/integration"
 		more="推送哪些内容"
 	>
 		<Pic name="day-2" alt="莫芙站在资料室的梯子上，举着一张找到的卡片" class="shot from-left" width={1920} />
@@ -51,7 +51,7 @@ const PLATFORMS = [
 			"确认由页面直接提交给网站，说“同意”不算数",
 			"读过外部网页之后，要改数据的操作也必须再确认一次",
 		]}
-		href="docs/integration.html#用-sdk-接入"
+		href="docs/integration#用-sdk-接入"
 		more="登记一个功能"
 		flip
 	>
@@ -66,7 +66,7 @@ const PLATFORMS = [
 			"可以学大家的说法，默认审核后才使用",
 			"发 /quiet 30 让她安静半小时，/forget 让她忘掉关于自己的事",
 		]}
-		href="docs/rooms.html"
+		href="docs/rooms"
 		more="聊天室的全部设置"
 	>
 		<Pic name="admin" alt="后台的聊天室页面，右侧按小时调整说多少" class="shot" width={1920} />
@@ -80,7 +80,7 @@ const PLATFORMS = [
 			"唱歌可以现编，也可以从你准备好的歌单里挑",
 			"每天最多画几张、说几条、唱几首，都有上限",
 		]}
-		href="docs/images.html"
+		href="docs/images"
 		more="需要哪些模型"
 		flip
 	>
@@ -95,7 +95,7 @@ const PLATFORMS = [
 			"日记只用公开内容，不含聊天室里说过的话",
 			"可以托她按时提醒，或者记一条待办",
 		]}
-		href="docs/personas.html"
+		href="docs/personas"
 		more="性格与心情的全部设置"
 	>
 		<Pile names={["s-love", "s-angry", "s-cry", "s-nap", "s-eat", "s-look"]} />
@@ -109,7 +109,7 @@ const PLATFORMS = [
 			"每次调用估算费用，按天、按模型、按用途都能看",
 			"服务商下线了某个模型，会提前标出来",
 		]}
-		href="docs/models.html"
+		href="docs/models"
 		more="模型怎么选"
 		flip
 	>
@@ -119,7 +119,7 @@ const PLATFORMS = [
 		id="platforms"
 		title="到哪里都是她"
 		text="同一个人设、同样的说话方式，可以住进网站以外的地方。保存账号后马上连接，不需要公网地址。"
-		href="docs/platforms.html"
+		href="docs/platforms"
 		more="接入聊天平台"
 	>
 		<table slot="detail">
@@ -139,7 +139,7 @@ const PLATFORMS = [
 			"没有声明只读的工具，每次都要用户同意",
 			"插件是独立的进程，崩溃了不影响她",
 		]}
-		href="plugins.html"
+		href="plugins"
 		more="看插件能做什么"
 		flip
 	>
@@ -150,8 +150,8 @@ const PLATFORMS = [
 			<h2>看完了，让她来试试？</h2>
 			<p>一个容器、一个模型密钥，就能开始。</p>
 			<div class="row">
-				<a class="btn" href={url("docs/operations.html")}>开始部署</a>
-				<a class="btn pale" href={url("connect.html#try")}>先和窗口聊两句</a>
+				<a class="btn" href={url("docs/operations")}>开始部署</a>
+				<a class="btn pale" href={url("connect#try")}>先和窗口聊两句</a>
 			</div>
 		</div>
 		<Pic name="cheer" alt="莫芙高兴得跳了起来" class="stand" width={640} />

@@ -15,7 +15,7 @@ writeFileSync(".astro/changelog.md", execFileSync("../scripts/release-notes.sh",
 export default defineConfig({
 	site: process.env.SITE_ORIGIN || "http://localhost:4321",
 	base,
-	// 文件名就是地址，放在任何静态空间都不需要改写规则。
+	// 每页一个文件，由 nginx.conf 去掉地址里的 .html，并让旧地址跳过来。GitHub Pages 这类静态空间自己会处理。
 	build: { format: "preserve" },
 	devToolbar: { enabled: false },
 	integrations: [titleFont()],

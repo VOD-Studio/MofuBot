@@ -21,7 +21,7 @@ const { Content, headings } = await render(entry);
 const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 ---
 
-<Base title={doc.title} description={doc.description} active="docs/index.html" class="doc flat">
+<Base title={doc.title} description={doc.description} active="docs/" class="doc flat">
 	<div class="wrap doc-grid">
 		<details class="doc-side" open>
 			<summary>文档目录</summary>
@@ -36,7 +36,7 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 							<details open={part.name !== doc.part || group.name === doc.group}>
 								<summary>{group.name}</summary>
 								{group.docs.map((d) => (
-									<a href={url(`docs/${d.slug}.html`)} aria-current={d.slug === doc.slug ? "page" : undefined}>
+									<a href={url(`docs/${d.slug}`)} aria-current={d.slug === doc.slug ? "page" : undefined}>
 										{d.title}
 									</a>
 								))}
@@ -52,8 +52,8 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 			<p class="lead">{doc.description}</p>
 			<Content />
 			<div class="near">
-				{before ? <a href={url(`docs/${before.slug}.html`)}><small>上一篇</small>{before.title}</a> : <span></span>}
-				{after && <a href={url(`docs/${after.slug}.html`)}><small>下一篇</small>{after.title}</a>}
+				{before ? <a href={url(`docs/${before.slug}`)}><small>上一篇</small>{before.title}</a> : <span></span>}
+				{after && <a href={url(`docs/${after.slug}`)}><small>下一篇</small>{after.title}</a>}
 			</div>
 		</article>
 		<nav class="toc" aria-label="本页内容">

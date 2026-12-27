@@ -40,7 +40,7 @@ const DAY = [
 ] as const;
 ---
 
-<Base title="莫芙的一天" description="从早上开门到半夜值班，看看莫芙一天里都做些什么" active="about.html" class="her-day">
+<Base title="莫芙的一天" description="从早上开门到半夜值班，看看莫芙一天里都做些什么" active="about" class="her-day">
 	<section class="day-top">
 		<Pic name="cloud-1" class="cloud" width={600} sizes="230px" loading="eager" />
 		<Pic name="cloud-2" class="cloud" width={600} sizes="230px" loading="eager" />
@@ -55,7 +55,7 @@ const DAY = [
 			n={1} time="08:00" name="开门" side="left" tone="light" bg="#fbeadd"
 			title="插上电，她就上班了"
 			text="网站主动连接她，不用对外开放新接口。页面里放一行代码，聊天窗口就出现了，用什么框架写的都行。"
-			href="connect.html" more="看怎么接入"
+			href="connect" more="看怎么接入"
 		>
 			<Tabs label="框架" items={FRAMES} />
 		</Scene>
@@ -63,7 +63,7 @@ const DAY = [
 			n={2} time="10:00" name="回答问题" side="right" tone="light" bg="#ece6f1" scripted
 			title="翻得到出处，才开口"
 			text="她只根据网站推送的公开内容回答，并附上来源。没有的内容，她会直说不知道。"
-			href="features.html#ask" more="回答是怎么来的"
+			href="features#ask" more="回答是怎么来的"
 		>
 			<div class="chat" id="ask-log" aria-live="polite"></div>
 			<div class="tabs" id="ask-tabs" role="group" aria-label="选一个问题"></div>
@@ -72,7 +72,7 @@ const DAY = [
 			n={3} time="14:00" name="替人办事" side="left" tone="light" bg="#fde6d6" scripted
 			title="单子她填，字你来签"
 			text="查订单、下单、发内容，用的都是网站登记的功能。重要操作先请本人确认，确认由页面直接交给网站，她不能替你点。"
-			href="features.html#act" more="她能办哪些事"
+			href="features#act" more="她能办哪些事"
 		>
 			<div class="slip" id="order">
 				<b>确认下单</b>
@@ -88,7 +88,7 @@ const DAY = [
 			n={4} time="17:00" name="群里聊天" side="right" tone="light" bg="#f3b9c4" scripted
 			title="知道什么时候开口，也知道什么时候闭嘴"
 			text="不用每次都 @ 她。她在旁边看着，自己判断该接话、再等等，还是不说。拖一下，看看她话多话少的样子。"
-			href="features.html#rooms" more="群聊的更多本事"
+			href="features#rooms" more="群聊的更多本事"
 		>
 			<label class="dial" for="talk">
 				<span>说多少</span>
@@ -101,7 +101,7 @@ const DAY = [
 			n={5} time="19:00" name="唱歌画画" side="left" tone="dark" bg="#a8485c" scripted
 			title="能说，能画，还能唱"
 			text="接上对应的模型，她就会发语音、画图和唱歌。每个人设有自己的声音，每天的次数由你来定。"
-			href="features.html#voice" more="语音、画图与唱歌"
+			href="features#voice" more="语音、画图与唱歌"
 		>
 			<div class="tabs" id="show-tabs" role="group" aria-label="让她来一个"></div>
 			<div class="chat" id="show-log" aria-live="polite"></div>
@@ -110,7 +110,7 @@ const DAY = [
 			n={6} time="22:00" name="写日记" side="right" tone="dark" bg="#241f4c" scripted
 			title="她记得，也有自己的心情"
 			text="被夸了会得意，被冷落会低落。每晚写一篇日记，只用公开的内容，不写聊天里说过的话。你可以随时让她忘掉某件事。"
-			href="features.html#memory" more="性格、心情与记忆"
+			href="features#memory" more="性格、心情与记忆"
 		>
 			<div class="tabs" id="mood-tabs" role="group" aria-label="今天过得怎么样"></div>
 			<div class="diary" id="diary" aria-live="polite"></div>
@@ -119,7 +119,7 @@ const DAY = [
 			n={7} time="00:30" name="值夜" side="left" tone="dark" bg="#2f2f66"
 			title="她就住在你的服务器上"
 			text="一个容器就能跑起来。对话和记忆存在你自己的 SQLite 里，回答时用到的内容会发给你选的模型服务。"
-			href="docs/operations.html" more="怎么部署"
+			href="docs/operations" more="怎么部署"
 		>
 			<Snippet code={DOCKER} lang="sh" />
 			<p class="tiny">镜像目前支持 linux/amd64，还需要一个大模型服务的密钥。</p>

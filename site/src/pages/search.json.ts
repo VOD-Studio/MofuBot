@@ -31,7 +31,7 @@ export const GET: APIRoute = async () => {
 		for (const part of html.split(/(?=<h[23] )/)) {
 			const [, id = "", title = ""] = /^<h[23] [^>]*?id="([^"]*)"[^>]*>(.*?)<\/h[23]>/s.exec(part) ?? [];
 			const text = plain(part.replace(/^<h[23] .*?<\/h[23]>/s, ""));
-			sections.push({ page: doc.title, title: plain(title), url: `docs/${doc.slug}.html${id ? `#${id}` : ""}`, text });
+			sections.push({ page: doc.title, title: plain(title), url: `docs/${doc.slug}${id ? `#${id}` : ""}`, text });
 		}
 	}
 	return Response.json(sections);

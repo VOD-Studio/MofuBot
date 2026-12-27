@@ -16,7 +16,7 @@ It knows your content, gets things done for your users, and chats in group rooms
 
 English · [简体中文](README.zh-CN.md)
 
-[Website (Chinese)](https://mofubot.xunrua.top/) · [Quick start](#quick-start) · [Connect your site](#connect-your-site) · [Documentation](#documentation) · [Changelog](https://mofubot.xunrua.top/changelog.html) · [Contributing](CONTRIBUTING.md)
+[Website (Chinese)](https://mofubot.xunrua.top/) · [Quick start](#quick-start) · [Connect your site](#connect-your-site) · [Documentation](#documentation) · [Changelog](https://mofubot.xunrua.top/changelog) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -101,7 +101,7 @@ See [Connect a site](docs/integration.md) for user identity and confirmations, a
 
 ## Documentation
 
-The documentation is currently in Chinese. You can also read and [search it on the website](https://mofubot.xunrua.top/docs/index.html).
+The documentation is currently in Chinese. You can also read and [search it on the website](https://mofubot.xunrua.top/docs/).
 
 | To do this | Read |
 | --- | --- |
@@ -136,7 +136,7 @@ MOFUBOT_SITE_KEY=<site key> make example
 
 - Ask questions and suggest features in [issues](https://github.com/VOD-Studio/MofuBot/issues). Report security problems [privately](SECURITY.md).
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing code, and [AGENTS.md](AGENTS.md) for the code layout and its rules. Both are in Chinese.
-- MofuBot is still 0.x, so check the [changelog](https://mofubot.xunrua.top/changelog.html) before upgrading.
+- MofuBot is still 0.x, so check the [changelog](https://mofubot.xunrua.top/changelog) before upgrading.
 
 ## License
 

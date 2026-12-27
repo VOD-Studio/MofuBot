@@ -7,16 +7,16 @@ import { url } from "../lib/site.ts";
 const DOCKER = "docker run -d --name mofubot -p 8787:8787 \\\n  -v mofubot:/data \\\n  ghcr.io/vod-studio/mofubot:latest";
 const PLACES = ["网站", "QQ", "Telegram", "微信", "对外接口"];
 const START = [
-	{ href: "docs/operations.html", title: "部署", text: "用容器运行，配好模型就能说话" },
-	{ href: "connect.html", title: "接入网站", text: "一行代码放上聊天窗口，再推送内容" },
-	{ href: "docs/plugin-sdk.html", title: "写插件", text: "加工具、命令和模型来源" },
+	{ href: "docs/operations", title: "部署", text: "用容器运行，配好模型就能说话" },
+	{ href: "connect", title: "接入网站", text: "一行代码放上聊天窗口，再推送内容" },
+	{ href: "docs/plugin-sdk", title: "写插件", text: "加工具、命令和模型来源" },
 ];
 ---
 
 <Base
 	title="MofuBot：住进你网站里的智能助手"
 	description="懂网站的内容，能替用户办事，也会在群里聊天、发表情。开源，部署在你自己的服务器上。"
-	active="index.html"
+	active=""
 	class="home"
 >
 	<section class="hero">
@@ -28,8 +28,8 @@ const START = [
 				<p class="hero-lead">懂网站的内容，能替用户办事，也会在群里聊天、发表情。</p>
 				<Snippet code={DOCKER} lang="sh" title="一条命令就能跑起来" />
 				<div class="row">
-					<a class="btn" href={url("docs/operations.html")}>开始部署</a>
-					<a class="btn pale" href={url("connect.html")}>接入网站</a>
+					<a class="btn" href={url("docs/operations")}>开始部署</a>
+					<a class="btn pale" href={url("connect")}>接入网站</a>
 				</div>
 			</div>
 			<div class="stage" data-drift="10">
@@ -68,7 +68,7 @@ const START = [
 			<div>
 				<h2>先找到出处，再回答</h2>
 				<p>只根据网站推送的公开内容回答，并附上来源。没有的内容，她会直说不知道。</p>
-				<a class="more" href={url("docs/integration.html")}>怎么让她读到内容</a>
+				<a class="more" href={url("docs/integration")}>怎么让她读到内容</a>
 			</div>
 		</article>
 		<article class="can flip">
@@ -84,7 +84,7 @@ const START = [
 			<div>
 				<h2>重要的事，本人点头才算</h2>
 				<p>查订单、下单、发内容，用的都是网站登记的功能。确认由页面直接交给网站，她不能替你点。</p>
-				<a class="more" href={url("docs/integration.html#用-sdk-接入")}>怎么登记功能</a>
+				<a class="more" href={url("docs/integration#用-sdk-接入")}>怎么登记功能</a>
 			</div>
 		</article>
 		<article class="can">
@@ -98,7 +98,7 @@ const START = [
 			<div>
 				<h2>知道什么时候该开口</h2>
 				<p>在群里不用每次都 @ 她。她在旁边看着，自己判断该接话、再等等，还是不说。</p>
-				<a class="more" href={url("features.html#rooms")}>群聊的更多本事</a>
+				<a class="more" href={url("features#rooms")}>群聊的更多本事</a>
 			</div>
 		</article>
 	</div>
@@ -133,7 +133,7 @@ const START = [
 	<Fragment slot="footer">
 		<h2>明天，让她来你这里上班</h2>
 		<p>开源，免费，部署在你自己的服务器上。</p>
-		<a class="btn" href={url("docs/operations.html")}>开始部署</a>
+		<a class="btn" href={url("docs/operations")}>开始部署</a>
 	</Fragment>
 	<script>
 		import "../scripts/home.ts";

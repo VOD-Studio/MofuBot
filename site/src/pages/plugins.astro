@@ -34,7 +34,7 @@ const SAMPLE = `(&plugin.Plugin{
 }).Serve()`;
 ---
 
-<Base title="插件" description="用插件增加工具、命令、钩子和模型来源" active="plugins.html">
+<Base title="插件" description="用插件增加工具、命令、钩子和模型来源" active="plugins">
 	<PageHead image="head-plugins" side="right" title="少哪一块，补哪一块" lead="插件是独立的小程序，用什么语言写都行。" />
 	<section class="wrap section">
 		<h2>插件能加什么</h2>
@@ -61,7 +61,7 @@ const SAMPLE = `(&plugin.Plugin{
 				<div class="own">
 					<ul>{BUNDLED.map((p) => <li><b>{p.name}</b>　<code>{p.use}</code></li>)}</ul>
 				</div>
-				<a class="more" href={url("docs/plugins.html")}>看全部用法</a>
+				<a class="more" href={url("docs/plugins")}>看全部用法</a>
 			</div>
 		</div>
 	</section>
@@ -84,6 +84,6 @@ const SAMPLE = `(&plugin.Plugin{
 				<p><b>只安装你信任的插件。</b>插件和 MofuBot 用同一个系统用户运行，不是安全沙箱，因此只有后台管理员可以安装。</p>
 			</div>
 		</aside>
-		<a class="more" href={url("docs/plugin-sdk.html")}>编写插件的完整说明</a>
+		<a class="more" href={url("docs/plugin-sdk")}>编写插件的完整说明</a>
 	</section>
 </Base>

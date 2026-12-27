@@ -6,7 +6,7 @@ import { CONTRIBUTING, PARTS } from "../../lib/docs.ts";
 import { url } from "../../lib/site.ts";
 ---
 
-<Base title="文档" description="部署、接入、模型、机器人、聊天室和插件的使用说明" active="docs/index.html" class="docs flat">
+<Base title="文档" description="部署、接入、模型、机器人、聊天室和插件的使用说明" active="docs/" class="docs flat">
 	<div class="wrap">
 		<div class="docs-top">
 			<div>
@@ -29,7 +29,7 @@ import { url } from "../../lib/site.ts";
 									<ul>
 										{group.docs.map((d) => (
 											<li>
-												<a href={url(`docs/${d.slug}.html`)}>
+												<a href={url(`docs/${d.slug}`)}>
 													<b>{d.title}</b>
 													<span>{d.description}</span>
 												</a>

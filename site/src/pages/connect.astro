@@ -66,7 +66,7 @@ const THEMES = [
 ];
 ---
 
-<Base title="接入" description="三步把 MofuBot 接进你的网站：连接、登记功能、放上聊天窗口" active="connect.html">
+<Base title="接入" description="三步把 MofuBot 接进你的网站：连接、登记功能、放上聊天窗口" active="connect">
 	<PageHead image="head-connect" side="left" title="一家一家，<br>接上线就亮灯" lead="网站主动连接，不用对外开放新接口，也不用改现有的登录。" />
 	<section class="wrap section">
 		<div class="step">
@@ -80,7 +80,7 @@ const THEMES = [
 			<div>
 				<h2>在服务端连接</h2>
 				<p>推送公开内容，登记愿意开放的功能。有 Go 和 TypeScript 的 SDK，其他语言按协议发 HTTP 请求。</p>
-				<a class="more" href={url("docs/integration.html")}>SDK 的完整用法</a>
+				<a class="more" href={url("docs/integration")}>SDK 的完整用法</a>
 			</div>
 			<Snippet code={SDK} lang="ts" />
 		</div>
@@ -124,7 +124,7 @@ const THEMES = [
 			<h2>接好了没有，跑一下就知道</h2>
 			<p>check 会逐项检查网站是否符合协议，哪一条没做到都会说清楚。</p>
 			<Snippet code="./bin/mofubot check my-site" lang="sh" />
-			<a class="more" href={url("docs/protocol.html")}>查看接入协议</a>
+			<a class="more" href={url("docs/protocol")}>查看接入协议</a>
 		</div>
 		<Pic name="point" alt="莫芙指着左边的命令" class="stand" width={640} />
 	</section>
