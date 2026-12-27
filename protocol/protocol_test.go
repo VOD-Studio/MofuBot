@@ -70,3 +70,30 @@ func TestFunctionValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestChatFileDecodeAndCleanName(t *testing.T) {
+	f := NewChatFile("dir/../report.pdf", "application/pdf", []byte("%PDF-1.7"))
+	name, mime, data, err := f.Decode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "report.pdf" || mime != "application/pdf" || string(data) != "%PDF-1.7" {
+		t.Fatalf("got %q %q %q", name, mime, data)
+	}
+	if got := CleanFileName("a/b\\c:\x00\u202etest.txt"); got != "c_test.txt" {
+		t.Fatalf("CleanFileName = %q", got)
+	}
+	if got := CleanFileName("   "); got != "file" {
+		t.Fatalf("CleanFileName blank = %q", got)
+	}
+	for label, bad := range map[string]ChatFile{
+		"缺少 data URL": {Name: "a.txt", Data: "plain"},
+		"无效 base64":   {Name: "a.txt", Data: "data:text/plain;base64,!!!"},
+		"空文件":         {Name: "a.txt", Data: "data:text/plain;base64,"},
+		"超过上限":        NewChatFile("big.bin", "application/octet-stream", make([]byte, MaxFileSize+1)),
+	} {
+		if _, _, _, err := bad.Decode(); err == nil {
+			t.Errorf("%s 应被拒绝", label)
+		}
+	}
+}

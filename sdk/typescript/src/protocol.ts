@@ -3,6 +3,8 @@
 export const PROTOCOL_VERSION = 1;
 export const MAX_DOCUMENTS_PER_PUSH = 100;
 export const MAX_REVOCATIONS = 1000;
+export const MAX_FILE_SIZE = 10 << 20;
+export const MAX_CHAT_FILES = 4;
 
 export interface SiteInfo {
 	name: string;
@@ -15,6 +17,8 @@ export interface SiteInfo {
 	cards?: { type: string; title: string; description: string }[];
 	/** 聊天室能不能播放语音消息 */
 	voice?: boolean;
+	/** 聊天室能不能接收并发送文件 */
+	files?: boolean;
 	/** 聊天室里的人能不能让 MofuBot 代办事情，设置 `onAsk` 后自动为真 */
 	chat_actions?: boolean;
 	/** 聊天室能显示回答过程，并按编号更新已经发出的发言 */
@@ -115,12 +119,22 @@ export interface Confirmation {
 	approver?: string;
 }
 
+/** 聊天消息中附带的一个文件 */
+export interface ChatFile {
+	/** 文件名（包含扩展名），例如 `report.pdf` */
+	name: string;
+	/** 文件内容的 data URL，例如 `data:application/pdf;base64,...`，原始大小不超过 MAX_FILE_SIZE */
+	data: string;
+}
+
 /** 转发来的一条消息，name 是原来的发言者 */
 export interface ForwardedMessage {
 	name?: string;
 	text?: string;
 	/** data URL */
 	images?: string[];
+	/** 转发消息里附带的文件 */
+	files?: ChatFile[];
 	/** 这条消息里又转发的聊天记录 */
 	forward?: ForwardedMessage[];
 }
@@ -176,6 +190,8 @@ export interface ChatIncoming {
 		images?: string[];
 		/** data URL，支持 wav、mp3、ogg、m4a 和 webm */
 		voice?: string;
+		/** 随消息发来的文件，最多 MAX_CHAT_FILES 个 */
+		files?: ChatFile[];
 		/** 转发来的消息，按时间排列 */
 		forward?: ForwardedMessage[];
 		reply_to?: string;
@@ -206,6 +222,8 @@ export interface ChatOutgoing {
 	image?: string;
 	/** MofuBot 说的一段语音，data URL，此时 text 是说的内容 */
 	voice?: string;
+	/** MofuBot 发送的文件，只发给 files 为真的网站，此时 text 为可选说明 */
+	file?: ChatFile;
 	/** 要分享的内容，type 来自登记的 cards */
 	card?: { type: string; id: string };
 	/** 有它时同一个 id 会发来多次，每次都是完整内容，直到 state 为 done 或 stopped */
