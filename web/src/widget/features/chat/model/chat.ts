@@ -5,8 +5,10 @@ import {
 	type Command,
 	type Confirmation,
 	type Conversation,
+	type Entry,
 	type Extra,
 	type Memories,
+	type Ran,
 	type StoredMessage,
 	type TurnEvent,
 	type UploadFile,
@@ -22,6 +24,8 @@ export interface PendingConfirmation extends Confirmation {
 
 export interface Message {
 	key: string;
+	/** 保存之后才有，没说完的没有 */
+	id?: number;
 	role: "user" | "assistant";
 	text: string;
 	steps: Step[];
@@ -41,6 +45,8 @@ export interface ChatState {
 	memories: Memories | null;
 	/** 有未读提醒的对话 */
 	unread: string;
+	/** 插件放在这里的，访客没有 */
+	plugins: Entry[];
 }
 
 export interface HostHooks {
@@ -71,6 +77,7 @@ export class Chat {
 		history: null,
 		memories: null,
 		unread: "",
+		plugins: [],
 	};
 	readonly #api: Api;
 	readonly #hooks: HostHooks;
@@ -159,6 +166,7 @@ export class Chat {
 		this.#remember(id);
 		const restored = messages.map((m) => ({
 			...empty(m.role, m.text),
+			id: m.id,
 			extra: m.data,
 			steps: m.data.steps ?? (m.data.actions ?? []).map((a, i): Step => ({ ...a, kind: "tool", id: String(i) })),
 		}));
@@ -182,9 +190,10 @@ export class Chat {
 			const signedIn = await this.#api.signedIn();
 			if (signedIn !== this.state.signedIn) this.#set({ signedIn });
 			if (!signedIn) {
-				if (this.state.unread) this.#set({ unread: "" });
+				if (this.state.unread || this.state.plugins.length > 0) this.#set({ unread: "", plugins: [] });
 				return;
 			}
+			void this.loadPlugins();
 			const { conversation_id, next_in } = await this.#api.json<{ conversation_id: string; next_in?: number }>("GET", "/notices");
 			if (conversation_id !== this.state.unread) this.#set({ unread: conversation_id });
 			if (next_in === undefined || this.#disposed) return;
@@ -213,6 +222,39 @@ export class Chat {
 	async loadCommands() {
 		const { commands } = await this.#api.json<{ commands: Command[] }>("GET", "/commands");
 		return commands;
+	}
+
+	/** 插件随时会开关，读不到时留着原来的 */
+	async loadPlugins() {
+		const { screens } = await this.#api.json<{ screens: Entry[] }>("GET", "/screens").catch(() => ({ screens: null }));
+		if (screens && JSON.stringify(screens) !== JSON.stringify(this.state.plugins)) this.#set({ plugins: screens });
+	}
+
+	/** 打开应用，浏览器不让开新标签时在本页打开。要在点击的当时调用，等到请求回来再开会被拦下 */
+	async openApp(path: string) {
+		const tab = window.open("", "_blank");
+		try {
+			const url = await this.#api.app(path);
+			if (tab) tab.location.href = url;
+			else location.href = url;
+		} catch (error) {
+			tab?.close();
+			throw error;
+		}
+	}
+
+	/** 执行插件放在窗口里的按钮，message 是点的那条消息。返回要告诉他的话 */
+	async run(entry: Entry, message = 0) {
+		const { toast, app, to } = await this.#api.json<Ran>("POST", `/screens/run/${entry.plugin}/${entry.id}`, {
+			lang: "zh",
+			key: crypto.randomUUID?.() ?? String(Math.random()),
+			message,
+		});
+		return { text: toast?.text ?? "", open: app && to ? `/${entry.plugin}/${app}${to === "/" ? "" : to}` : "" };
+	}
+
+	icon(name?: string) {
+		return this.#api.icon(name);
 	}
 
 	closeHistory() {
@@ -374,7 +416,7 @@ export class Chat {
 				if (event.call) void this.#runPage(event.call);
 				break;
 			case "done":
-				this.#update((m) => ({ text: event.text ?? m.text, extra: event.data ?? {} }));
+				this.#update((m) => ({ id: event.message_id, text: event.text ?? m.text, extra: event.data ?? {} }));
 				this.#set({ busy: false });
 				// 刚才可能设置了提醒。
 				if (event.data?.actions?.length) void this.checkNotices();

@@ -1071,6 +1071,131 @@ blockquote > :last-child {
 	opacity: 0.8;
 }
 
+/* 点开一句话 */
+.said {
+	position: relative;
+	max-width: 100%;
+}
+.said .opener {
+	position: absolute;
+	top: 100%;
+	left: 0;
+	z-index: 1;
+	margin-top: -22px;
+	background: var(--mb-card);
+}
+.said .opener:not(:focus-visible) {
+	opacity: 0;
+	pointer-events: none;
+}
+.options {
+	position: absolute;
+	z-index: 2;
+	top: calc(100% + 8px);
+	left: 0;
+	width: 232px;
+	max-width: 100%;
+	min-width: 180px;
+	padding: 8px;
+	border-radius: 26px;
+	background: var(--mb-card);
+	box-shadow: 0 14px 28px -8px var(--mb-shade);
+	transform-origin: 0 0;
+	animation: arrive 0.3s var(--mb-spring) both;
+	/* 滚到底时阴影和圆角不贴着边 */
+	scroll-margin: 20px;
+}
+.options button {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	width: 100%;
+	min-height: 48px;
+	padding: 6px 14px;
+	border-radius: 18px;
+	transition: background-color 0.2s;
+}
+.options button:hover {
+	background: var(--mb-soft);
+}
+.options .ico,
+.options img {
+	flex: none;
+	width: 30px;
+	height: 30px;
+	filter: drop-shadow(0 2px 2px var(--mb-shade));
+}
+/* 插件和输入框 */
+.dock {
+	position: absolute;
+	z-index: 3;
+	right: 14px;
+	bottom: 84px;
+	left: 14px;
+	padding: 14px 8px 12px;
+	border-radius: 30px;
+	background: var(--mb-card);
+	box-shadow: 0 14px 28px -8px var(--mb-shade);
+	transform-origin: 34px 100%;
+	transition:
+		opacity 0.16s,
+		transform 0.34s var(--mb-spring),
+		visibility 0s;
+}
+.dock[data-shown="false"] {
+	opacity: 0;
+	visibility: hidden;
+	transform: scale(0.7);
+	transition:
+		opacity 0.16s,
+		transform 0.2s,
+		visibility 0s 0.2s;
+}
+.dock ul {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 6px 0;
+	max-height: min(280px, 50vh);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.dock button {
+	display: grid;
+	justify-items: center;
+	gap: 6px;
+	width: 100%;
+	padding: 8px 4px;
+	border-radius: 20px;
+	font-size: 14px;
+	line-height: 20px;
+	text-align: center;
+}
+.dock img {
+	width: 46px;
+	height: 46px;
+	filter: drop-shadow(0 3px 3px var(--mb-shade));
+	transition: transform 0.45s var(--mb-spring);
+}
+.dock button:hover img {
+	transform: rotate(-8deg) scale(1.1);
+}
+.dock span {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow-wrap: anywhere;
+}
+form[data-plug="true"] {
+	padding-left: 7px;
+}
+.plug[aria-expanded="true"] {
+	background: #fff0c9;
+}
+:host([data-theme="dark"]) .plug[aria-expanded="true"] {
+	background: #6b5a3a;
+}
+
 form {
 	display: flex;
 	flex-wrap: wrap;
