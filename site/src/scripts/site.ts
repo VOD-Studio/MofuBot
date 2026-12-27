@@ -1,10 +1,17 @@
 /** 每个页面都有的交互：菜单、复制和分页。 */
 import { within } from "./dom.ts";
+import { onPage } from "./page.ts";
 
-const menu = document.querySelector(".menu");
-menu?.addEventListener("click", () => menu.setAttribute("aria-expanded", String(menu.getAttribute("aria-expanded") !== "true")));
-addEventListener("keydown", (event) => {
-	if (event.key === "Escape") menu?.setAttribute("aria-expanded", "false");
+onPage(".menu", (menu, signal) => {
+	const open = (yes: boolean) => menu.setAttribute("aria-expanded", String(yes));
+	menu.addEventListener("click", () => open(menu.getAttribute("aria-expanded") !== "true"));
+	addEventListener(
+		"keydown",
+		(event) => {
+			if (event.key === "Escape") open(false);
+		},
+		{ signal },
+	);
 });
 
 document.addEventListener("click", async (event) => {
@@ -30,5 +37,6 @@ document.addEventListener("click", async (event) => {
 	}
 });
 
-const side = document.querySelector<HTMLDetailsElement>(".doc-side");
-if (side && matchMedia("(max-width: 899px)").matches) side.open = false;
+onPage(".doc-side", (side) => {
+	if (matchMedia("(max-width: 899px)").matches) (side as HTMLDetailsElement).open = false;
+});

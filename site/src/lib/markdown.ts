@@ -16,11 +16,7 @@ export function resolveLink(base: string, file: string, href: string): string {
 	const name = relative(root, target);
 	const doc = DOCS.find((d) => d.file === name);
 	const home = base.replace(/\/?$/, "/");
-	const page = doc
-		? `${home}docs/${doc.slug}`
-		: name === "CHANGELOG.md"
-			? `${home}changelog`
-			: `${REPO}/blob/main/${name}`;
+	const page = doc ? `${home}docs/${doc.slug}` : name === "CHANGELOG.md" ? `${home}changelog` : `${REPO}/blob/main/${name}`;
 	return hash ? `${page}#${hash}` : page;
 }
 

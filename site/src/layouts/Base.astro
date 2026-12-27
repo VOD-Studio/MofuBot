@@ -1,6 +1,7 @@
 ---
 import "@fontsource-variable/fredoka";
 import "@fontsource-variable/nunito";
+import { ClientRouter } from "astro:transitions";
 import "../styles/site.css";
 import icon from "../../../logo/icon.svg?url";
 import logo from "../../../logo/logo-horizontal.svg?url";
@@ -40,6 +41,7 @@ const NAV = [
 		<meta property="og:image" content={new URL(url("img/og.jpg"), Astro.site).href} />
 		<meta name="twitter:card" content="summary_large_image" />
 		<link rel="icon" href={icon} />
+		<ClientRouter />
 		<style is:inline set:html={SLOT} />
 	</head>
 	<body class={className}>

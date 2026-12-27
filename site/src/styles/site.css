@@ -1319,6 +1319,7 @@ td {
 	border-radius: 12px;
 	background: var(--card);
 }
+.play-box,
 .play mofubot-widget {
 	height: 620px;
 }
