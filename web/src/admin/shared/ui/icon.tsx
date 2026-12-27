@@ -23,6 +23,9 @@ export const Icon = ({ name, size, className }: { name: IconName; size: number; 
 	/>
 );
 
+/** 由外面给出的图标名称，没有这个图标时为空 */
+export const iconNamed = (name = ""): IconName | undefined => (Object.hasOwn(ICONS, name) ? (name as IconName) : undefined);
+
 const DIES = ["#8fcdff", "#ffd968", "#8fe3c6", "#c9b5ff", "#ffbe92", "#ffa6c1"];
 /** 由名字得到的序号，同一个名字在各处都是同一种颜色 */
 const hash = (text: string) => [...text].reduce((sum, c) => (sum * 31 + (c.codePointAt(0) ?? 0)) >>> 0, 7);

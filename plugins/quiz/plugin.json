@@ -13,6 +13,7 @@
 			"description": "サイトの公開記事の要約からタイトルを当てます。答えると点数と元の記事が見られます。"
 		}
 	},
+	"icon": "bolt",
 	"author": "MofuBot",
 	"network": [],
 	"protocol": 1,

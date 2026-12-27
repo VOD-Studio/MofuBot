@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { brief } from "#common/format.ts";
 import { useField, type Value } from "./field.tsx";
+import { Tip } from "./tip.tsx";
 
 const compact = (value: number) => (value >= 10_000 && value % 1000 === 0 ? brief(value) : String(value));
 
@@ -22,10 +23,12 @@ export function Count({
 	const key = "size-11 shrink-0 rounded-[17px] text-[22px] transition-[scale,background-color] hover:bg-lilac active:scale-80";
 	return (
 		<div className="flex min-h-13 items-center justify-between gap-3">
-			<label htmlFor={id} className="min-w-0">
-				{label}
-				{help && <span className="wrap-anywhere block text-mut text-sm">{help}</span>}
-			</label>
+			<span className="flex min-w-0 items-center gap-1">
+				<label htmlFor={id} className="min-w-0">
+					{label}
+				</label>
+				{help && <Tip>{help}</Tip>}
+			</span>
 			<span className="field flex shrink-0 items-center">
 				<button type="button" className={key} aria-label={`减少${label}`} onClick={() => set(value - step)}>
 					−

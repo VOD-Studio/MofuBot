@@ -108,8 +108,12 @@ export function TaskDialog({ task, data, tests, onClose }: { task: Task; data: M
 	const options = (list: Model[], group?: string) =>
 		list.map((m) => ({ value: m.id, label: m.name, group: group ?? named(m.id).provider, note: <Cost of={m} /> }));
 	return (
-		<Dialog title={task.label} onClose={onClose}>
-			<Hint>{task.help}。第一个是正在用的，它失败时才依次换后面的，拖动可以调整先后。自己改过之后不会再被自动修改。</Hint>
+		<Dialog
+			title={task.label}
+			help="第一个是正在用的，它失败时才依次换后面的，拖动可以调整先后。自己改过之后不会再被自动修改。"
+			onClose={onClose}
+		>
+			<Hint>{task.help}。</Hint>
 			{chosen.length === 0 && <p>{fallback ? `现在和${fallback.label}用同一个模型。` : "还没有模型。"}</p>}
 			<Sortable label="使用顺序" items={chosen} idOf={(id) => id} nameOf={(id) => named(id).model} onSort={set}>
 				{(id, i) => {

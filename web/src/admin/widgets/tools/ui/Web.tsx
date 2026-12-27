@@ -7,7 +7,6 @@ import { api } from "#admin/shared/api/client.ts";
 import { Button, Mini } from "#admin/shared/ui/button.tsx";
 import { Choice } from "#admin/shared/ui/choice.tsx";
 import { Dialog } from "#admin/shared/ui/dialog.tsx";
-import { Hint } from "#admin/shared/ui/display.tsx";
 import { toast } from "#admin/shared/ui/feedback.tsx";
 import { Check, Field, Text } from "#admin/shared/ui/field.tsx";
 import { Card } from "#admin/shared/ui/page.tsx";
@@ -29,6 +28,7 @@ export function WebCard({
 			tone="lilac"
 			icon="web"
 			title="联网"
+			help="读过外面的内容之后，要改数据的操作都会先问本人。"
 			hint={kind ? `用${kind.label}搜索` : web.read ? "只读网页，不搜索" : "现在不能上网"}
 			actions={
 				<>
@@ -56,7 +56,6 @@ export function WebCard({
 				{web.read && <Check label="读网页里的图" value={web.images} onChange={(images) => flip({ images })} />}
 				<Check label="聊天室里也能联网" value={roomsOf(web) !== "off"} onChange={(on) => flip({ rooms: on ? ["*"] : [] })} />
 			</div>
-			<Hint>读过外面的内容之后，要改数据的操作都会先问本人。</Hint>
 		</Card>
 	);
 }

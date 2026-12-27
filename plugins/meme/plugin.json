@@ -13,6 +13,7 @@
 			"description": "内蔵の辞書にない中国語のミームや略語を梗 Wiki で調べます。新しいものも追いかけます。"
 		}
 	},
+	"icon": "search",
 	"author": "MofuBot",
 	"homepage": "https://cnmeme.wiki/",
 	"network": ["cnmeme.wiki"],

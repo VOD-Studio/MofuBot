@@ -3,11 +3,12 @@ import type { Settings } from "#admin/entities/site/model/types.ts";
 import { amend, useData } from "#admin/shared/api/query.ts";
 import { cn } from "#admin/shared/lib/utils.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
-import { Empty, Hint, Tag } from "#admin/shared/ui/display.tsx";
+import { Empty, Tag } from "#admin/shared/ui/display.tsx";
 import { Check, Text } from "#admin/shared/ui/field.tsx";
 import { Die, Icon } from "#admin/shared/ui/icon.tsx";
 import { Item, List } from "#admin/shared/ui/list.tsx";
 import { Column, Columns, Scroll } from "#admin/shared/ui/scroll.tsx";
+import { Tip } from "#admin/shared/ui/tip.tsx";
 import { TONES } from "#admin/shared/ui/tone.ts";
 import type { SiteFunction } from "../model/types.ts";
 
@@ -69,6 +70,7 @@ export function FunctionsTab({ base }: { base: string }) {
 							<Icon name="search" size={30} className="pointer-events-none absolute top-2.25 left-3.5" />
 							<Text type="search" aria-label="找功能" placeholder="找功能" value={query} onChange={setQuery} className="pl-13" />
 						</div>
+						<Tip>功能由网站登记，执行时仍按用户在网站里的权限校验。关掉后助手不再使用它。</Tip>
 						{shown.length > 0 && <Button onClick={() => toggle(shown, off)}>{off ? "全部启用" : "全部停用"}</Button>}
 					</div>
 				}
@@ -86,7 +88,7 @@ export function FunctionsTab({ base }: { base: string }) {
 									TONES[on ? risk.tone : "off"],
 								)}
 							>
-								<Check label={f.title || f.name} help={f.description} value={on} onChange={(value) => toggle([f], value)} />
+								<Check label={f.title || f.name} note={f.description} value={on} onChange={(value) => toggle([f], value)} />
 								<div className="mt-auto flex flex-wrap gap-1.5">
 									<Tag tone={risk.tone}>{risk.label}</Tag>
 									{f.public && <Tag tone="paper">访客可用</Tag>}
@@ -97,7 +99,6 @@ export function FunctionsTab({ base }: { base: string }) {
 						);
 					})}
 				</ul>
-				<Hint>功能由网站登记，执行时仍按用户在网站里的权限校验。关掉后助手不再使用它。</Hint>
 			</Column>
 		</Columns>
 	);

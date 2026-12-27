@@ -195,13 +195,13 @@ function AgentFields({ form, sites, onChange }: { form: Form; sites: Site[]; onC
 					<Field label="地址" help="用 WebSocket 转发 Agent Client Protocol 的地址。">
 						<Text required value={value.url} placeholder="wss://example.com/acp" onChange={(url) => patch({ url })} />
 					</Field>
-					<Field label="请求头" help="没有就不填。每行一个，例如 Authorization: Bearer 密钥。">
+					<Field label="请求头" note="没有就不填。每行一个，例如 Authorization: Bearer 密钥。">
 						<Area rows={1} value={form.headers} onChange={(headers) => onChange({ ...form, headers })} />
 					</Field>
 				</>
 			) : (
 				<>
-					<Field label="命令" help="每行一个参数，第一行是程序。它能读写服务器上的文件，只运行你信任的程序。">
+					<Field label="命令" note="每行一个参数，第一行是程序。它能读写服务器上的文件，只运行你信任的程序。">
 						<Area
 							required
 							rows={2}
@@ -210,7 +210,7 @@ function AgentFields({ form, sites, onChange }: { form: Form; sites: Site[]; onC
 							onChange={(command) => onChange({ ...form, command })}
 						/>
 					</Field>
-					<Field label="环境变量" help="每行一个，格式为 名称=值，比如它要用的密钥。">
+					<Field label="环境变量" note="每行一个，格式为 名称=值，比如它要用的密钥。">
 						<Area rows={1} value={form.env} onChange={(env) => onChange({ ...form, env })} />
 					</Field>
 				</>

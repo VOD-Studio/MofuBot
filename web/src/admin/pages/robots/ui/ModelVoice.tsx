@@ -69,7 +69,7 @@ export function ModelVoice({ model, kind, value, onChange }: Speaking & { model:
 	return (
 		<Field
 			label={`${model.name} 的音色`}
-			help={
+			note={
 				<>
 					{chosen
 						? `现在用的是${describe(chosen)}。`

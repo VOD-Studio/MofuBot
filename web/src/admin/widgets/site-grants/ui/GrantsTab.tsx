@@ -101,12 +101,12 @@ export function GrantsTab({ base, site }: { base: string; site: Site }) {
 				<Card tone="off" title="谁能叫它做" className="gap-1.5">
 					<Check
 						label={`只听${name}管理员的`}
+						help="关掉后，在那个网站有同样权限的人都能叫它做。没有人叫，它不会自己动手。"
 						value={settings.chat.admins_only}
 						onChange={(admins_only) =>
 							amend<Settings>(`${base}/settings`, (now) => ({ ...now, chat: { ...now.chat, admins_only } }))
 						}
 					/>
-					<Hint>关掉后，在那个网站有同样权限的人都能叫它做。没有人叫，它不会自己动手。</Hint>
 				</Card>
 			</Column>
 		</Columns>

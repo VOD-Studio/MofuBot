@@ -28,7 +28,7 @@ export function Editor({ value, canAnalyze, onDone }: { value: Sticker; canAnaly
 				className="mx-auto h-56 max-w-full rounded-3xl object-contain py-2"
 			/>
 			{value.note && <Problem>{value.note}</Problem>}
-			<Field label="什么时候发" help="用逗号分开，挑表情时按它找。">
+			<Field label="什么时候发" note="用逗号分开，挑表情时按它找。">
 				<Text value={emotions} onChange={setEmotions} />
 			</Field>
 			<Field label="画的是什么">

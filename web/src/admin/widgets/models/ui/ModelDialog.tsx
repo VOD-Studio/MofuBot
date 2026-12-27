@@ -181,13 +181,13 @@ export function ModelDialog({ value, data: config, onClose }: { value: Partial<M
 				</Field>
 				<Count
 					label="单次最多输出"
-					help="token 数"
+					unit="token"
 					step={1000}
 					zero="默认"
 					value={draft.max_tokens ?? 0}
 					onChange={(max_tokens) => patch({ max_tokens })}
 				/>
-				<Field label="附加参数（JSON）" help='合并进请求体，例如 {"temperature": 0.8}。'>
+				<Field label="附加参数（JSON）" note='合并进请求体，例如 {"temperature": 0.8}。'>
 					<JsonArea value={draft.extra} onChange={(extra) => patch({ extra })} />
 				</Field>
 			</Advanced>

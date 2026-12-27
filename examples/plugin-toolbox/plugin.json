@@ -13,6 +13,7 @@
 			"description": "サイコロ、おみくじ、メモ、計算、単位換算、ランダム選択。"
 		}
 	},
+	"icon": "toolbox",
 	"author": "MofuBot",
 	"network": [],
 	"protocol": 1,

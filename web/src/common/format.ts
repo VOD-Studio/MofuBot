@@ -29,6 +29,13 @@ export const seconds = (ms: number) => (ms < 50 ? "不到 0.1 秒" : `${(ms / 10
 /** 费用，单位是元。很小的数保留更多小数位，不显示成 0 */
 export const yuan = (value: number) => `¥${value >= 0.01 || value === 0 ? value.toFixed(2) : value.toPrecision(1)}`;
 
+/** 不是今年的日期写上年份 */
+export const dated = (value: string) => {
+	const at = new Date(value);
+	const year = at.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+	return at.toLocaleDateString(locale, { year, month: "long", day: "numeric" });
+};
+
 /** 列表里的时间：今天只写几点，更早的写日期 */
 export function when(value: string) {
 	const at = new Date(value);

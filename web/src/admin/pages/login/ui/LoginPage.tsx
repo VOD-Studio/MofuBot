@@ -36,7 +36,7 @@ export function Login({ done }: { done: () => void }) {
 				</h1>
 				<Field
 					label="后台凭据"
-					help="从已接入的网站后台打开时会自动登录。也可以填写 MOFUBOT_ADMIN_TOKEN 的值，或数据目录中 admin-token 文件的内容。"
+					note="从已接入的网站后台打开时会自动登录。也可以填写 MOFUBOT_ADMIN_TOKEN 的值，或数据目录中 admin-token 文件的内容。"
 				>
 					<Text type="password" required value={value} onChange={setValue} />
 				</Field>

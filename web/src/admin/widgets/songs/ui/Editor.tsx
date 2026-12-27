@@ -47,7 +47,7 @@ export function Editor({
 					onChange={(version) => setDraft({ ...draft, version })}
 				/>
 			</Field>
-			<Field label="别的叫法" help="用逗号分开，这样点也找得到。">
+			<Field label="别的叫法" note="用逗号分开，这样点也找得到。">
 				<Text value={draft.names} onChange={(names) => setDraft({ ...draft, names })} />
 			</Field>
 			<Field label="用谁的声音唱的" help="选了以后，只有这个机器人会唱。">

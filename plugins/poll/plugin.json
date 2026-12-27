@@ -13,6 +13,7 @@
 			"description": "チャットルームで投票を始めます。一人一票で、途中経過と前回の結果を見られます。"
 		}
 	},
+	"icon": "bubbles",
 	"author": "MofuBot",
 	"network": [],
 	"protocol": 1,

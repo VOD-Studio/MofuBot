@@ -44,6 +44,7 @@ type Offer struct {
 	ID          string                         `json:"id"`
 	Name        string                         `json:"name"`
 	Description string                         `json:"description"`
+	Icon        string                         `json:"icon,omitempty"`
 	Locales     map[string]plugin.ManifestText `json:"locales,omitempty"`
 	Author      string                         `json:"author"`
 	Homepage    string                         `json:"homepage"`
@@ -310,7 +311,7 @@ func (m *Manager) bundled() []Offer {
 			slog.Warn("自带的插件无法读取", "plugin", e.Name(), "error", err)
 			continue
 		}
-		out = append(out, Offer{Source: Bundled, ID: v.ID, Name: v.Name, Description: v.Description, Locales: v.Locales, Author: v.Author, Homepage: v.Homepage,
+		out = append(out, Offer{Source: Bundled, ID: v.ID, Name: v.Name, Description: v.Description, Icon: v.Icon, Locales: v.Locales, Author: v.Author, Homepage: v.Homepage,
 			Network: v.Network, Pages: v.Pages, Capabilities: declared(filepath.Join(m.Bundle, v.ID)), Versions: []Release{{Version: v.Version}}, Release: Release{Version: v.Version}})
 	}
 	return out

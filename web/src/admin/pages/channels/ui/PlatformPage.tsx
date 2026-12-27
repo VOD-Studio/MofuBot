@@ -44,9 +44,8 @@ export function PlatformPage() {
 		>
 			<Columns at="xl" className="lg:max-xl:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_20rem]">
 				<Settings key={id} place={place} platform={platform} kind={kind}>
-					<Card title="由谁接待">
+					<Card title="由谁接待" help="点一下就换，不用保存。换人以后，它在这里的记忆还在。">
 						<RobotPicker library={library} value={place.robot.id} onPick={(robot) => assign(place, robot)} />
-						<Hint>点一下就换，不用保存。换人以后，它在这里的记忆还在。</Hint>
 					</Card>
 				</Settings>
 				<Column className="gap-6 lg:max-xl:col-span-2">

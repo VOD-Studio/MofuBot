@@ -79,6 +79,7 @@ export function UsageTab() {
 					<Chart key={span} slots={bars} span={span} picked={only?.key ?? ""} by={by} colorOf={colorOf} onPick={setPicked} />
 					<Card
 						title={by === "task" ? "用在哪里" : "用了哪些模型"}
+						help="费用是估算的，按 1 美元 = 7 元折算。"
 						actions={
 							<Seg
 								label="分类方式"
@@ -94,7 +95,6 @@ export function UsageTab() {
 						{rows.length > 0 ? <Spending rows={rows} by={by} colorOf={colorOf} /> : <Empty>这段时间没有调用过模型。</Empty>}
 						<div>
 							<Hint>{`一共用了 ${about(sum(rows, "input") + sum(rows, "output"))} token，失败 ${number(sum(rows, "errors"))} 次。`}</Hint>
-							<Hint>费用是估算的，按 1 美元 = 7 元折算。</Hint>
 						</div>
 					</Card>
 					<Failures failures={failures} />

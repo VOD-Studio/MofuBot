@@ -7,6 +7,8 @@ export const token = {
 };
 
 export class Unauthorized extends Error {}
+/** 插件停了，或者没有在时限内答复 */
+export class Silent extends Error {}
 
 async function fetchFile(path: string) {
 	const response = await fetch(`../v1/admin/${path}`, { headers: { authorization: `Bearer ${token.get()}` } });
@@ -63,7 +65,8 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
 	const data = await response.json().catch(() => null);
 	if (response.ok) return data as T;
 	const message = data?.error?.message ?? `请求失败（${response.status}）`;
-	throw response.status === 401 ? new Unauthorized(message) : new Error(message);
+	const Kind = response.status === 401 ? Unauthorized : data?.error?.code === "plugin_silent" ? Silent : Error;
+	throw new Kind(message);
 }
 
 const WAITING = "#login=wait";

@@ -1,4 +1,4 @@
-import type { Plugin } from "../model/types.ts";
+import type { Plugin } from "#admin/entities/plugin/model/types.ts";
 
 /** 必填的设置还没有填完 */
 export const incomplete = (p: Plugin) =>

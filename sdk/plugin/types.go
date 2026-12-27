@@ -59,6 +59,8 @@ type Manifest struct {
 	Locales  map[string]ManifestText `json:"locales,omitempty"`
 	Author   string                  `json:"author,omitempty"`
 	Homepage string                  `json:"homepage,omitempty"`
+	// Icon 是后台里的图标名称，没有这个图标时用首字母代替。
+	Icon string `json:"icon,omitempty"`
 	// MinMofuBot 是能运行它的最低 MofuBot 版本，留空表示都可以。
 	MinMofuBot string `json:"min_mofubot,omitempty"`
 	// Network 是会联系的域名，空列表表示不联网，省略表示没有说明。只用来告诉管理员，不作限制。

@@ -13,6 +13,7 @@
 			"description": "毎日のチェックインでポイントを貯めて、連続日数やカレンダー、ルームの順位を見られます。"
 		}
 	},
+	"icon": "diary",
 	"author": "MofuBot",
 	"network": [],
 	"protocol": 1,
@@ -42,7 +43,7 @@
 			"title": "Check-ins",
 			"locales": {
 				"zh": "签到簿",
-				"ja": "チェックイン帳"
+				"ja": "スタンプ帳"
 			},
 			"icon": "diary"
 		}

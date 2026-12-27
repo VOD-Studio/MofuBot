@@ -141,7 +141,7 @@ export function Groups({ data, only, onOnly }: { data: StickerLibrary; only: str
 			{adding !== null && (
 				<Dialog title="添加在线套组" saveLabel="添加" onClose={() => setAdding(null)} onSave={() => add(adding)}>
 					<Hint>表情由作者托管，自动下载并保持最新，聊天窗口会带上署名。用之前请确认作者的授权。</Hint>
-					<Field label="套组地址" help="支持 sticker-kit/1、表情清单 JSON、GitHub 仓库或子目录，以及 .zip 压缩包链接，一行一个。">
+					<Field label="套组地址" note="支持 sticker-kit/1、表情清单 JSON、GitHub 仓库或子目录，以及 .zip 压缩包链接，一行一个。">
 						<Area rows={3} value={adding} onChange={setAdding} />
 					</Field>
 					<section className="flex flex-col gap-3">
@@ -190,8 +190,13 @@ export function Collect({ settings }: { settings: StickerLibrary["settings"] }) 
 	return (
 		<Card tone="pink" className="gap-1!">
 			<Check label="收集群里的表情" value={settings.collect} onChange={(collect) => save({ collect })} />
-			<Count label="最多收集" step={10} value={limit ?? settings.max_collected} onChange={setLimit} />
-			<Hint>放满后先丢掉最少用的，自己上传的不受影响。</Hint>
+			<Count
+				label="最多收集"
+				help="放满后先丢掉最少用的，自己上传的不受影响。"
+				step={10}
+				value={limit ?? settings.max_collected}
+				onChange={setLimit}
+			/>
 		</Card>
 	);
 }
