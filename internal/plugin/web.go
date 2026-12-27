@@ -121,7 +121,7 @@ func (m *Manager) link(ctx context.Context, i *instance, in plugin.HostLinkParam
 	if !ok || !strings.HasPrefix(in.Call, i.manifest.ID+"/") {
 		return nil, refuse("只能在处理命令、工具和钩子时取应用的网址")
 	}
-	address, err := m.address(ctx, i, in.UI, in.Route, who, false)
+	address, err := m.address(ctx, i, in.UI, in.Route, who.scope, false)
 	if err != nil {
 		if _, ok := errors.AsType[*rpc.Error](err); !ok {
 			err = refuse("%s", err)

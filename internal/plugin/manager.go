@@ -26,6 +26,8 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/llm"
 	"github.com/VOD-Studio/mofubot/internal/logs"
 	"github.com/VOD-Studio/mofubot/internal/models"
+	"github.com/VOD-Studio/mofubot/internal/mood"
+	"github.com/VOD-Studio/mofubot/internal/persona"
 	"github.com/VOD-Studio/mofubot/internal/pluginstore"
 	"github.com/VOD-Studio/mofubot/internal/rpc"
 	"github.com/VOD-Studio/mofubot/internal/secret"
@@ -111,6 +113,8 @@ type instance struct {
 type Manager struct {
 	Models    *models.Service
 	Knowledge *knowledge.Index
+	Moods     *mood.Service
+	Personas  *persona.Service
 	Version   string
 	// Bundle 是自带插件所在的文件夹，可以为空。
 	Bundle string
@@ -140,7 +144,7 @@ type Manager struct {
 	mu      sync.Mutex
 	items   map[string]*instance
 	streams map[string]func(llm.Delta)
-	calls   map[string]plugin.Scope
+	calls   map[string]activeCall
 	// held 是插件延长了的调用，值用来收回它。
 	held    map[string]func()
 	screens map[string]*screen
@@ -155,6 +159,9 @@ type Manager struct {
 	media *media
 	// fetched 是刚看过的安装包，见 Inspect。
 	fetched map[string]fetched
+	// states 保存各插件命名空间下的活跃角色状态缓存；breakers 记录快路径钩子熔断状态。
+	states   map[stateKey]cachedState
+	breakers map[string]breaker
 }
 
 // NewManager 创建插件管理器，插件程序与数据都放在 dataDir 下。
@@ -163,8 +170,8 @@ func NewManager(db *store.DB, box *secret.Box, dataDir string, m *models.Service
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"), logs: filepath.Join(base, "plugin-logs"), Data: pluginstore.New(filepath.Join(base, "plugin-store")), calls: map[string]plugin.Scope{}, held: map[string]func(){}, screens: map[string]*screen{}, asking: map[string]int{},
-		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}, off: map[string]map[string]bool{}, media: newMedia(filepath.Join(base, "plugin-media")), fetched: map[string]fetched{}}, nil
+	return &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"), logs: filepath.Join(base, "plugin-logs"), Data: pluginstore.New(filepath.Join(base, "plugin-store")), calls: map[string]activeCall{}, held: map[string]func(){}, screens: map[string]*screen{}, asking: map[string]int{},
+		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}, off: map[string]map[string]bool{}, media: newMedia(filepath.Join(base, "plugin-media")), fetched: map[string]fetched{}, states: map[stateKey]cachedState{}, breakers: map[string]breaker{}}, nil
 }
 
 // Open 读取已安装的插件并在后台启动已启用的。单个插件损坏不影响其他插件。
@@ -298,11 +305,13 @@ func (m *Manager) start(i *instance) {
 
 func (m *Manager) stop(i *instance) {
 	if i.cancel == nil {
+		m.clearStates(i.manifest.ID)
 		return
 	}
 	i.cancel()
 	<-i.stopped
 	i.cancel = nil
+	m.clearStates(i.manifest.ID)
 	m.set(i, StateStopped, "", nil)
 }
 
@@ -311,6 +320,7 @@ func (m *Manager) supervise(ctx context.Context, i *instance) {
 	id := i.manifest.ID
 	defer m.unregister(id)
 	defer m.closeScreens(id)
+	defer m.clearStates(id)
 	failures := 0
 	for ctx.Err() == nil {
 		m.set(i, StateStarting, "", nil)
@@ -336,6 +346,7 @@ func (m *Manager) supervise(ctx context.Context, i *instance) {
 				i.logs.Note("已停止")
 				return
 			}
+			m.clearStates(id)
 			if err = p.err; err == nil {
 				err = errors.New("插件自行退出")
 			}
@@ -869,6 +880,14 @@ func (m *Manager) serve(ctx context.Context, i *instance, method string, raw jso
 		return nil, nil
 	case plugin.MethodUIPush:
 		return m.pushUI(i.manifest.ID, raw)
+	case plugin.MethodHostStatePublish:
+		return m.handleStatePublish(i, raw)
+	case plugin.MethodHostStateQuery:
+		return m.handleStateQuery(ctx, i, raw)
+	case plugin.MethodHostMoodGet:
+		return m.handleMoodGet(ctx, i, raw)
+	case plugin.MethodHostMoodNudge:
+		return m.handleMoodNudge(ctx, i, raw)
 	}
 	return nil, &rpc.Error{Code: rpc.CodeMethodNotFound, Message: "不支持的方法 " + method}
 }

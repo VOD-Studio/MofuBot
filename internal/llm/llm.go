@@ -193,6 +193,8 @@ type ModelInfo struct {
 	Use  string `json:"use"`
 	// Vision 表示来源声明它能看图。多数来源不声明，为假不代表不能。
 	Vision bool `json:"vision"`
+	// Languages 是语音来源声明支持的 ISO 639-1 语言列表。
+	Languages []string `json:"languages,omitempty"`
 }
 
 // Lister 由能列出模型的来源实现。

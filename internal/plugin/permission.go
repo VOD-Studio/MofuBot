@@ -14,16 +14,28 @@ import (
 )
 
 var (
-	// features 是插件可以要求的能力。
-	features = []string{plugin.FeatureStorage, plugin.FeatureTree, plugin.FeatureApp, plugin.FeatureTasks}
+	// features 是插件可以要求或软探测的能力。
+	features = []string{plugin.FeatureStorage, plugin.FeatureTree, plugin.FeatureApp, plugin.FeatureTasks, plugin.FeatureState, plugin.FeatureBehavior, plugin.FeatureVoice}
 	// basics 是没有写权限的插件能用的，它们在有权限声明之前就可以用。
 	basics = []string{plugin.PermissionModels, plugin.PermissionSearch, plugin.PermissionRender}
-	known  = append([]string{plugin.PermissionStorage, plugin.PermissionUsers, plugin.PermissionUploads, plugin.PermissionSchedule, plugin.PermissionNotify, plugin.PermissionRooms}, basics...)
+	known  = append([]string{
+		plugin.PermissionStorage, plugin.PermissionUsers, plugin.PermissionUploads,
+		plugin.PermissionSchedule, plugin.PermissionNotify, plugin.PermissionRooms,
+		plugin.PermissionStateRead, plugin.PermissionMoodRead, plugin.PermissionMoodNudge,
+		plugin.PermissionVoiceDirect,
+	}, basics...)
 	// needs 是各个方法需要的权限。
 	needs = map[string]string{
-		plugin.MethodHostGenerate: plugin.PermissionModels, plugin.MethodHostSearch: plugin.PermissionSearch, plugin.MethodHostRender: plugin.PermissionRender,
-		plugin.MethodStorageGet: plugin.PermissionStorage, plugin.MethodStorageList: plugin.PermissionStorage, plugin.MethodStorageWrite: plugin.PermissionStorage,
-		plugin.MethodNotify: plugin.PermissionNotify,
+		plugin.MethodHostGenerate:   plugin.PermissionModels,
+		plugin.MethodHostSearch:     plugin.PermissionSearch,
+		plugin.MethodHostRender:     plugin.PermissionRender,
+		plugin.MethodStorageGet:     plugin.PermissionStorage,
+		plugin.MethodStorageList:    plugin.PermissionStorage,
+		plugin.MethodStorageWrite:   plugin.PermissionStorage,
+		plugin.MethodNotify:         plugin.PermissionNotify,
+		plugin.MethodHostStateQuery: plugin.PermissionStateRead,
+		plugin.MethodHostMoodGet:    plugin.PermissionMoodRead,
+		plugin.MethodHostMoodNudge:  plugin.PermissionMoodNudge,
 	}
 )
 
@@ -95,15 +107,24 @@ func (m *Manager) permitted(i *instance, method string) error {
 	return &rpc.Error{Code: rpc.CodeInvalidParams, Message: fmt.Sprintf("插件没有 %s 权限", need)}
 }
 
+type activeCall struct {
+	scope   plugin.Scope
+	moodKey string
+}
+
 // begin 登记一次调用，插件凭 Scope.Call 读写这个人的数据。调用结束后要执行 end。
 func (m *Manager) begin(id string, out plugin.Scope) (_ plugin.Scope, end func()) {
+	return m.beginCall(id, out, "")
+}
+
+func (m *Manager) beginCall(id string, out plugin.Scope, moodKey string) (_ plugin.Scope, end func()) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.next++
 	// 编号带上插件的标识，别的插件拿去也用不了。
 	key := fmt.Sprintf("%s/%d", id, m.next)
 	out.Call = key
-	m.calls[key] = out
+	m.calls[key] = activeCall{scope: out, moodKey: moodKey}
 	return out, func() {
 		m.mu.Lock()
 		delete(m.calls, key)
@@ -119,8 +140,8 @@ func (m *Manager) storage(ctx context.Context, i *instance, method string, raw j
 		Find: func(call string) (plugin.Scope, bool) {
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			s, ok := m.calls[call]
-			return s, ok && strings.HasPrefix(call, id+"/")
+			c, ok := m.calls[call]
+			return c.scope, ok && strings.HasPrefix(call, id+"/")
 		},
 	}
 	m.mu.Unlock()

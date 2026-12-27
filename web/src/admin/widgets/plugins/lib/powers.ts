@@ -23,6 +23,10 @@ const KNOWN: Record<string, Pick<Power, "icon" | "tone" | "title">> = {
 	notify: { icon: "bell", tone: "peach", title: "主动通知用过它的人和群" },
 	"rooms.read": { icon: "chat", tone: "pink", title: "看群里每个人说的话" },
 	uploads: { icon: "upload", tone: "sky", title: "收下上传的文件" },
+	"state.read": { icon: "info", tone: "sky", title: "查看其他插件的角色状态" },
+	"mood.read": { icon: "heart", tone: "pink", title: "查看机器人的当前心情" },
+	"mood.nudge": { icon: "sliders", tone: "peach", title: "温和地影响机器人的心情" },
+	"voice.direct": { icon: "volume", tone: "lilac", title: "调整语音的语气与演绎细节" },
 };
 /** 没有写权限的插件能用的 */
 const BASICS: Permission[] = [{ id: "models" }, { id: "search" }, { id: "render" }];

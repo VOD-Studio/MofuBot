@@ -831,17 +831,56 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	if !config.Chat.Enabled || now.Before(room.PausedUntil) || !s.Assistant.Models.Ready(ctx, models.TaskChat) || !reach.Online {
 		return away, nil
 	}
+	moodKey := s.moodKey(ctx, current.ID, *room, p)
+	scene := "overheard"
+	switch {
+	case room.Comments:
+		scene = "comment"
+	case room.Direct:
+		scene = "direct"
+	case level == called:
+		scene = "mentioned"
+	}
+	l.mu.Lock()
+	silent, here := l.silent, s.focus(l)
+	l.mu.Unlock()
+	var latestText string
+	var latestSender assistant.Speaker
+	var latestAdmin bool
+	if lastMsg, err := s.recent(ctx, current.ID, roomID, 1); err == nil && len(lastMsg) > 0 {
+		latestText = lastMsg[0].Text
+		latestSender = s.speaker(ctx, roomID, lastMsg[0].Sender.ID, lastMsg[0].Sender.Name)
+		latestAdmin = lastMsg[0].Sender.Admin
+	}
+	decideScope := assistant.Scope{
+		SiteID: current.ID, Owner: "room:" + roomID, Persona: p,
+		Room: true, RoomID: roomID, Direct: room.Direct, Comments: room.Comments,
+		Scene: scene, Text: latestText, CleanText: assistant.CleanText(latestText),
+		Speaker: latestSender, Admin: level == called && latestAdmin, MoodKey: moodKey,
+	}
+	beh := s.Assistant.Advise(ctx, assistant.BehaviorRequest{
+		Scope: decideScope, Unseen: unseen, SilentStreak: silent, Timezone: config.Timezone,
+	})
 	if level == overheard {
+		if beh.Silence != nil {
+			whyText := "插件沉默"
+			if beh.Silence.Reason != "" {
+				whyText += "：" + beh.Silence.Reason
+			}
+			l.look(Look{At: now, Spoke: false, Why: clip(whyText, 40), Source: beh.Silence.Source, Reasons: beh.Reasons})
+			return skipped, nil
+		}
 		base := config.Chat.Frequency
 		if room.Frequency != nil {
 			base = *room.Frequency
 		}
 		elsewhere := s.distraction(current.ID, roomID)
-		l.mu.Lock()
-		silent, here := l.silent, s.focus(l)
-		l.mu.Unlock()
-		frequency := config.Chat.FrequencyAt(base, now.In(config.Location()))
+		moodFactor := s.Assistant.Moods.ActivityFactor(ctx, moodKey, p)
+		frequency := config.Chat.FrequencyAt(base, now.In(config.Location())) * moodFactor * beh.FrequencyFactor
 		if frequency <= 0 || !room.Listen || (!why.waited && s.roll() >= interest(chance(frequency, unseen, silent), here, elsewhere)) {
+			if len(beh.Reasons) > 0 && beh.FrequencyFactor < 1 {
+				l.look(Look{At: now, Spoke: false, Why: clip("发言意愿降低："+beh.Reasons[0].Reason, 40), Source: beh.Reasons[0].Plugin, Reasons: beh.Reasons})
+			}
 			return skipped, nil
 		}
 	}
@@ -873,6 +912,7 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	}
 	t := newTranscript(messages, config.Location(), config.PersonaSince)
 	target := len(messages)
+	var turnEmotion mood.TurnEmotion
 	if level == called {
 		for i, m := range messages {
 			if slices.Contains(calls, m.ID) {
@@ -881,13 +921,14 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 			}
 		}
 	} else {
-		d, err := s.consider(ctx, current, *room, p, config, t, why)
+		d, err := s.consider(ctx, current, *room, p, config, t, why, beh.ContextNotes)
 		if err != nil {
 			return passed, err
 		}
-		s.Assistant.Moods.Set(ctx, s.moodKey(ctx, current.ID, *room, p), p, d.Mood)
+		s.Assistant.Moods.Apply(ctx, moodKey, p, d.Mood, d.Valence/2, d.Arousal/2, "consider")
+		turnEmotion = mood.TurnEmotion{Feeling: d.Mood, Valence: d.Valence / 2, Arousal: d.Arousal / 2}
 		speak := d.speaks(messages)
-		l.look(Look{At: now, Spoke: speak, Why: clip(d.Why, 40)})
+		l.look(Look{At: now, Spoke: speak, Why: clip(d.Why, 40), Reasons: beh.Reasons})
 		if d.Action == "wait" && !why.waited {
 			return waiting, nil
 		}
@@ -932,6 +973,15 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	if admin {
 		situation += "\n这条来自网站管理员。如果是要你发布内容，就用你自己的账号发布，成功后告诉对方地址。"
 	}
+	behaviorNotes := append([]string{}, beh.ContextNotes...)
+	// 处于软沉默（例如睡觉）时被提及或私聊：宿主 L2 权威保证回应，并自然带入刚被叫醒的语境。
+	if level == called && !room.Comments && !admin && beh.Silence != nil && beh.Silence.Mode == "soft" {
+		whyWake := "正在休息"
+		if beh.Silence.Reason != "" {
+			whyWake = beh.Silence.Reason
+		}
+		behaviorNotes = append(behaviorNotes, "你刚才"+whyWake+"，刚被对方叫醒，回应时可以自然带一点刚醒的迷糊，但不要敷衍或拒绝正事。")
+	}
 	var asker *protocol.ChatAsker
 	actions, emojis := current.Hello.ChatActions && reach.Platform == "", current.Hello.Emojis
 	if reach.Platform != "" {
@@ -959,7 +1009,9 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 		clean := cleaner(config.Chat, t)
 		watch = func(steps []protocol.Step, text string) { d.update(config, clean, steps, text) }
 	}
-	said, err := s.Assistant.Speak(ctx, assistant.Speech{Site: current, RoomID: roomID, MessageID: messageID, Watch: watch, Persona: &p, Mood: s.moodKey(ctx, current.ID, *room, p), Speaker: s.speaker(ctx, roomID, messages[target-1].Sender.ID, messages[target-1].Sender.Name), Rules: rules(*room, config, actions) + emojiRules(emojis), Situation: situation + s.elsewhere(ctx, current.ID, *room, config) + s.recall(ctx, current.ID, *room, config, messages, target) + s.lookBack(ctx, current.ID, *room, config, messages, target) + s.learned(ctx, current.ID, *room, config.Chat, messages) + memeIdeas(*room, messages), Text: request(messages, why.calls, target), Called: level == called && !report,
+	said, err := s.Assistant.Speak(ctx, assistant.Speech{Site: current, RoomID: roomID, MessageID: messageID, Watch: watch, Persona: &p, Mood: moodKey, Speaker: s.speaker(ctx, roomID, messages[target-1].Sender.ID, messages[target-1].Sender.Name), Rules: rules(*room, config, actions) + emojiRules(emojis), Situation: situation + s.elsewhere(ctx, current.ID, *room, config) + s.recall(ctx, current.ID, *room, config, messages, target) + s.lookBack(ctx, current.ID, *room, config, messages, target) + s.learned(ctx, current.ID, *room, config.Chat, messages) + memeIdeas(*room, messages), Text: request(messages, why.calls, target), Called: level == called && !report,
+		Direct: room.Direct, Comments: room.Comments, Scene: scene, TurnEmotion: turnEmotion,
+		VoiceBias: beh.VoiceBias, VoiceCues: beh.VoiceCues, BehaviorNotes: behaviorNotes, LengthHint: beh.LengthHint,
 		Note: func(p persona.Persona) string {
 			if room.Direct {
 				return p.Private
@@ -976,7 +1028,7 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	if !reach.Pictures {
 		said.Sticker = ""
 	}
-	result, err := s.deliver(ctx, current.ID, *room, config.Chat, t, said, level, target, time.Since(started), d)
+	result, err := s.deliver(ctx, current.ID, *room, config.Chat, t, said, level, target, time.Since(started), d, beh.DelayBias)
 	if result == spoke {
 		slog.Info(fmt.Sprintf("回应了%s，用了 %.1f 秒", person.Name, time.Since(started).Seconds()), "site", current.ID, "platform", reach.Platform, "room", roomID)
 		if limited {
@@ -990,8 +1042,14 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 			said.Delivered(ctx)
 		})
 	}
-	if level == called && result == spoke && !room.Comments {
-		s.wg.Go(func() { s.feel(current.ID, *room, p, t) })
+	if result == spoke && !room.Comments {
+		switch {
+		case said.TurnEmotion.Feeling != "" || said.TurnEmotion.Tone != "":
+			// 本轮工具（如 mofu_say）已带回即时情绪，直接平滑融合，省去额外模型请求。
+			s.Assistant.Moods.ApplyTurn(ctx, moodKey, p, said.TurnEmotion)
+		case level == called:
+			s.wg.Go(func() { s.feel(current.ID, *room, p, t) })
+		}
 	}
 	return result, err
 }
@@ -1072,7 +1130,7 @@ func (s *Service) about(ctx context.Context, siteID string, room Room, external 
 	return s.Memory.AboutInRoom(ctx, o, m.Text, room.Direct)
 }
 
-func (s *Service) deliver(ctx context.Context, siteID string, room Room, config settings.Chat, t transcript, said assistant.Spoken, level attention, target int, elapsed time.Duration, d *draft) (outcome, error) {
+func (s *Service) deliver(ctx context.Context, siteID string, room Room, config settings.Chat, t transcript, said assistant.Spoken, level attention, target int, elapsed time.Duration, d *draft, delayBias string) (outcome, error) {
 	roomID := room.ID
 	if room.Comments {
 		// 评论区一次只回一条，也没有输入状态。
@@ -1117,7 +1175,14 @@ func (s *Service) deliver(ctx context.Context, siteID string, room Room, config 
 			text, right = typo(text)
 		}
 		if config.Typing {
-			wait := s.delay(typingTime(text))
+			rawWait := typingTime(text)
+			switch delayBias {
+			case "slower":
+				rawWait = time.Duration(float64(rawWait) * 1.25)
+			case "faster":
+				rawWait = time.Duration(float64(rawWait) * 0.8)
+			}
+			wait := s.delay(rawWait)
 			if i == 0 {
 				// 思考的时间已经让对方等过了。
 				wait = max(wait-elapsed, 0)

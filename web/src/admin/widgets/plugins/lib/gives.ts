@@ -2,7 +2,14 @@ import { said } from "#admin/entities/plugin/lib/text.ts";
 import type { Capabilities, Described } from "#admin/entities/plugin/model/types.ts";
 import type { Language } from "#admin/shared/i18n/i18n.ts";
 
-const HOOKS: Record<string, string> = { before: "对话前", context: "补充背景", after: "回答后" };
+const HOOKS: Record<string, string> = {
+	before: "对话前",
+	context: "补充背景",
+	after: "回答后",
+	state: "角色状态",
+	decide: "行为建议",
+	voice: "语音演绎",
+};
 
 /** 插件带来的几类东西，写成短标签。short 只写种类不写数量 */
 export function gives({ tools, commands, hooks, models }: Capabilities, { pages, ui }: Described, short = false) {

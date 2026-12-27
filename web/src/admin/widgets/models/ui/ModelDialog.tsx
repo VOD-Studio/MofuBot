@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type { Model, ModelConfig, Tested } from "#admin/entities/model/model/types.ts";
+import type { Model, ModelConfig, SpeechCapabilities, Tested } from "#admin/entities/model/model/types.ts";
 import { api } from "#admin/shared/api/client.ts";
 import { change, refresh } from "#admin/shared/api/query.ts";
 import { cn } from "#admin/shared/lib/utils.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
-import { Combo } from "#admin/shared/ui/choice.tsx";
+import { Choice, Combo } from "#admin/shared/ui/choice.tsx";
 import { Dialog } from "#admin/shared/ui/dialog.tsx";
 import { Hint } from "#admin/shared/ui/display.tsx";
 import { toast } from "#admin/shared/ui/feedback.tsx";
@@ -38,8 +38,13 @@ export function ModelDialog({ value, data: config, onClose }: { value: Partial<M
 	const patch = (v: Partial<Model>) => setDraft((now) => ({ ...now, ...v }));
 	const listed = catalog.find((m) => m.id === draft.model);
 	const use = listed?.use ?? (draft.model === value.model ? value.use : undefined);
+	const providerKind = config.providers.find((p) => p.id === value.provider_id)?.kind;
 	const speaking = config.routes.speech ?? [];
 	const speaks = speechOnly(config, value.provider_id);
+	const isSpeech = speaks || use === "speech" || Boolean(value.id && speaking.includes(value.id));
+	const speech = draft.speech ?? {};
+	const patchSpeech = (v: Partial<SpeechCapabilities>) => patch({ speech: { ...speech, ...v } });
+	const defaultTags = providerKind === "breeze";
 	const leading = Boolean(value.id) && speaking[0] === value.id;
 	const [lead, setLead] = useState(speaks && !value.id);
 	const talks =
@@ -107,15 +112,17 @@ export function ModelDialog({ value, data: config, onClose }: { value: Partial<M
 				<Combo
 					required
 					value={draft.model ?? ""}
-					onChange={(model) =>
+					onChange={(model) => {
+						const hit = catalog.find((m) => m.id === model);
 						// 价格留空，由价目表填写
 						patch({
 							model,
-							vision: catalog.find((m) => m.id === model)?.vision ?? draft.vision,
-							thinking: supported(draft.thinking, catalog.find((m) => m.id === model)?.levels),
+							vision: hit?.vision ?? draft.vision,
+							thinking: supported(draft.thinking, hit?.levels),
+							speech: hit?.languages?.length ? { ...draft.speech, languages: hit.languages } : draft.speech,
 							...NO_PRICE,
-						})
-					}
+						});
+					}}
 					options={Object.entries(USES).flatMap(([id, group]) =>
 						catalog
 							.filter((m) => m.use === id)
@@ -174,6 +181,32 @@ export function ModelDialog({ value, data: config, onClose }: { value: Partial<M
 						onChange={patch}
 					/>
 				</>
+			)}
+			{isSpeech && (
+				<div className="flex flex-col gap-3">
+					<Check
+						label="按心情调整语气"
+						value={speech.instructions ?? true}
+						onChange={(instructions) => patchSpeech({ instructions })}
+					/>
+					<Check
+						label="支持声音事件标签"
+						value={speech.audio_tags ?? defaultTags}
+						onChange={(audio_tags) => patchSpeech({ audio_tags })}
+					/>
+					<Field label="声音表现力" note="保真自然会优先稳定音色，更强表现可能略微改变原音色。">
+						<Choice
+							value={speech.expressiveness || "steady"}
+							onChange={(expressiveness) =>
+								patchSpeech({ expressiveness: expressiveness as SpeechCapabilities["expressiveness"] })
+							}
+							options={[
+								{ value: "steady", label: "保真自然" },
+								{ value: "vivid", label: "更强表现" },
+							]}
+						/>
+					</Field>
+				</div>
 			)}
 			<Advanced>
 				<Field label="显示名称">

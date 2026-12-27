@@ -23,7 +23,7 @@ func (a Access) owner(ref plugin.StorageRef) (o plugin.Owner, err error) {
 	switch ref.Scope {
 	case plugin.PerPlugin:
 		return o, nil
-	case plugin.PerSite, plugin.PerRoom, plugin.PerUser:
+	case plugin.PerSite, plugin.PerRoom, plugin.PerUser, plugin.PerPersona:
 	default:
 		return o, invalid("没有 %q 这种归属", ref.Scope)
 	}
@@ -52,6 +52,11 @@ func (a Access) owner(ref plugin.StorageRef) (o plugin.Owner, err error) {
 			return o, invalid("不知道是谁在说话")
 		}
 		o.ID = s.Speaker
+	case plugin.PerPersona:
+		if s.PersonaID == "" {
+			return o, invalid("不知道当前是哪个人设")
+		}
+		o.ID = s.PersonaID
 	}
 	return o, nil
 }

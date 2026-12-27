@@ -83,8 +83,11 @@ export function Usage({ plugin: { capabilities, settings } }: { plugin: Plugin }
 			{hooks && hooks.length > 0 && (
 				<Section title="每次对话">
 					<Hint>
+						{hooks.includes("state") && "提供角色当前状态，影响参与意愿与语气。"}
+						{hooks.includes("decide") && "决定是否开口之前，给出参与建议。"}
 						{hooks.includes("before") && "先看一眼对方的话，能处理的由它回答。"}
 						{hooks.includes("context") && "聊到相关的事时，给它补充资料。"}
+						{hooks.includes("voice") && "合成语音前调整语气、重音与声音细节。"}
 						{hooks.includes("after") && "回答以后再做些后续处理。"}
 					</Hint>
 				</Section>

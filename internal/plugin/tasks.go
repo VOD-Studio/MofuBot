@@ -219,7 +219,7 @@ func (m *Manager) hear(ctx context.Context, i *instance, p *process, h heard) {
 // hold 让一次调用在返回以后继续有效，最长 plugin.HoldTime。
 func (m *Manager) hold(id, call string) (any, error) {
 	m.mu.Lock()
-	who, ok := m.calls[call]
+	from, ok := m.calls[call]
 	held := 0
 	for key := range m.held {
 		if strings.HasPrefix(key, id+"/") {
@@ -233,7 +233,7 @@ func (m *Manager) hold(id, call string) (any, error) {
 	case held >= maxHeld:
 		return nil, refuse("同时做的事太多了")
 	}
-	who, end := m.begin(id, who)
+	who, end := m.beginCall(id, from.scope, from.moodKey)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	timer := time.AfterFunc(plugin.HoldTime, func() { m.release(id, who.Call) })
@@ -326,11 +326,12 @@ func (m *Manager) notify(ctx context.Context, i *instance, raw json.RawMessage) 
 		return nil, refuse("只能通知一个人（user）或一个聊天室（room）")
 	case to == nil:
 		m.mu.Lock()
-		who, ok := m.calls[in.Call]
+		from, ok := m.calls[in.Call]
 		m.mu.Unlock()
 		if !ok || !strings.HasPrefix(in.Call, id+"/") {
 			return nil, refuse("这次调用已经结束，不知道要通知谁")
 		}
+		who := from.scope
 		to = &plugin.Owner{SiteID: who.SiteID, ID: who.Speaker}
 		if in.Scope == plugin.PerRoom {
 			to.ID = who.Owner
