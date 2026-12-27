@@ -20,6 +20,10 @@ const KNOWN: Record<string, Pick<Power, "icon" | "tone" | "title">> = {
 	search: { icon: "search", tone: "sky", title: "查网站公开的内容" },
 	render: { icon: "image", tone: "lemon", title: "把网页画成图片" },
 	uploads: { icon: "upload", tone: "sky", title: "收下上传的文件" },
+	"state.read": { icon: "info", tone: "sky", title: "查看其他插件的角色状态" },
+	"mood.read": { icon: "heart", tone: "pink", title: "查看机器人的当前心情" },
+	"mood.nudge": { icon: "sliders", tone: "peach", title: "温和地影响机器人的心情" },
+	"voice.direct": { icon: "volume", tone: "lilac", title: "调整语音的语气与演绎细节" },
 };
 /** 没有写权限的插件能用的 */
 const BASICS: Permission[] = [{ id: "models" }, { id: "search" }, { id: "render" }];
