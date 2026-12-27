@@ -1,0 +1,20 @@
+---
+interface Props {
+	/** 24×24 的线条图标，默认是向右的箭头 */
+	d?: string;
+	size?: number;
+	weight?: number;
+}
+const { d = "M5 12h14 M12 5l7 7-7 7", size = 20, weight = 2 } = Astro.props;
+---
+
+<svg
+	aria-hidden="true"
+	width={size}
+	height={size}
+	viewBox="0 0 24 24"
+	fill="none"
+	stroke="currentColor"
+	stroke-width={weight}
+	stroke-linecap="round"
+	stroke-linejoin="round"><path {d}></path></svg>

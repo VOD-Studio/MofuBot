@@ -36,9 +36,15 @@ importers:
       '@fontsource-variable/fredoka':
         specifier: ^5.3.1
         version: 5.3.1
+      '@fontsource-variable/manrope':
+        specifier: ^6.0.0
+        version: 6.0.0
       '@fontsource-variable/nunito':
         specifier: ^5.3.1
         version: 5.3.1
+      '@fontsource/smiley-sans':
+        specifier: ^6.0.0
+        version: 6.0.0
       '@fontsource/zcool-kuaile':
         specifier: ^5.3.1
         version: 5.3.1
@@ -646,8 +652,14 @@ packages:
   '@fontsource-variable/fredoka@5.3.1':
     resolution: {integrity: sha512-3LRAz0YVjTw/B4oa9T3J0uN/cuEbrGYXEeWHRvAkqLuhYwgAnLRJA7aeTBC0K2VezY+wXSfYRbhgVLVvJtbr9w==}
 
+  '@fontsource-variable/manrope@6.0.0':
+    resolution: {integrity: sha512-O4giCPekPifcPoOHtKctNVySRelMBhV90JWQr5hWvU/nwRndJ2vl18owMAxeGh4mn2FY2L4+nEyBKLt2wxm9nQ==}
+
   '@fontsource-variable/nunito@5.3.1':
     resolution: {integrity: sha512-u19JtI1Qw2Hn0875WF1a3ggiLj+hy5pgS+/JDuYOh/YpzK9cOa4M+DyIWXveA23BMaPKXzacelgz7RSswOXjPQ==}
+
+  '@fontsource/smiley-sans@6.0.0':
+    resolution: {integrity: sha512-bVJ296Oe7cH2jW3gE9xJHGTCV4Hz4cnBzutop9s2Kdf40qGG2pPdedVuXEuH+am0GRn+ToKJU7wuHwOARbDY+A==}
 
   '@fontsource/zcool-kuaile@5.3.1':
     resolution: {integrity: sha512-bu6Lk4hQE42fC/Ub0i02kHRqFe48jvW3KSwkmGJC73ieFXqCtcr0tI2TFDLJK/atDVgo78rE/wb4lcKYvjQZ7Q==}
@@ -3724,7 +3736,11 @@ snapshots:
 
   '@fontsource-variable/fredoka@5.3.1': {}
 
+  '@fontsource-variable/manrope@6.0.0': {}
+
   '@fontsource-variable/nunito@5.3.1': {}
+
+  '@fontsource/smiley-sans@6.0.0': {}
 
   '@fontsource/zcool-kuaile@5.3.1': {}
 

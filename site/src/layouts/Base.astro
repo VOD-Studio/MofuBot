@@ -1,15 +1,13 @@
 ---
 import "@fontsource-variable/fredoka";
 import "@fontsource-variable/nunito";
-import { ClientRouter } from "astro:transitions";
 import "../styles/site.css";
-import icon from "../../../logo/icon.svg?url";
 import logo from "../../../logo/logo-horizontal.svg?url";
 import logoDark from "../../../logo/logo-horizontal-dark.svg?url";
 import Footer from "../components/Footer.astro";
-import { SLOT } from "../lib/font.ts";
+import Head from "../components/Head.astro";
 import { REPO } from "../lib/project.ts";
-import { url } from "../lib/site.ts";
+import { NAV, url } from "../lib/site.ts";
 
 interface Props {
 	title: string;
@@ -19,30 +17,12 @@ interface Props {
 	class?: string;
 }
 const { title, description, active, class: className } = Astro.props;
-const home = active === "";
-const NAV = [
-	["features", "功能"],
-	["plugins", "插件"],
-	["docs/", "文档"],
-	["changelog", "更新日志"],
-	["about", "关于"],
-] as const;
 ---
 
 <!doctype html>
 <html lang="zh-CN" data-base={url()}>
 	<head>
-		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>{home ? title : `${title} · MofuBot`}</title>
-		<meta name="description" content={description} />
-		<meta property="og:title" content={title} />
-		<meta property="og:description" content={description} />
-		<meta property="og:image" content={new URL(url("img/og.jpg"), Astro.site).href} />
-		<meta name="twitter:card" content="summary_large_image" />
-		<link rel="icon" href={icon} />
-		<ClientRouter />
-		<style is:inline set:html={SLOT} />
+		<Head title={`${title} · MofuBot`} share={title} {description} font="kuaile" />
 	</head>
 	<body class={className}>
 		<a class="skip" href="#main">跳到正文</a>

@@ -1,0 +1,28 @@
+---
+import { ClientRouter } from "astro:transitions";
+import icon from "../../../logo/icon.svg?url";
+import { slot } from "../lib/font.ts";
+import { url } from "../lib/site.ts";
+
+interface Props {
+	/** 浏览器标签上的标题 */
+	title: string;
+	/** 分享时的标题，省略时和标签上的一样 */
+	share?: string;
+	description: string;
+	font: Parameters<typeof slot>[0];
+}
+const { title, share = title, description, font } = Astro.props;
+---
+
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{title}</title>
+<meta name="description" content={description} />
+<meta property="og:title" content={share} />
+<meta property="og:description" content={description} />
+<meta property="og:image" content={new URL(url("img/og.jpg"), Astro.site).href} />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="icon" href={icon} />
+<ClientRouter />
+<style is:inline set:html={slot(font)} />

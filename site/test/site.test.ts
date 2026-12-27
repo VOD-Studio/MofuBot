@@ -64,7 +64,8 @@ test("更新页列出每个版本，与程序的版本顺序相同", () => {
 
 test("标题用到的字都在裁好的字体里", () => {
 	for (const { path, html } of pages) {
-		const range = /unicode-range:([^}]+)}/.exec(html)?.[1]?.split(",") ?? [];
+		// 一种字体可能拆成西文和中文两份
+		const range = [...html.matchAll(/unicode-range:([^}]+)}/g)].flatMap(([, list = ""]) => list.split(","));
 		const known = new Set(range.map((code) => String.fromCodePoint(Number.parseInt(code.slice(2), 16))));
 		assert.ok(known.size > 100, `${path} 没有标题字体`);
 		let titles = "";

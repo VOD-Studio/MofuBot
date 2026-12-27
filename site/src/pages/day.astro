@@ -4,31 +4,9 @@ import Scene from "../components/Scene.astro";
 import Snippet from "../components/Snippet.astro";
 import Tabs from "../components/Tabs.astro";
 import Base from "../layouts/Base.astro";
+import { FRAMES } from "../lib/frames.ts";
+import { DOCKER } from "../lib/project.ts";
 
-const FRAMES = [
-	{ name: "HTML", code: `<script src="https://bot.example.com/widget.js"\n  data-site="<站点 ID>" defer></script>` },
-	{
-		name: "React",
-		lang: "tsx" as const,
-		code: `<mofubot-widget site="<站点 ID>" mode="inline"\n  identity={identity} confirm={confirm} />`,
-	},
-	{
-		name: "Vue",
-		lang: "vue-html" as const,
-		code: `<mofubot-widget site="<站点 ID>" mode="inline"\n  :identity.prop="identity" :confirm.prop="confirm" />`,
-	},
-	{
-		name: "Svelte",
-		lang: "svelte" as const,
-		code: `<mofubot-widget site="<站点 ID>" mode="inline"\n  {identity} {confirm}></mofubot-widget>`,
-	},
-	{
-		name: "Angular",
-		lang: "angular-html" as const,
-		code: `<mofubot-widget site="<站点 ID>" mode="inline"\n  [identity]="identity" [confirm]="confirm">\n</mofubot-widget>`,
-	},
-];
-const DOCKER = "docker run -d --name mofubot -p 8787:8787 \\\n  -v mofubot:/data \\\n  ghcr.io/vod-studio/mofubot:latest";
 const DAY = [
 	["08:00", "开门"],
 	["10:00", "回答问题"],

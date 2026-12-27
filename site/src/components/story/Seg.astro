@@ -1,0 +1,17 @@
+---
+/** 一排选项，选中的底色会滑过去。放在 data-switch 里时，点一项就显示 data-pane 相同的内容。 */
+interface Props {
+	label: string;
+	items: readonly string[];
+	/** 放在深色画面上 */
+	dark?: boolean;
+	/** 每项另外带的属性 */
+	extra?: (i: number) => Record<string, string>;
+}
+const { label, items, dark, extra } = Astro.props;
+---
+
+<div class:list={["seg", { dark }]} role="group" aria-label={label}>
+	<span class="slider" aria-hidden="true"></span>
+	{items.map((name, i) => <button type="button" data-to={i} aria-pressed={i === 0 ? "true" : "false"} {...extra?.(i)}>{name}</button>)}
+</div>
