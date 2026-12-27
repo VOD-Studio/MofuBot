@@ -2,6 +2,7 @@
 package site
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -39,6 +40,38 @@ type Site struct {
 
 // AllowsOrigin 判断页面来源是否可以嵌入聊天窗口。
 func (s Site) AllowsOrigin(origin string) bool { return slices.Contains(s.Hello.Origins, origin) }
+
+// Title 是网站的名称，还没有接上时用后台填写的。
+func (s Site) Title() string { return cmp.Or(s.Hello.Name, s.Name) }
+
+// LinkPage 是网站上绑定这个平台账号的页面，网站没有提供时为空。channel 为空时由用户自己挑。
+func (s Site) LinkPage(channel string) string { return linkPage(s.Hello, channel) }
+
+func linkPage(h protocol.Hello, channel string) string {
+	if h.LinkURL == "" {
+		return ""
+	}
+	page, err := url.Parse(h.LinkURL)
+	if err != nil {
+		return ""
+	}
+	if page.Host == "" {
+		base, err := url.Parse(h.URL)
+		if err != nil || !strings.HasPrefix(page.Path, "/") {
+			return ""
+		}
+		page = base.ResolveReference(page)
+	}
+	if page.Scheme != "https" && page.Scheme != "http" || page.Host == "" {
+		return ""
+	}
+	if channel != "" {
+		query := page.Query()
+		query.Set("channel", channel)
+		page.RawQuery = query.Encode()
+	}
+	return page.String()
+}
 
 // VerifyIdentity 校验该网站签发的用户身份。
 func (s Site) VerifyIdentity(token string, now time.Time) (*protocol.Identity, error) {
@@ -263,6 +296,9 @@ func (s *Service) Hello(ctx context.Context, siteID string, h protocol.Hello) (*
 		return v == "" || len(v) > protocol.MaxEmojiBytes || strings.ContainsFunc(v, unicode.IsSpace)
 	}) {
 		return nil, fmt.Errorf("%w: emojis 最多 %d 个，每个 1-%d 字节且不含空白", ErrInvalid, protocol.MaxEmojis, protocol.MaxEmojiBytes)
+	}
+	if h.LinkURL != "" && linkPage(h, "") == "" {
+		return nil, fmt.Errorf("%w: link_url 应为 http 或 https 地址，或以 / 开头的站内路径", ErrInvalid)
 	}
 	data, err := json.Marshal(h)
 	if err != nil {

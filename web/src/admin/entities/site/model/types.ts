@@ -5,7 +5,15 @@ export interface Site {
 	online: boolean;
 	documents: number;
 	functions: number;
-	hello: { name: string; url: string; origins: string[] | null /** 能替机器人向互通的网站申请权限 */; grants?: boolean };
+	hello: {
+		name: string;
+		url: string;
+		origins: string[] | null;
+		/** 能替机器人向互通的网站申请权限 */
+		grants?: boolean;
+		/** 绑定其他平台账号的页面 */
+		link_url?: string;
+	};
 }
 /** 网站自己登记的名称优先，还没连接过时用后台填的 */
 export const siteName = (site: Site) => site.hello.name || site.name;

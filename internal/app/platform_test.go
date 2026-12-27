@@ -99,7 +99,7 @@ func (f *fakeTelegram) serve(w http.ResponseWriter, r *http.Request) {
 		maps.Copy(f.settings, in)
 		f.mu.Unlock()
 		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
-	case "deleteMyCommands":
+	case "deleteMyCommands", "answerCallbackQuery", "editMessageReplyMarkup":
 		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
 	case "getManagedBotToken", "replaceManagedBotToken":
 		id := int(in["user_id"].(float64))
@@ -175,6 +175,29 @@ func (f *fakeTelegram) raise(id int, username, token string) {
 	f.last++
 	f.children[id] = token
 	f.updates = append(f.updates, map[string]any{"update_id": f.last, "managed_bot": map[string]any{"user": map[string]any{"id": 5}, "bot": map[string]any{"id": id, "is_bot": true, "username": username}}})
+}
+
+// press 点一下消息里的按钮。
+func (f *fakeTelegram) press(user int, m map[string]any, i int) {
+	b := f.buttons(m)[i]
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.last++
+	f.updates = append(f.updates, map[string]any{"update_id": f.last, "callback_query": map[string]any{
+		"id": "q", "from": map[string]any{"id": user, "username": "ming"}, "data": b["callback_data"],
+		"message": map[string]any{"message_id": 9, "chat": map[string]any{"id": user, "type": "private"}},
+	}})
+}
+
+func (f *fakeTelegram) buttons(m map[string]any) (out []map[string]any) {
+	markup, _ := m["reply_markup"].(map[string]any)
+	if markup == nil {
+		return nil
+	}
+	for _, b := range markup["inline_keyboard"].([]any)[0].([]any) {
+		out = append(out, b.(map[string]any))
+	}
+	return out
 }
 
 func (f *fakeTelegram) read(get func() string) string {
@@ -345,7 +368,7 @@ func TestTelegramCommands(t *testing.T) {
 		t.Errorf("英文菜单不对：%s", en)
 	}
 	for _, menu := range []string{group, private} {
-		if !strings.Contains(menu, `"command":"help"`) || !strings.Contains(menu, `"command":"quiet"`) || strings.Contains(menu, "bind") {
+		if !strings.Contains(menu, `"command":"help"`) || !strings.Contains(menu, `"command":"quiet"`) || strings.Contains(menu, "bind") != (menu == private) {
 			t.Errorf("菜单不对：%s", menu)
 		}
 	}
@@ -548,11 +571,31 @@ func TestPlatformLink(t *testing.T) {
 	tg.say(-100, 5, "/绑定 "+leaked)
 	tg.next()
 	tg.say(5, 5, "/bind "+leaked)
-	if m := tg.next(); !strings.Contains(m["text"].(string), "不对") {
+	if m := tg.next(); !strings.Contains(m["text"].(string), "用过") {
 		t.Fatalf("在群里发过的验证码应作废：%v", m)
 	}
 	fresh := code()
 	tg.say(5, 5, "/start "+strings.ToLower(fresh))
+	ask := tg.next()
+	if b := tg.buttons(ask); !strings.Contains(ask["text"].(string), "小明") || len(b) != 2 {
+		t.Fatalf("应写明绑到谁，再请本人确认：%v", ask)
+	}
+	if len(r.status(v.ID).Links) != 0 {
+		t.Error("本人确认之前不应绑定")
+	}
+	tg.press(6, ask, 0)
+	if m := tg.next(); !strings.Contains(m["text"].(string), "过期") {
+		t.Errorf("别人点了不算：%v", m)
+	}
+	tg.press(5, ask, 1)
+	tg.next()
+	tg.press(5, ask, 0)
+	if m := tg.next(); !strings.Contains(m["text"].(string), "过期") {
+		t.Errorf("拒绝以后按钮应作废：%v", m)
+	}
+	fresh = code()
+	tg.say(5, 5, "/bind "+fresh)
+	tg.press(5, tg.next(), 0)
 	if m := tg.next(); !strings.Contains(m["text"].(string), "绑好") {
 		t.Fatalf("没有绑定：%v", m)
 	}
@@ -589,7 +632,7 @@ func TestPlatformLink(t *testing.T) {
 		t.Error("用户关闭了记忆")
 	}
 
-	if links := r.status(v.ID).Links; len(links) != 1 || links[0].Owner != owner.ID || links[0].Person != "5" {
+	if links := r.status(v.ID).Links; len(links) != 1 || links[0].Owner != owner.ID || links[0].Person != "5" || links[0].OwnerName != "小明" || links[0].Handle != "ming" {
 		t.Fatalf("绑定关系不符：%+v", links)
 	}
 	tg.say(5, 5, "/解绑")
@@ -757,5 +800,126 @@ func TestPlatformDailyLimit(t *testing.T) {
 	}
 	if over, err := r.app.Platforms.UsedUp(t.Context(), room, "telegram:5", chat.UsePicture, "2000-01-01"); err != nil || over {
 		t.Fatalf("换一天应重新计数：%v %v", over, err)
+	}
+}
+
+func TestPlatformLinkFromSite(t *testing.T) {
+	r, tg := withPlatforms(t), newFakeTelegram(t)
+	hello := protocol.Hello{ProtocolVersion: protocol.Version, Name: "半亩植物店", URL: "https://plants.example", LinkURL: "/bind?from=bot"}
+	bad := hello
+	bad.LinkURL = "javascript:alert(1)"
+	if _, err := r.app.Sites.Hello(t.Context(), r.siteID, bad); err == nil {
+		t.Error("绑定页应是网页地址")
+	}
+	if _, err := r.app.Sites.Hello(t.Context(), r.siteID, hello); err != nil {
+		t.Fatal(err)
+	}
+	v := r.connect(tg, func(a *platform.Account) { a.Direct = platform.DirectLinked })
+	page := "https://plants.example/bind?channel=" + v.ID + "&from=bot"
+	tg.say(5, 5, "在吗")
+	if m := tg.next(); !strings.Contains(m["text"].(string), "半亩植物店") || len(tg.buttons(m)) != 1 || tg.buttons(m)[0]["url"] != page {
+		t.Fatalf("应写明网站并给出绑定页：%v", m)
+	}
+	tg.say(-100, 5, "/bind@mofu_bot", "entities", []map[string]any{{"type": "bot_command", "offset": 0, "length": 14}})
+	if b := tg.buttons(tg.next()); len(b) != 1 || b[0]["url"] != "https://t.me/mofu_bot?start=bind" {
+		t.Errorf("群里只给去私聊的按钮：%v", b)
+	}
+	tg.say(5, 5, "/start bind")
+	if b := tg.buttons(tg.next()); len(b) != 1 || b[0]["url"] != page {
+		t.Errorf("从群里过来应给出绑定页：%v", b)
+	}
+
+	channels := func(user string) protocol.LinkChannel {
+		list, err := r.client.LinkChannels(t.Context(), user)
+		if err != nil || len(list) != 1 {
+			t.Fatal(list, err)
+		}
+		return list[0]
+	}
+	if c := channels("42"); !c.Available || c.Platform != "Telegram" || c.Name != persona.Default().Name || len(c.Links) != 0 {
+		t.Errorf("平台不对：%+v", c)
+	}
+	started, err := r.client.StartLink(t.Context(), protocol.StartLink{UserID: "42", UserName: "阿禾", Channel: v.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, ok := strings.CutPrefix(started.URL, "https://t.me/mofu_bot?start=")
+	if !ok || started.Text != "/bind "+payload {
+		t.Fatalf("链接不对：%+v", started)
+	}
+	tg.say(5, 5, "/start "+payload)
+	ask := tg.next()
+	if ask["text"] != "要把你的 Telegram 绑到半亩植物店的 阿禾 吗？" {
+		t.Errorf("确认的话不对：%v", ask)
+	}
+	tg.press(5, ask, 0)
+	if m := tg.next(); m["text"] != "绑好啦，阿禾。想解除就发 /unbind。" {
+		t.Errorf("没有绑好：%v", m)
+	}
+	tg.say(5, 5, "/start "+payload)
+	if m := tg.next(); !strings.Contains(m["text"].(string), "用过") {
+		t.Errorf("链接只能用一次：%v", m)
+	}
+	if c := channels("42"); len(c.Links) != 1 || c.Links[0].Handle != "ming" {
+		t.Errorf("没有列出绑定：%+v", c)
+	}
+	if c := channels("43"); len(c.Links) != 0 {
+		t.Error("看到了别人的绑定")
+	}
+	if err := r.client.RemoveLink(t.Context(), protocol.RemoveLink{UserID: "43", Channel: v.ID, Person: "5"}); err == nil {
+		t.Error("不能解除别人的绑定")
+	}
+	if err := r.client.RemoveLink(t.Context(), protocol.RemoveLink{UserID: "42", Channel: v.ID, Person: "5"}); err != nil || len(channels("42").Links) != 0 {
+		t.Error("没有解除", err)
+	}
+
+	r.room = protocol.ChatRoom{ID: "dm", Direct: true}
+	r.site.Hello = hello
+	r.say("小明", "/bind", nil)
+	if m := r.next(); !strings.Contains(m.Text, "https://plants.example/bind?from=bot") {
+		t.Errorf("网站上也应给出绑定页：%s", m.Text)
+	}
+}
+
+// 没有按钮的平台用文字确认。
+func TestPlatformLinkByText(t *testing.T) {
+	r := withPlatforms(t)
+	hello := protocol.Hello{ProtocolVersion: protocol.Version, Name: "半亩植物店", URL: "https://plants.example", LinkURL: "/bind"}
+	if _, err := r.app.Sites.Hello(t.Context(), r.siteID, hello); err != nil {
+		t.Fatal(err)
+	}
+	v, key, err := r.app.Platforms.Save(t.Context(), r.siteID, platform.Account{Kind: "api", Name: "QQ 群", Enabled: true, Direct: platform.DirectAll, Groups: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.post(key, "/v1/platform/events", protocol.PollRequest{})
+	r.online(v.ID)
+	say := func(text string) string {
+		r.post(key, "/v1/platform/chat", protocol.ChatIncoming{Room: protocol.ChatRoom{ID: "d", Direct: true}, Message: protocol.ChatMessage{ID: text, Sender: protocol.ChatSender{ID: "u1", Name: "小明"}, Text: text}})
+		_, out := r.post(key, "/v1/platform/events", protocol.PollRequest{WaitSeconds: 5})
+		if len(out.Events) != 1 {
+			t.Fatalf("没有回复 %s：%v", text, out.Events)
+		}
+		return out.Events[0].Chat.Text
+	}
+	if out := say("/bind"); !strings.Contains(out, "https://plants.example/bind?channel="+v.ID) {
+		t.Errorf("没有按钮时应写出网址：%s", out)
+	}
+	start := func() string {
+		out, err := r.client.StartLink(t.Context(), protocol.StartLink{UserID: "42", UserName: "阿禾", Channel: v.ID})
+		if err != nil || out.URL != "" {
+			t.Fatal(out, err)
+		}
+		return out.Text
+	}
+	if out := say(start()); !strings.Contains(out, "阿禾") || !strings.Contains(out, "回复“绑定”") {
+		t.Errorf("应请本人确认：%s", out)
+	}
+	if out := say("不是我"); !strings.Contains(out, "没有绑定") || len(r.status(v.ID).Links) != 0 {
+		t.Errorf("不应绑定：%s", out)
+	}
+	say(start())
+	if out := say("绑定"); !strings.Contains(out, "绑好") || len(r.status(v.ID).Links) != 1 {
+		t.Errorf("没有绑好：%s", out)
 	}
 }

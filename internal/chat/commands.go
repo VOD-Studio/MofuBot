@@ -36,7 +36,7 @@ func (s *Service) Menu(ctx context.Context, siteID string, in protocol.ChatComma
 	}
 	out := []protocol.ChatCommand{}
 	list := controls
-	// 网站上拿验证码的命令，平台上的绑定命令要带着验证码，不列出来。
+	// 平台上的绑定命令由平台一侧列出。
 	if in.Room.Direct && s.Outlet != nil && !strings.HasPrefix(in.Room.ID, ExternalPrefix) {
 		linkable, err := s.Outlet.Linkable(ctx, siteID)
 		if err != nil {

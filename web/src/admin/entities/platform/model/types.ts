@@ -12,7 +12,7 @@ export interface PlatformKind {
 	scan: boolean;
 	/** 由 MofuBot 生成密钥 */
 	key: boolean;
-	abilities: { pictures: boolean; voice: boolean; groups: boolean };
+	abilities: { pictures: boolean; voice: boolean; groups: boolean; buttons: boolean };
 }
 export interface PlatformAccount {
 	id: string;
@@ -46,8 +46,8 @@ export interface Platform extends PlatformAccount {
 		/** 平台上现在的资料，只有 Telegram 有 */
 		bot?: Bot;
 	};
-	/** 绑定了网站账号的人 */
-	links: { person: string; name: string; owner: string; created_at: string }[];
+	/** 绑定了网站账号的人。handle 是平台上的用户名，owner_name 是网站上的名字，旧的绑定都没有 */
+	links: { person: string; name: string; handle: string; owner: string; owner_name: string; created_at: string }[];
 	/** 由另一个机器人代建，令牌可以自动更换 */
 	managed: boolean;
 }

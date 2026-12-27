@@ -306,6 +306,26 @@ func (s *Server) siteRoutes() {
 		}
 		noContent(w, r, s.Chat.Receive(r.Context(), current, in))
 	})
+	handle("POST /v1/site/links", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.LinksRequest
+		if decode(w, r, 4<<10, &in) {
+			list, err := s.Platforms.Channels(r.Context(), current, in.UserID)
+			respond(w, r, protocol.LinkChannels{Channels: list}, err)
+		}
+	})
+	handle("POST /v1/site/links/start", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.StartLink
+		if decode(w, r, 4<<10, &in) {
+			out, err := s.Platforms.StartLink(r.Context(), current, in)
+			respond(w, r, out, err)
+		}
+	})
+	handle("POST /v1/site/links/remove", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.RemoveLink
+		if decode(w, r, 4<<10, &in) {
+			noContent(w, r, s.Platforms.RemoveLink(r.Context(), current.ID, in))
+		}
+	})
 	handle("POST /v1/site/chat/commands", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
 		var in protocol.ChatCommandsRequest
 		if !decode(w, r, 4<<10, &in) {

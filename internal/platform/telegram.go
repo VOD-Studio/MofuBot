@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,8 +45,19 @@ func newTelegram(config map[string]string) *telegram {
 	return &telegram{base: base, token: config["token"], poke: make(chan struct{}, 1)}
 }
 
-func (t *telegram) abilities() abilities  { return abilities{Pictures: true, Voice: true, Groups: true} }
+func (t *telegram) abilities() abilities {
+	return abilities{Pictures: true, Voice: true, Groups: true, Buttons: true}
+}
 func (t *telegram) reachable(string) bool { return true }
+
+func (t *telegram) open(payload string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.me.Username == "" {
+		return ""
+	}
+	return "https://t.me/" + t.me.Username + "?start=" + url.QueryEscape(payload)
+}
 
 type tgUser struct {
 	ID        int64  `json:"id"`
@@ -139,6 +151,16 @@ type tgUpdate struct {
 	Managed *struct {
 		Bot tgUser `json:"bot"`
 	} `json:"managed_bot"`
+	// Press 是有人点了消息下面的按钮。
+	Press *struct {
+		ID      string `json:"id"`
+		From    tgUser `json:"from"`
+		Data    string `json:"data"`
+		Message *struct {
+			ID   int64  `json:"message_id"`
+			Chat tgChat `json:"chat"`
+		} `json:"message"`
+	} `json:"callback_query"`
 }
 
 // tgState 是保存下来的位置，Next 是下一条没有处理的更新。
@@ -276,7 +298,7 @@ func (t *telegram) run(ctx context.Context, h host) error {
 	defer stop()
 	for ctx.Err() == nil {
 		var updates []tgUpdate
-		if err := t.call(ctx, "getUpdates", map[string]any{"offset": t.next(), "timeout": 50, "allowed_updates": []string{"message", "edited_message", "managed_bot"}}, &updates); err != nil {
+		if err := t.call(ctx, "getUpdates", map[string]any{"offset": t.next(), "timeout": 50, "allowed_updates": []string{"message", "edited_message", "managed_bot", "callback_query"}}, &updates); err != nil {
 			return err
 		}
 		for _, u := range updates {
@@ -307,6 +329,19 @@ func (t *telegram) take(ctx context.Context, h host, u tgUpdate) error {
 	if u.Managed != nil {
 		h.managed(u.Managed.Bot.ID, u.Managed.Bot.Username)
 		return nil
+	}
+	if p := u.Press; p != nil {
+		var done bool
+		// 先让按钮停止转圈，再去掉按钮，免得重复点。都不影响结果。
+		_ = t.call(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": p.ID}, &done)
+		if p.Message == nil || p.Message.Chat.Type != "private" {
+			return nil
+		}
+		var edited json.RawMessage
+		if err := t.call(ctx, "editMessageReplyMarkup", map[string]any{"chat_id": p.Message.Chat.ID, "message_id": p.Message.ID}, &edited); err != nil {
+			slog.Warn("没有去掉 Telegram 消息下面的按钮", "error", err)
+		}
+		return h.press(ctx, strconv.FormatInt(p.Message.Chat.ID, 10), strconv.FormatInt(p.From.ID, 10), p.From.Username, p.Data)
 	}
 	m := u.Message
 	if m == nil {
@@ -482,6 +517,17 @@ func (t *telegram) send(ctx context.Context, out outgoing) (string, error) {
 	}
 	if id, err := strconv.ParseInt(out.ReplyTo, 10, 64); err == nil {
 		message["reply_parameters"] = map[string]any{"message_id": id, "allow_sending_without_reply": true}
+	}
+	if len(out.buttons) > 0 {
+		row := []map[string]string{}
+		for _, b := range out.buttons {
+			if b.URL != "" {
+				row = append(row, map[string]string{"text": b.Text, "url": b.URL})
+			} else {
+				row = append(row, map[string]string{"text": b.Text, "callback_data": b.Data})
+			}
+		}
+		message["reply_markup"] = map[string]any{"inline_keyboard": []any{row}}
 	}
 	var sent tgMessage
 	err := t.call(ctx, "sendMessage", message, &sent)

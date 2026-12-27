@@ -274,6 +274,27 @@ func (c *Client) ChatCommands(ctx context.Context, in protocol.ChatCommandsReque
 	return out.Commands, err
 }
 
+// LinkChannels 列出一个网站用户能绑定哪些平台上的账号，以及已经绑定的。
+func (c *Client) LinkChannels(ctx context.Context, userID string) ([]protocol.LinkChannel, error) {
+	var out protocol.LinkChannels
+	err := c.do(ctx, http.MethodPost, "/v1/site/links", protocol.LinksRequest{UserID: userID}, &out)
+	return out.Channels, err
+}
+
+// StartLink 为网站用户开始一次绑定，他在平台上确认以后才算绑好。
+func (c *Client) StartLink(ctx context.Context, in protocol.StartLink) (*protocol.LinkStarted, error) {
+	out := &protocol.LinkStarted{}
+	if err := c.do(ctx, http.MethodPost, "/v1/site/links/start", in, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// RemoveLink 解除网站用户的一个绑定。
+func (c *Client) RemoveLink(ctx context.Context, in protocol.RemoveLink) error {
+	return c.do(ctx, http.MethodPost, "/v1/site/links/remove", in, nil)
+}
+
 // Complete 回传需要确认的调用的最终结果。
 func (c *Client) Complete(ctx context.Context, callID string, content any, err error) error {
 	return c.finish(ctx, callID, resultOf(content, err))

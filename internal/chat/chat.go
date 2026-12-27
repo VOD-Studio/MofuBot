@@ -87,8 +87,8 @@ type Outlet interface {
 	Owner(ctx context.Context, roomID, person string) string
 	// Linkable 表示网站接入了平台，可以绑定账号。
 	Linkable(ctx context.Context, siteID string) (bool, error)
-	// Code 发给网站用户一个验证码，用来在平台上证明是同一个人。网站没有接入平台时返回空。
-	Code(ctx context.Context, siteID, person string) (string, error)
+	// Invite 告诉网站用户怎么绑定平台上的账号。网站没有接入平台时返回空。
+	Invite(ctx context.Context, current *site.Site, user protocol.ChatSender) (string, error)
 	// UsedUp 表示这个人今天在平台上已经用到上限。day 是网站时区的日期。
 	UsedUp(ctx context.Context, roomID, person string, use Use, day string) (bool, error)
 	// Used 记下这个人用了一次。
@@ -577,11 +577,9 @@ func (s *Service) command(ctx context.Context, current *site.Site, room Room, m 
 		if !room.Direct || strings.HasPrefix(room.ID, ExternalPrefix) || s.Outlet == nil {
 			return false
 		}
-		var code string
-		if code, err = s.Outlet.Code(ctx, current.ID, m.Sender.ID); err == nil && code == "" {
+		if reply, err = s.Outlet.Invite(ctx, current, m.Sender); err == nil && reply == "" {
 			return false
 		}
-		reply = "10 分钟内在你要绑定的平台上私聊我，发送：/bind " + code
 	case "quiet":
 		d := quietFor
 		if n, _ := strconv.Atoi(match[2]); n > 0 {
