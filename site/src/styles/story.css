@@ -327,33 +327,6 @@ body {
 	pointer-events: none;
 }
 
-.foot {
-	position: relative;
-	z-index: 20;
-	background: var(--night);
-	color: #cbc8e6;
-}
-.foot .wrap {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 0 26px;
-	min-height: 76px;
-}
-.foot a {
-	display: flex;
-	align-items: center;
-	min-height: 44px;
-	font-weight: 600;
-}
-.foot a:hover {
-	color: #fff;
-}
-.foot span {
-	margin-left: auto;
-	font-size: 14px;
-}
-
 @media (max-width: 860px) {
 	.nav > .wrap > nav,
 	.start {
@@ -373,13 +346,6 @@ body {
 		min-height: 50px;
 		padding: 0 20px;
 		font-size: 16px;
-	}
-	.foot .wrap {
-		padding-block: 14px;
-	}
-	.foot span {
-		width: 100%;
-		margin-left: 0;
 	}
 }
 @media (scripting: none) {

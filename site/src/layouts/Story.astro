@@ -3,9 +3,10 @@ import "@fontsource-variable/manrope";
 import "../styles/story.css";
 import logo from "../../../logo/logo-horizontal.svg?url";
 import logoDark from "../../../logo/logo-horizontal-dark.svg?url";
+import Footer from "../components/Footer.astro";
 import Head from "../components/Head.astro";
 import { REPO } from "../lib/project.ts";
-import { NAV, url, version } from "../lib/site.ts";
+import { NAV, url } from "../lib/site.ts";
 
 /** 新外观的外壳，首页和插件页在用。顶栏的深浅跟着页面里的 data-tone 变，data-clear 的地方顶栏没有底色。 */
 interface Props {
@@ -16,13 +17,6 @@ interface Props {
 	active?: string;
 }
 const { title, share, description, active } = Astro.props;
-const LINKS = [
-	[url("docs/"), "文档"],
-	[url("plugins"), "插件"],
-	[url("changelog"), "更新日志"],
-	[REPO, "源码"],
-	[`${REPO}/issues`, "反馈"],
-];
 ---
 
 <!doctype html>
@@ -54,12 +48,7 @@ const LINKS = [
 			</div>
 		</header>
 		<main id="main"><slot /></main>
-		<footer class="foot">
-			<div class="wrap">
-				{LINKS.map(([href, name]) => <a {href}>{name}</a>)}
-				<span>MIT 许可证，当前版本 {version}</span>
-			</div>
-		</footer>
+		<Footer />
 		<script>
 			import "../scripts/story.ts";
 		</script>
