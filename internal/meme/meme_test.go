@@ -13,7 +13,7 @@ func TestLibraryIsWellFormed(t *testing.T) {
 			continue
 		}
 		parts := strings.Split(line, " :: ")
-		if len(parts) != 3 || strings.TrimSpace(parts[1]) == "" || strings.TrimSpace(parts[2]) == "" {
+		if len(parts) != 3 || strings.TrimSpace(parts[1]) == "" || strings.TrimSpace(strings.TrimPrefix(parts[2], "=")) == "" {
 			t.Errorf("第 %d 行格式不对：%s", i+1, line)
 			continue
 		}

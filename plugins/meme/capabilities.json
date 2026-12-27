@@ -41,5 +41,5 @@
 			"aliases": ["新梗"]
 		}
 	],
-	"hooks": ["context"]
+	"hooks": ["before", "context"]
 }

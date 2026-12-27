@@ -26,12 +26,16 @@ type memes struct {
 	wiki         *wiki
 	recent       recent
 	ahead, fresh bool
+	quick        bool
+	host         *plugin.Host
 	skip         []string
 	// think 请模型回答，没有时不用。
 	think func(ctx context.Context, p plugin.HostGenerateParams) (string, error)
 }
 
 func (b *memes) init(_ context.Context, h *plugin.Host, p plugin.InitializeParams) error {
+	b.host = h
+	b.quick, _ = p.Config["quick"].(bool)
 	b.ahead, _ = p.Config["ahead"].(bool)
 	b.fresh, _ = p.Config["fresh"].(bool)
 	if h != nil {
@@ -128,12 +132,15 @@ func (b *memes) explain(ctx context.Context, word string) (string, error) {
 	return out, nil
 }
 
-func (b *memes) lookup(ctx context.Context, raw json.RawMessage, _ plugin.Scope) (plugin.Result, error) {
+func (b *memes) lookup(ctx context.Context, raw json.RawMessage, s plugin.Scope) (plugin.Result, error) {
 	var in struct {
 		Word string `json:"word"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return plugin.Result{}, err
+	}
+	if reply, err := b.roomLine(ctx, s, in.Word); err != nil || reply != "" {
+		return plugin.Result{Text: roomMeaning(reply)}, err
 	}
 	text, err := b.explain(ctx, in.Word)
 	return plugin.Result{Text: text}, err
@@ -141,11 +148,15 @@ func (b *memes) lookup(ctx context.Context, raw json.RawMessage, _ plugin.Scope)
 
 // answer 是 /meme 命令，直接发给对方看。
 func (b *memes) answer(ctx context.Context, word string, s plugin.Scope) (plugin.Result, error) {
+	word = strings.TrimSpace(word)
+	if word == "" {
+		return plugin.Result{Text: "直接说「奇变偶不变」试试，或问「四川芬达是什么梗？」\n/meme 名字 查意思和接法，/newmemes 看最近更新。"}, nil
+	}
+	if reply, err := b.roomLine(ctx, s, word); err != nil || reply != "" {
+		return plugin.Result{Text: roomMeaning(reply)}, err
+	}
 	if m, ok := meme.Named(word); ok {
 		return plugin.Result{Text: m.Name + "\n" + m.Meaning + "\n怎么接：" + m.Reply}, nil
-	}
-	if strings.TrimSpace(word) == "" {
-		return plugin.Result{}, errors.New("要查哪个梗？")
 	}
 	exact, near, err := b.find(ctx, word)
 	if exact == nil {
@@ -181,8 +192,14 @@ func (b *memes) latest(ctx context.Context, _ string, _ plugin.Scope) (plugin.Re
 	var out strings.Builder
 	out.WriteString("梗 Wiki 最近更新的：")
 	list = b.allowed(list)
+	if len(list) == 0 {
+		return plugin.Result{Text: "最近没有可显示的词条。"}, nil
+	}
 	for i, e := range list[:min(len(list), 8)] {
 		fmt.Fprintf(&out, "\n%d. %s", i+1, e.Title)
+		if summary := strings.Join(strings.Fields(plain(e.Summary)), " "); summary != "" {
+			out.WriteString("：" + clip(summary, 42))
+		}
 	}
 	out.WriteString("\n发“/meme 名字”看是什么意思")
 	return plugin.Result{Text: out.String()}, nil
@@ -247,6 +264,9 @@ func (b *memes) context(ctx context.Context, s plugin.Scope) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, aheadFor)
 		defer cancel()
 		if word := asked(s.Text); word != "" {
+			if reply, err := b.roomLine(ctx, s, word); err != nil || reply != "" {
+				return roomMeaning(reply), err
+			}
 			// 整句才算的梗在问句里认不出来，要在这里说明。
 			if m, ok := meme.Named(word); ok && slices.ContainsFunc(meme.Find(s.Text), func(v meme.Meme) bool { return v.Name == m.Name }) {
 				return "", nil
@@ -254,6 +274,9 @@ func (b *memes) context(ctx context.Context, s plugin.Scope) (string, error) {
 			return b.explain(ctx, word)
 		}
 		if word := meant(s.Text); word != "" && len(meme.Find(s.Text)) == 0 {
+			if reply, err := b.roomLine(ctx, s, word); err != nil || reply != "" {
+				return roomMeaning(reply), err
+			}
 			if _, ok := meme.Named(word); ok {
 				return b.explain(ctx, word)
 			}
@@ -283,13 +306,16 @@ func main() {
 	b := &memes{wiki: newWiki(origin)}
 	(&plugin.Plugin{
 		Init: b.init,
-		Tools: []plugin.Tool{{ToolInfo: plugin.ToolInfo{Name: "lookup", Title: "Look up a meme", Locales: map[string]string{"zh": "查梗", "ja": "ミームを調べる"}, ReadOnly: true,
+		Tools: []plugin.Tool{{ToolInfo: plugin.ToolInfo{
+			Name: "lookup", Title: "Look up a meme", Locales: map[string]string{"zh": "查梗", "ja": "ミームを調べる"}, ReadOnly: true,
 			Description: "在梗 Wiki 查一个梗、黑话、缩写或流行语的意思、出处和用法。遇到不认识、不确定的说法，或有人问出处时查；已经知道的直接接话。",
-			Parameters:  json.RawMessage(`{"type":"object","properties":{"word":{"type":"string","description":"只写那个词，不要带“是什么梗”"}},"required":["word"]}`)}, Run: b.lookup}},
+			Parameters:  json.RawMessage(`{"type":"object","properties":{"word":{"type":"string","description":"只写那个词，不要带“是什么梗”"}},"required":["word"]}`),
+		}, Run: b.lookup}},
 		Commands: []plugin.Command{
 			{CommandInfo: plugin.CommandInfo{Name: "meme", Aliases: []string{"梗"}, Description: "Look up a Chinese internet meme by name", Locales: map[string]string{"zh": "查一个梗，后面写名字", "ja": "ネットミームを名前で調べる"}}, Run: b.answer},
 			{CommandInfo: plugin.CommandInfo{Name: "newmemes", Aliases: []string{"新梗"}, Description: "Recently updated memes", Locales: map[string]string{"zh": "看看最近更新的梗", "ja": "最近更新されたミーム"}}, Run: b.latest},
 		},
+		Before:  b.before,
 		Context: b.context,
 	}).Serve()
 }

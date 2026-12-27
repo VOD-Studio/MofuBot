@@ -184,8 +184,8 @@ func TestWikiErrorsAreReadable(t *testing.T) {
 // 自带的插件只在版本号变大时升级。改了梗库却没有升版本，装过的人会一直用旧的。
 func TestLibraryChangesNeedANewVersion(t *testing.T) {
 	const (
-		version = "1.4.1"
-		library = "9e95a583ef494a4683436467d9666b61200bf480839332f575d304c8d8297010"
+		version = "1.5.0"
+		library = "e918b05197a865b8fd0968446a82522c695c0d09fd65589ed5d6f8618319c722"
 	)
 	raw, err := os.ReadFile("plugin.json")
 	if err != nil {

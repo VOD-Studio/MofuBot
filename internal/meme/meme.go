@@ -19,8 +19,9 @@ type Meme struct {
 	Name    string
 	Aliases []string
 	Meaning string
-	// Reply 说明怎么接。
+	// Fixed 为真时 Reply 是可直接发出的下句，否则只是接话建议。
 	Reply string
+	Fixed bool
 }
 
 type entry struct {
@@ -43,7 +44,8 @@ var entries = sync.OnceValue(func() (out []entry) {
 		if strings.HasPrefix(line, "#") || len(parts) != 3 {
 			continue
 		}
-		e := entry{Meme: Meme{Meaning: parts[1], Reply: parts[2]}}
+		reply, fixed := strings.CutPrefix(parts[2], "=")
+		e := entry{Meme: Meme{Meaning: parts[1], Reply: reply, Fixed: fixed}}
 		for v := range strings.SplitSeq(parts[0], "|") {
 			v, whole := strings.CutPrefix(v, "=")
 			latin := !strings.ContainsFunc(v, func(r rune) bool { return r >= utf8.RuneSelf })
@@ -127,20 +129,26 @@ func wordy(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c == '_'
 }
 
+// 整句接话在每次有人叫机器人时都会用到，名字只规整一次。
+var byName = sync.OnceValue(func() map[string]*Meme {
+	index := make(map[string]*Meme)
+	list := entries()
+	for i := range list {
+		for _, n := range list[i].names {
+			if key := Squash(n.text); key != "" {
+				index[key] = &list[i].Meme
+			}
+		}
+	}
+	return index
+})
+
 // Named 返回叫这个名字的梗。
 func Named(word string) (Meme, bool) {
-	word = Squash(word)
-	if word == "" {
-		return Meme{}, false
+	if m := byName()[Squash(word)]; m != nil {
+		return *m, true
 	}
-	list := entries()
-	i := slices.IndexFunc(list, func(e entry) bool {
-		return slices.ContainsFunc(e.names, func(n name) bool { return Squash(n.text) == word })
-	})
-	if i < 0 {
-		return Meme{}, false
-	}
-	return list[i].Meme, true
+	return Meme{}, false
 }
 
 // Note 向模型说明这段话里的梗，没有时为空。

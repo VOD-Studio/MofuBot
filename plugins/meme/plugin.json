@@ -1,16 +1,16 @@
 {
 	"id": "meme",
 	"name": "Meme Wiki",
-	"version": "1.4.1",
-	"description": "Looks up Chinese memes, slang and abbreviations the built-in library does not have, and keeps up with new ones.",
+	"version": "1.5.0",
+	"description": "Finish familiar call-and-response jokes, learn room catchphrases and explain Chinese slang on request.",
 	"locales": {
 		"zh": {
 			"name": "梗百科",
-			"description": "遇到内置梗库里没有的梗、黑话和缩写时，去梗 Wiki 查出处和用法，也认得最近的新梗。"
+			"description": "直接说「奇变偶不变」就能对暗号；问「四川芬达是什么梗」才讲意思。也能记住本群自己的接法。"
 		},
 		"ja": {
 			"name": "ミーム百科",
-			"description": "内蔵の辞書にない中国語のミームや略語を梗 Wiki で調べます。新しいものも追いかけます。"
+			"description": "おなじみの掛け合いやルームごとの合言葉に応じ、中国語のミームや略語の意味も説明します。"
 		}
 	},
 	"icon": "search",
@@ -18,8 +18,39 @@
 	"homepage": "https://cnmeme.wiki/",
 	"network": ["cnmeme.wiki"],
 	"protocol": 1,
+	"min_mofubot": "0.2.21",
+	"requires": ["storage/1"],
+	"permissions": [
+		{
+			"id": "storage",
+			"reason": "Keep the short call-and-response pairs explicitly taught by a site admin in each room.",
+			"locales": { "zh": "分群保存网站管理员明确教的暗号和下句。", "ja": "サイト管理者が教えた合言葉と返事をルーム別に保存します。" }
+		},
+		{
+			"id": "models",
+			"reason": "Explain words missing from the wiki when requested via /meme.",
+			"locales": { "zh": "用 /meme 查不到词条时请模型解释。", "ja": "/meme で見つからなかった言葉をモデルで説明します。" }
+		}
+	],
 	"command": ["./plugin"],
 	"config": [
+		{
+			"key": "quick",
+			"label": "Reply directly to catchphrases",
+			"type": "boolean",
+			"help": "When addressed with a whole cue, answer without a model. Site admins can teach a room with 记住暗号「上句」接「下句」.",
+			"locales": {
+				"zh": {
+					"label": "直接对暗号",
+					"help": "单独叫它接梗时，不等模型直接回下句。网站管理员可在群里说：记住暗号「上句」接「下句」。关闭后由模型接话。"
+				},
+				"ja": {
+					"label": "合言葉に直接返す",
+					"help": "合言葉だけならモデルを使わずに返事をします。サイト管理者はルームで 记住暗号「上句」接「下句」 と登録できます。"
+				}
+			},
+			"default": true
+		},
 		{
 			"key": "ahead",
 			"label": "Look memes up in advance",
