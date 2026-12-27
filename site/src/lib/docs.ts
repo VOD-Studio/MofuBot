@@ -23,7 +23,7 @@ export const PARTS = [
 				docs: [
 					doc("docs/platforms.md", "platforms", "接入聊天平台", "账号设置、绑定和断线重连"),
 					doc("docs/qq.md", "qq", "QQ", "创建官方机器人，填两个编号"),
-					doc("docs/telegram.md", "telegram", "Telegram", "找 @BotFather 要一个令牌"),
+					doc("docs/telegram.md", "telegram", "Telegram", "加机器人、资料和命令菜单"),
 					doc("docs/wechat.md", "wechat", "微信", "扫一次码，只支持私聊"),
 				],
 			},

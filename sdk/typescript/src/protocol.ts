@@ -25,6 +25,8 @@ export interface SiteInfo {
 	grants?: boolean;
 	/** 能直接写进聊天文字的公开表情，例如 `[doge]`，常用的排在前面 */
 	emojis?: string[];
+	/** 绑定其他平台账号的页面，可以是以 / 开头的站内路径。MofuBot 会加上参数 `channel`，见 {@link LinkChannel} */
+	link_url?: string;
 }
 
 /** 网站已经上线的一个版本，会原样发到群里，只写所有人都能看的内容 */
@@ -133,6 +135,12 @@ export interface ChatRoom {
 	comments?: boolean;
 }
 
+/** 续办聊天室功能前需要复核的当前设置，不代表网站授予了权限 */
+export interface ChatPolicy {
+	enabled: boolean;
+	admins_only: boolean;
+}
+
 /** 询问一个聊天室里能用哪些命令 */
 export interface ChatCommandsRequest {
 	room: ChatRoom;
@@ -147,6 +155,8 @@ export interface ChatCommand {
 	/** 同样能用的其他写法，例如中文名 */
 	aliases?: string[];
 	description: string;
+	/** 说明的其他写法，键是 en、ja 这样的语言代码，没有写的用 description */
+	locales?: Record<string, string>;
 	/** 提供它的插件的名称，MofuBot 自己的命令没有 */
 	source?: string;
 	/** 只有网站管理员能用 */
@@ -250,10 +260,12 @@ export interface SiteEvent {
 /** 管理员在后台查询或申请 MofuBot 在其他网站的权限 */
 export interface GrantsRequest {
 	id: string;
-	/** `list` 列出互通的网站，`request` 向 `site` 的站长申请，`withdraw` 撤回还没有答复的申请 */
-	action: "list" | "request" | "withdraw";
+	/** `request` 和 `withdraw` 针对整个网站；`room` 和 `withdraw_room` 只查询或撤回指定群的申请 */
+	action: "list" | "request" | "withdraw" | "room" | "withdraw_room";
 	/** 对方网站的编号，来自 `GrantSite.id`，`list` 时没有 */
 	site?: string;
+	/** 接入网站的本地聊天室编号，只用于 `room` 和 `withdraw_room` */
+	room_id?: string;
 	/** 要申请的功能；`all` 为真时申请现在的全部功能，不含以后新增的 */
 	functions?: string[];
 	all?: boolean;
@@ -267,6 +279,9 @@ export interface GrantSite {
 	id: string;
 	name: string;
 	functions: GrantFunction[];
+	rooms?: { id: string; name: string }[];
+	/** 指定时 functions 是群里有效的权限，request 是该群最近一次申请 */
+	room_id?: string;
 	/** 最近一次申请，没有申请过时省略 */
 	request?: GrantTicket;
 	/** 为什么查不到，例如对方没有开放权限 */
@@ -280,6 +295,10 @@ export interface GrantFunction {
 	/** 每次执行前都要请人确认 */
 	confirm?: boolean;
 	granted?: boolean;
+	/** 已授权但未提供期限和长期标记时，期限未知 */
+	expires_at?: string;
+	permanent?: boolean;
+	site_only?: boolean;
 }
 
 export interface GrantTicket {
@@ -337,4 +356,44 @@ export interface VerifiedIdentity extends Identity {
 	jti: string;
 	iat: number;
 	exp: number;
+}
+
+/** 其他聊天平台上的一个机器人，网站用户可以把那里的账号绑到自己名下 */
+export interface LinkChannel {
+	id: string;
+	/** 例如 telegram、qq */
+	kind: string;
+	/** 平台给人看的名称 */
+	platform: string;
+	/** 在那里接待的机器人，各个平台可能不同 */
+	name: string;
+	/** data URL 或 https 地址 */
+	avatar?: string;
+	/** 现在能绑定。没有连上或不回复私聊时为 false */
+	available: boolean;
+	/** 这个用户在这里已经绑定的账号。handle 不含 @ */
+	links: { person: string; name: string; handle?: string; created_at: string }[];
+}
+
+export interface StartLink {
+	/** 与身份令牌的 sub 相同，由网站按登录状态填写，不要使用页面传来的编号 */
+	user_id: string;
+	/** 会在平台上显示给用户核对 */
+	user_name: string;
+	/** LinkChannel 的 id */
+	channel: string;
+}
+
+export interface LinkStarted {
+	/** 打开平台上和机器人的私聊，不支持的平台没有，这时请用户复制 text，私聊发给机器人 */
+	url?: string;
+	/** 只能使用一次，不要显示给其他人 */
+	text: string;
+	expires_at: string;
+}
+
+export interface RemoveLink {
+	user_id: string;
+	channel: string;
+	person: string;
 }

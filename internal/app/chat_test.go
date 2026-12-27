@@ -337,8 +337,10 @@ func TestChatUsesFunctionsOfferedWithTheMessage(t *testing.T) {
 		}
 	})
 	functions := []protocol.Function{
-		{Name: "room_redact", Title: "撤回消息", Description: "撤回一条消息", Risk: protocol.RiskWrite,
-			Parameters: json.RawMessage(`{"type":"object","properties":{"target":{"type":"string","format":"chat-message"},"others":{"type":"array","items":{"type":"string","format":"chat-message"}}},"required":["target"]}`)},
+		{
+			Name: "room_redact", Title: "撤回消息", Description: "撤回一条消息", Risk: protocol.RiskWrite,
+			Parameters: json.RawMessage(`{"type":"object","properties":{"target":{"type":"string","format":"chat-message"},"others":{"type":"array","items":{"type":"string","format":"chat-message"}}},"required":["target"]}`),
+		},
 		{Name: "room_ask", Title: "申请权限", Description: "申请管理这个群", Risk: protocol.RiskConfirm},
 	}
 	tell := func(name, text, replyTo string, functions []protocol.Function) string {
@@ -409,6 +411,53 @@ func TestChatUsesFunctionsOfferedWithTheMessage(t *testing.T) {
 		t.Errorf("应知道没有同意：%s", seen)
 	}
 
+	// 同一个调用先等站长授权，再等本人确认。重复或乱序回执不能改变审批人或重办一次。
+	r.model.script(reply{tools: []toolUse{{"room_ask", `{}`}}}, reply{text: "站长先批准"})
+	tell("小李", "@Mofu 处理这条广告", "", functions)
+	r.next()
+	call = <-called
+	card := protocol.Confirmation{ID: "c2", Title: "请确认", ExpiresAt: time.Now().Add(30 * time.Minute)}
+	wrong := card
+	wrong.Approver = "其他管理员"
+	if err := r.client.AwaitAsker(t.Context(), call.ID, wrong); err == nil {
+		t.Fatal("不允许换成另一位审批人")
+	}
+	if err := r.client.AwaitAsker(t.Context(), call.ID, card); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.client.AwaitAsker(t.Context(), call.ID, card); err == nil {
+		t.Fatal("不能重复进入本人确认")
+	}
+	r.quiet()
+	r.model.script(reply{tools: []toolUse{{"room_ask", `{}`}}}, reply{text: "还要本人点卡片"})
+	tell("小李", "@Mofu 处理好了吗", "", functions)
+	r.next()
+	if seen := r.model.lastMessages(); !strings.Contains(seen, "还在等他点卡片") || len(called) != 0 {
+		t.Fatalf("授权后应等本人，不得再次调用：%s", seen)
+	}
+	r.model.script(reply{text: "办好了"})
+	if err := r.client.Complete(t.Context(), call.ID, map[string]bool{"done": true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if m := r.next(); m.Text != "办好了" || !strings.Contains(r.model.lastMessages(), "他同意了，已经办好") {
+		t.Fatal(m)
+	}
+	if err := r.client.AwaitAsker(t.Context(), call.ID, card); err == nil {
+		t.Fatal("不能重新打开已结束的操作")
+	}
+
+	r.model.script(reply{tools: []toolUse{{"room_ask", `{}`}}}, reply{text: "卡片已发出"})
+	tell("小王", "@Mofu 处理另一条广告", "", functions)
+	r.next()
+	call = <-called
+	r.model.script(reply{text: "申请已撤回"})
+	if err := r.client.Complete(t.Context(), call.ID, nil, errors.New("申请已撤回")); err != nil {
+		t.Fatal(err)
+	}
+	r.next()
+	if seen := r.model.lastMessages(); !strings.Contains(seen, "没有办成，原因：申请已撤回") || strings.Contains(seen, "同意了，但没有办成") {
+		t.Errorf("撤回不是同意：%s", seen)
+	}
 	// 只在回应附带它的那条消息时能用。
 	r.model.script(reply{tools: []toolUse{{"room_redact", `{"target":1}`}}}, reply{text: "做不到"})
 	tell("小刚", "@Mofu 撤回第一条", "", nil)
@@ -417,11 +466,17 @@ func TestChatUsesFunctionsOfferedWithTheMessage(t *testing.T) {
 		t.Error("没有附带功能的消息不能使用它")
 	}
 
-	// 只听管理员的时候，其他人叫不动。
+	// 网站续办时应能读到最新限制，不能沿用首次发卡时的设置。
+	if policy, err := r.client.ChatPolicy(t.Context()); err != nil || !policy.Enabled || policy.AdminsOnly {
+		t.Fatalf("最初允许群内发起请求：%+v %v", policy, err)
+	}
 	config := settings.Default()
 	config.Widget.Enabled, config.Chat.Typing, config.Chat.AdminsOnly = true, false, true
 	if err := r.app.Assistant.Settings.Save(t.Context(), r.siteID, config); err != nil {
 		t.Fatal(err)
+	}
+	if policy, err := r.client.ChatPolicy(t.Context()); err != nil || !policy.Enabled || !policy.AdminsOnly {
+		t.Fatalf("续办前应读到只听管理员的限制：%+v %v", policy, err)
 	}
 	r.model.script(reply{tools: []toolUse{{"room_redact", `{"target":1}`}}}, reply{text: "要管理员来说"})
 	tell("小刚", "@Mofu 撤回第一条广告", "", functions)
@@ -437,8 +492,10 @@ func TestChatUsesFunctionsOfferedWithTheMessage(t *testing.T) {
 	} {
 		f := functions[1]
 		change(&f)
-		err := r.app.Chat.Receive(t.Context(), r.site, protocol.ChatIncoming{Room: r.room, Functions: []protocol.Function{f},
-			Message: protocol.ChatMessage{ID: "bad-" + name, Sender: protocol.ChatSender{ID: "x", Name: "x"}, Text: "x"}})
+		err := r.app.Chat.Receive(t.Context(), r.site, protocol.ChatIncoming{
+			Room: r.room, Functions: []protocol.Function{f},
+			Message: protocol.ChatMessage{ID: "bad-" + name, Sender: protocol.ChatSender{ID: "x", Name: "x"}, Text: "x"},
+		})
 		if !errors.Is(err, chat.ErrInvalid) {
 			t.Errorf("%s功能不应接受：%v", name, err)
 		}

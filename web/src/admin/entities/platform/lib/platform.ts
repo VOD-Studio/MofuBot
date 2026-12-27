@@ -26,6 +26,8 @@ export const blank = (kind: PlatformKind): PlatformAccount => ({
 	remember: true,
 	day_messages: 0,
 	day_pictures: 0,
+	profile: "",
+	hidden: [],
 	config: Object.fromEntries(kind.fields.map((f) => [f.id, ""])),
 });
 /** 保存时要交回去的部分 */
@@ -41,6 +43,8 @@ export const accountOf = ({
 	remember,
 	day_messages,
 	day_pictures,
+	profile,
+	hidden,
 	config,
 }: PlatformAccount): PlatformAccount => ({
 	id,
@@ -54,9 +58,15 @@ export const accountOf = ({
 	remember,
 	day_messages,
 	day_pictures,
+	profile,
+	hidden,
 	config,
 });
 
-/** 正在连接时多看几眼 */
+/** 正在连接，或者刚连上、还没读到 Telegram 上的资料时多看几眼 */
 export const pollPlatforms = ({ platforms }: Platforms) =>
-	platforms.some((p) => p.status.state === "connecting") ? 2_000 : 10_000;
+	platforms.some(
+		({ kind, status }) => status.state === "connecting" || (kind === "telegram" && status.state === "online" && !status.bot),
+	)
+		? 2_000
+		: 10_000;

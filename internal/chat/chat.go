@@ -87,8 +87,8 @@ type Outlet interface {
 	Owner(ctx context.Context, roomID, person string) string
 	// Linkable 表示网站接入了平台，可以绑定账号。
 	Linkable(ctx context.Context, siteID string) (bool, error)
-	// Code 发给网站用户一个验证码，用来在平台上证明是同一个人。网站没有接入平台时返回空。
-	Code(ctx context.Context, siteID, person string) (string, error)
+	// Invite 告诉网站用户怎么绑定平台上的账号。网站没有接入平台时返回空。
+	Invite(ctx context.Context, current *site.Site, user protocol.ChatSender) (string, error)
 	// UsedUp 表示这个人今天在平台上已经用到上限。day 是网站时区的日期。
 	UsedUp(ctx context.Context, roomID, person string, use Use, day string) (bool, error)
 	// Used 记下这个人用了一次。
@@ -520,6 +520,12 @@ func (s *Service) profile(ctx context.Context, siteID, roomID string) (settings.
 	return config, p, err
 }
 
+// Persona 返回聊天室里的人设。
+func (s *Service) Persona(ctx context.Context, siteID, roomID string) (persona.Persona, error) {
+	_, p, err := s.profile(ctx, siteID, roomID)
+	return p, err
+}
+
 // moodKey 见 mood.Key，p 是这个聊天室里的人设。
 func (s *Service) moodKey(ctx context.Context, siteID string, room Room, p persona.Persona) string {
 	other := ""
@@ -545,10 +551,10 @@ var commandPattern = regexp.MustCompile(`^(?:@\S+\s*)?/(\S+)(?:\s+(\d{1,4}))?\s*
 
 // controls 是要 @ 它才执行的命令，由 command 处理。绑定只在接入了其他平台时可用，不列在这里。Run 都为空。
 var controls = []assistant.Command{
-	{Name: "quiet", Aliases: []string{"安静"}, Mention: true, Description: "让我安静一会儿，后面可以写分钟数"},
-	{Name: "wake", Aliases: []string{"醒醒"}, Mention: true, Description: "让我提前回来"},
-	{Name: "forget", Aliases: []string{"忘了我"}, Mention: true, Description: "忘掉关于你的事，以后也不记"},
-	{Name: "remember", Aliases: []string{"记住我"}, Mention: true, Description: "重新开始记得你"},
+	{Name: "quiet", Aliases: []string{"安静"}, Mention: true, Description: "让我安静一会儿，后面可以写分钟数", Locales: map[string]string{"en": "Keep me quiet for a while, add the minutes if you like", "ja": "しばらく静かにします。後ろに分数を書けます"}},
+	{Name: "wake", Aliases: []string{"醒醒"}, Mention: true, Description: "让我提前回来", Locales: map[string]string{"en": "Call me back early", "ja": "早めに呼び戻します"}},
+	{Name: "forget", Aliases: []string{"忘了我"}, Mention: true, Description: "忘掉关于你的事，以后也不记", Locales: map[string]string{"en": "Forget what I know about you and stop remembering", "ja": "あなたのことを忘れ、これからも覚えません"}},
+	{Name: "remember", Aliases: []string{"记住我"}, Mention: true, Description: "重新开始记得你", Locales: map[string]string{"en": "Start remembering you again", "ja": "もう一度覚えはじめます"}},
 }
 
 // command 处理聊天室里的控制命令。任何成员都可以让 MofuBot 安静一会儿，或不再记住自己。
@@ -571,11 +577,9 @@ func (s *Service) command(ctx context.Context, current *site.Site, room Room, m 
 		if !room.Direct || strings.HasPrefix(room.ID, ExternalPrefix) || s.Outlet == nil {
 			return false
 		}
-		var code string
-		if code, err = s.Outlet.Code(ctx, current.ID, m.Sender.ID); err == nil && code == "" {
+		if reply, err = s.Outlet.Invite(ctx, current, m.Sender); err == nil && reply == "" {
 			return false
 		}
-		reply = "10 分钟内在你要绑定的平台上私聊我，发送：/bind " + code
 	case "quiet":
 		d := quietFor
 		if n, _ := strconv.Atoi(match[2]); n > 0 {

@@ -37,6 +37,8 @@ type abilities struct {
 	Voice    bool `json:"voice"`
 	// Groups 表示可以在群里使用。
 	Groups bool `json:"groups"`
+	// Buttons 表示消息下面可以带按钮。
+	Buttons bool `json:"buttons"`
 }
 
 // host 是 run 能使用的外部能力。
@@ -45,11 +47,28 @@ type host struct {
 	ready func(name, hint string)
 	// receive 转交一条消息。返回错误时消息没有保存，应稍后重新领取。
 	receive func(ctx context.Context, in protocol.ChatIncoming) error
+	// press 在有人点了 button.Data 不为空的按钮后调用。handle 是他在平台上的用户名。
+	press func(ctx context.Context, room, person, handle, data string) error
 	// state 是上次用 save 保存的内容，第一次为空。
 	state json.RawMessage
 	save  func(state any)
 	// commands 列出私聊或群里现在能用的命令，随插件变化。
 	commands func(ctx context.Context, direct bool) ([]protocol.ChatCommand, error)
+	// look 是机器人现在的样子，decide 保存新账号的资料要不要跟着它。
+	look   func(ctx context.Context) (look, error)
+	decide func(ctx context.Context, profile string) error
+	// bot 更新后台看到的平台资料。
+	bot func(Bot)
+	// managed 在它代建的机器人建好或换了令牌后调用。
+	managed func(id int64, username string)
+}
+
+// look 是平台上应该有的样子。
+type look struct {
+	// Profile 见 Account。
+	Profile             string
+	Name, About, Avatar string
+	Hidden              []string
 }
 
 // outgoing 是要发出的消息。
@@ -57,7 +76,15 @@ type outgoing struct {
 	protocol.ChatOutgoing
 	// names 是文字里被 @ 的人的名字。
 	names map[string]string
+	// buttons 显示在文字下面，平台不支持时由 say 写成文字。
+	buttons []button
 }
+
+// button 点了以后打开 URL，或把 Data 交回来，只填其中一项。
+type button struct{ Text, URL, Data string }
+
+// opener 是能用网址打开和机器人私聊的平台，payload 会作为 /start 的参数带来。还没有连上时返回空。
+type opener interface{ open(payload string) string }
 
 var mentioned = regexp.MustCompile(`<@([^<>\s]+)>`)
 

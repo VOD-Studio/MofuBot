@@ -59,6 +59,8 @@ type Hello struct {
 	// Emojis 是能直接写进聊天文字、由网站显示成图片的表情，例如 [doge]。常用的排在前面。
 	// 只登记所有人都能使用的，不要包含用户私有的表情。
 	Emojis []string `json:"emojis,omitempty"`
+	// LinkURL 是绑定其他平台账号的页面，可以是以 / 开头的站内路径。MofuBot 会加上参数 channel，见 LinkChannel。
+	LinkURL string `json:"link_url,omitempty"`
 }
 
 // 表情登记的上限。
@@ -355,11 +357,15 @@ const (
 	// GrantsAsk 向一个网站的站长申请，GrantsWithdraw 撤回还没有答复的申请。
 	GrantsAsk      GrantsAction = "request"
 	GrantsWithdraw GrantsAction = "withdraw"
+	// 群里的查询和撤回用独立的动作，旧网站不能把它们当作全站操作。
+	GrantsRoom         GrantsAction = "room"
+	GrantsWithdrawRoom GrantsAction = "withdraw_room"
 )
 
 // 权限申请的上限。
 const (
 	MaxGrantSites     = 200
+	MaxGrantRooms     = 200
 	MaxGrantFunctions = 100
 	MaxGrantReason    = 200
 )
@@ -370,6 +376,8 @@ type GrantsRequest struct {
 	Action GrantsAction `json:"action"`
 	// Site 是对方网站的编号，来自 GrantSite.ID，GrantsList 时为空。
 	Site string `json:"site,omitempty"`
+	// RoomID 是接入网站的聊天室编号，只用于 GrantsRoom 和 GrantsWithdrawRoom。
+	RoomID string `json:"room_id,omitempty"`
 	// Functions 是要申请的功能；All 为真时申请现在的全部功能，不含以后新增的。
 	Functions []string `json:"functions,omitempty"`
 	All       bool     `json:"all,omitempty"`
@@ -380,10 +388,17 @@ type GrantsRequest struct {
 
 // Validate 检查申请是否完整。
 func (r GrantsRequest) Validate() error {
-	if r.Action == GrantsList {
+	room := r.Action == GrantsRoom || r.Action == GrantsWithdrawRoom
+	if room != (r.RoomID != "") {
+		return errors.New("只有查询或撤回聊天室申请时才需要 room_id")
+	}
+	if r.Action != GrantsAsk && (r.All || len(r.Functions) > 0 || r.Reason != "") {
+		return errors.New("只有申请时才能指定功能或理由")
+	}
+	if r.Action == GrantsList && r.Site == "" {
 		return nil
 	}
-	if r.Site == "" || (r.Action != GrantsAsk && r.Action != GrantsWithdraw) {
+	if r.Site == "" || (!room && r.Action != GrantsAsk && r.Action != GrantsWithdraw) {
 		return errors.New("需要 site，以及正确的 action")
 	}
 	if r.Action == GrantsAsk && (r.All == (len(r.Functions) > 0) || len(r.Functions) > MaxGrantFunctions) {
@@ -413,8 +428,29 @@ func (r GrantsResult) Validate() error {
 		if len(s.Functions) > MaxGrantFunctions {
 			return fmt.Errorf("网站 %s 的功能超过 %d 项", s.ID, MaxGrantFunctions)
 		}
+		if len(s.Rooms) > MaxGrantRooms {
+			return fmt.Errorf("网站 %s 的聊天室超过 %d 个", s.ID, MaxGrantRooms)
+		}
+		seen := make(map[string]bool, len(s.Rooms))
+		for _, room := range s.Rooms {
+			if room.ID == "" || room.Name == "" || seen[room.ID] {
+				return errors.New("每个聊天室都需要唯一的 id 和名称")
+			}
+			seen[room.ID] = true
+		}
+		for _, f := range s.Functions {
+			if (f.Permanent || f.ExpiresAt != nil) && (!f.Granted || f.Permanent && f.ExpiresAt != nil) {
+				return errors.New("只有已授权的功能可以注明长期或到期时间，二者选一")
+			}
+		}
 	}
 	return nil
+}
+
+// GrantRoom 是机器人已加入、归对方网站管理的聊天室。ID 使用接入网站的本地编号。
+type GrantRoom struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // GrantSite 是一个互通的网站，以及 MofuBot 在那里的权限。
@@ -422,6 +458,9 @@ type GrantSite struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Functions []GrantFunction `json:"functions"`
+	Rooms     []GrantRoom     `json:"rooms,omitempty"`
+	// RoomID 不为空时 Functions 是该聊天室的有效权限，Request 是该群最近一次申请。
+	RoomID string `json:"room_id,omitempty"`
 	// Request 是最近一次申请，没有申请过时为空。
 	Request *GrantTicket `json:"request,omitempty"`
 	// Problem 说明为什么查不到，例如对方没有开放权限。
@@ -436,6 +475,10 @@ type GrantFunction struct {
 	// Confirm 表示每次执行前都要请人确认。
 	Confirm bool `json:"confirm,omitempty"`
 	Granted bool `json:"granted,omitempty"`
+	// 两者都没有表示网站未说明授权期限，不能推断为长期。
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	Permanent bool       `json:"permanent,omitempty"`
+	SiteOnly  bool       `json:"site_only,omitempty"`
 }
 
 // GrantStatus 是一次申请的状态。
@@ -617,6 +660,12 @@ func (f Function) ValidateChat() error {
 	return nil
 }
 
+// ChatPolicy 是网站续办聊天室功能前需要复核的当前设置，不代表网站授予了权限。
+type ChatPolicy struct {
+	Enabled    bool `json:"enabled"`
+	AdminsOnly bool `json:"admins_only"`
+}
+
 // ChatCommandsRequest 询问一个聊天室里能用哪些命令。
 type ChatCommandsRequest struct {
 	Room ChatRoom `json:"room"`
@@ -636,6 +685,8 @@ type ChatCommand struct {
 	// Aliases 是同样能用的其他写法，例如中文名。
 	Aliases     []string `json:"aliases,omitempty"`
 	Description string   `json:"description"`
+	// Locales 是说明的其他写法，键是 en、ja 这样的语言代码，没有写的用 Description。
+	Locales map[string]string `json:"locales,omitempty"`
 	// Source 是提供它的插件的名称，MofuBot 自己的命令为空。
 	Source string `json:"source,omitempty"`
 	// Admin 表示只有网站管理员能用。

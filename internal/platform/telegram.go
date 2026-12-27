@@ -2,7 +2,6 @@ package platform
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,8 +9,7 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
-	"regexp"
-	"slices"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,8 +25,16 @@ import (
 type telegram struct {
 	base, token string
 
+	// poke 提醒 tend 马上看一遍。
+	poke chan struct{}
+
 	mu sync.Mutex
 	me tgUser
+	// bot 是后台看到的资料，show 把它交给后台，连上之前为空。
+	bot  Bot
+	show func(Bot)
+	// state 在 run 与 tend 之间共用。
+	state tgState
 }
 
 func newTelegram(config map[string]string) *telegram {
@@ -36,11 +42,22 @@ func newTelegram(config map[string]string) *telegram {
 	if base == "" {
 		base = "https://api.telegram.org"
 	}
-	return &telegram{base: base, token: config["token"]}
+	return &telegram{base: base, token: config["token"], poke: make(chan struct{}, 1)}
 }
 
-func (t *telegram) abilities() abilities  { return abilities{Pictures: true, Voice: true, Groups: true} }
+func (t *telegram) abilities() abilities {
+	return abilities{Pictures: true, Voice: true, Groups: true, Buttons: true}
+}
 func (t *telegram) reachable(string) bool { return true }
+
+func (t *telegram) open(payload string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.me.Username == "" {
+		return ""
+	}
+	return "https://t.me/" + t.me.Username + "?start=" + url.QueryEscape(payload)
+}
 
 type tgUser struct {
 	ID        int64  `json:"id"`
@@ -50,6 +67,8 @@ type tgUser struct {
 	Username  string `json:"username"`
 	// ReadsAll 为假表示开着隐私模式，群里只能收到 @ 它和回复它的消息。
 	ReadsAll bool `json:"can_read_all_group_messages"`
+	// Manages 表示可以代建别的机器人。
+	Manages bool `json:"can_manage_bots"`
 }
 
 func (u tgUser) name() string { return strings.TrimSpace(u.FirstName + " " + u.LastName) }
@@ -128,11 +147,27 @@ type tgUpdate struct {
 	ID      int64      `json:"update_id"`
 	Message *tgMessage `json:"message"`
 	Edited  *tgMessage `json:"edited_message"`
+	// Managed 是它代建的机器人建好或换了令牌。
+	Managed *struct {
+		Bot tgUser `json:"bot"`
+	} `json:"managed_bot"`
+	// Press 是有人点了消息下面的按钮。
+	Press *struct {
+		ID      string `json:"id"`
+		From    tgUser `json:"from"`
+		Data    string `json:"data"`
+		Message *struct {
+			ID   int64  `json:"message_id"`
+			Chat tgChat `json:"chat"`
+		} `json:"message"`
+	} `json:"callback_query"`
 }
 
 // tgState 是保存下来的位置，Next 是下一条没有处理的更新。
 type tgState struct {
 	Next int64 `json:"next"`
+	// Avatar 是换到 Telegram 上的头像的摘要，没有换过时为空。
+	Avatar string `json:"avatar,omitempty"`
 }
 
 type tgResponse struct {
@@ -162,7 +197,12 @@ func (t *telegram) call(ctx context.Context, method string, in, out any) error {
 // upload 调用一个带附件的方法。
 func (t *telegram) upload(ctx context.Context, method, field, name string, data []byte, values map[string]string) (id string, err error) {
 	var sent tgMessage
-	err = t.retry(ctx, func() (*http.Request, error) {
+	err = t.post(ctx, method, field, name, data, values, &sent)
+	return strconv.FormatInt(sent.ID, 10), err
+}
+
+func (t *telegram) post(ctx context.Context, method, field, name string, data []byte, values map[string]string, out any) error {
+	return t.retry(ctx, func() (*http.Request, error) {
 		var body bytes.Buffer
 		form := multipart.NewWriter(&body)
 		for k, v := range values {
@@ -185,8 +225,7 @@ func (t *telegram) upload(ctx context.Context, method, field, name string, data 
 			req.Header.Set("Content-Type", form.FormDataContentType())
 		}
 		return req, err
-	}, &sent)
-	return strconv.FormatInt(sent.ID, 10), err
+	}, out)
 }
 
 func (t *telegram) retry(ctx context.Context, build func() (*http.Request, error), out any) error {
@@ -236,85 +275,74 @@ func (t *telegram) run(ctx context.Context, h host) error {
 	if err := t.call(ctx, "deleteWebhook", struct{}{}, &done); err != nil {
 		return err
 	}
-	hint := ""
-	if !me.ReadsAll {
-		hint = "这个机器人开着隐私模式，在群里只能看到 @ 它和回复它的消息。想让它主动接话，向 @BotFather 发送 /setprivacy 选择 Disable，再把它移出群重新加入。"
-	}
-	h.ready("@"+me.Username, hint)
+	h.ready("@"+me.Username, "")
 
-	var state tgState
 	if len(h.state) > 0 {
-		_ = json.Unmarshal(h.state, &state)
+		_ = json.Unmarshal(h.state, &t.state)
 	} else {
 		// 第一次接入时不处理之前积压的消息。
 		var old []tgUpdate
 		if err := t.call(ctx, "getUpdates", map[string]any{"offset": -1, "timeout": 0}, &old); err != nil {
 			return err
 		}
+		next := int64(0)
 		if len(old) > 0 {
-			state.Next = old[len(old)-1].ID + 1
+			next = old[len(old)-1].ID + 1
 		}
-		h.save(state)
+		t.save(h, func(v *tgState) { v.Next = next })
 	}
-	menu := t.menu(ctx, h)
+	tending, stop := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() { t.tend(tending, h) })
+	defer wg.Wait()
+	defer stop()
 	for ctx.Err() == nil {
-		menu()
 		var updates []tgUpdate
-		if err := t.call(ctx, "getUpdates", map[string]any{"offset": state.Next, "timeout": 50, "allowed_updates": []string{"message", "edited_message"}}, &updates); err != nil {
+		if err := t.call(ctx, "getUpdates", map[string]any{"offset": t.next(), "timeout": 50, "allowed_updates": []string{"message", "edited_message", "managed_bot", "callback_query"}}, &updates); err != nil {
 			return err
 		}
 		for _, u := range updates {
 			if err := t.take(ctx, h, u); err != nil {
 				return err
 			}
-			state.Next = u.ID + 1
-			h.save(state)
+			t.save(h, func(v *tgState) { v.Next = u.ID + 1 })
 		}
 	}
 	return ctx.Err()
 }
 
-type tgCommand struct {
-	Command     string `json:"command"`
-	Description string `json:"description"`
+// save 修改并保存位置和头像的摘要。
+func (t *telegram) save(h host, change func(*tgState)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	change(&t.state)
+	h.save(t.state)
 }
 
-// tgCommandName 是 Telegram 允许的命令名称。
-var tgCommandName = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
-
-// menu 返回的函数把现在能用的命令放进输入框旁的菜单，和上次一样时不联系 Telegram。
-// 管理员在 @BotFather 那里自己写过菜单时不去改它。菜单只是提示，失败不影响收发消息。
-func (t *telegram) menu(ctx context.Context, h host) func() {
-	var own []tgCommand
-	if err := t.call(ctx, "getMyCommands", struct{}{}, &own); err != nil || len(own) > 0 {
-		return func() {}
-	}
-	shown := map[string][]tgCommand{}
-	return func() {
-		for scope, direct := range map[string]bool{"all_private_chats": true, "all_group_chats": false} {
-			commands, err := h.commands(ctx, direct)
-			if err != nil {
-				continue
-			}
-			list := []tgCommand{}
-			for _, c := range commands {
-				if !c.Admin && tgCommandName.MatchString(c.Name) && len(list) < 100 {
-					list = append(list, tgCommand{c.Name, clip(cmp.Or(strings.TrimSpace(c.Description), c.Name), 200)})
-				}
-			}
-			if slices.Equal(list, shown[scope]) {
-				continue
-			}
-			shown[scope] = list // 失败了也等到下次变化或重新连接再试
-			var done bool
-			if err := t.call(ctx, "setMyCommands", map[string]any{"commands": list, "scope": map[string]string{"type": scope}}, &done); err != nil && ctx.Err() == nil {
-				slog.Warn("设置 Telegram 命令菜单失败", "error", err)
-			}
-		}
-	}
+func (t *telegram) next() int64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.state.Next
 }
 
 func (t *telegram) take(ctx context.Context, h host, u tgUpdate) error {
+	if u.Managed != nil {
+		h.managed(u.Managed.Bot.ID, u.Managed.Bot.Username)
+		return nil
+	}
+	if p := u.Press; p != nil {
+		var done bool
+		// 先让按钮停止转圈，再去掉按钮，免得重复点。都不影响结果。
+		_ = t.call(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": p.ID}, &done)
+		if p.Message == nil || p.Message.Chat.Type != "private" {
+			return nil
+		}
+		var edited json.RawMessage
+		if err := t.call(ctx, "editMessageReplyMarkup", map[string]any{"chat_id": p.Message.Chat.ID, "message_id": p.Message.ID}, &edited); err != nil {
+			slog.Warn("没有去掉 Telegram 消息下面的按钮", "error", err)
+		}
+		return h.press(ctx, strconv.FormatInt(p.Message.Chat.ID, 10), strconv.FormatInt(p.From.ID, 10), p.From.Username, p.Data)
+	}
 	m := u.Message
 	if m == nil {
 		m = u.Edited
@@ -489,6 +517,17 @@ func (t *telegram) send(ctx context.Context, out outgoing) (string, error) {
 	}
 	if id, err := strconv.ParseInt(out.ReplyTo, 10, 64); err == nil {
 		message["reply_parameters"] = map[string]any{"message_id": id, "allow_sending_without_reply": true}
+	}
+	if len(out.buttons) > 0 {
+		row := []map[string]string{}
+		for _, b := range out.buttons {
+			if b.URL != "" {
+				row = append(row, map[string]string{"text": b.Text, "url": b.URL})
+			} else {
+				row = append(row, map[string]string{"text": b.Text, "callback_data": b.Data})
+			}
+		}
+		message["reply_markup"] = map[string]any{"inline_keyboard": []any{row}}
 	}
 	var sent tgMessage
 	err := t.call(ctx, "sendMessage", message, &sent)

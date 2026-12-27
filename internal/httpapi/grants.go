@@ -35,6 +35,25 @@ func (s *Server) grants() {
 			writeJSON(w, http.StatusOK, map[string]any{"sites": sites})
 		}
 	})
+	const roomPath = "/v1/admin/sites/{id}/grants/{peer}/rooms/{room}"
+	s.admin("GET "+roomPath, func(w http.ResponseWriter, r *http.Request) {
+		want := protocol.GrantsRequest{Action: protocol.GrantsRoom, Site: r.PathValue("peer"), RoomID: r.PathValue("room")}
+		found := do(w, r, want)
+		if found == nil {
+			return
+		}
+		if len(found.Sites) != 1 || found.Sites[0].ID != want.Site || found.Sites[0].RoomID != want.RoomID {
+			const wrongScope = "wrong_scope"
+			writeError(w, http.StatusBadGateway, wrongScope, "网站返回的权限与所选聊天室不符")
+			return
+		}
+		writeJSON(w, http.StatusOK, found.Sites[0])
+	})
+	s.admin("DELETE "+roomPath, func(w http.ResponseWriter, r *http.Request) {
+		if do(w, r, protocol.GrantsRequest{Action: protocol.GrantsWithdrawRoom, Site: r.PathValue("peer"), RoomID: r.PathValue("room")}) != nil {
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
 	s.admin("POST /v1/admin/sites/{id}/grants", func(w http.ResponseWriter, r *http.Request) {
 		var in protocol.GrantsRequest
 		if !decode(w, r, 16<<10, &in) {

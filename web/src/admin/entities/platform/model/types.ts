@@ -12,7 +12,7 @@ export interface PlatformKind {
 	scan: boolean;
 	/** 由 MofuBot 生成密钥 */
 	key: boolean;
-	abilities: { pictures: boolean; voice: boolean; groups: boolean };
+	abilities: { pictures: boolean; voice: boolean; groups: boolean; buttons: boolean };
 }
 export interface PlatformAccount {
 	id: string;
@@ -30,13 +30,54 @@ export interface PlatformAccount {
 	/** 每人每天最多回应的消息数和画的图数，0 表示不限 */
 	day_messages: number;
 	day_pictures: number;
+	/** 那边的名字、头像和简介跟着机器人。空表示刚接入，还没有决定 */
+	profile: "on" | "off" | "";
+	/** 不放进命令菜单的命令 */
+	hidden: string[];
 	config: Record<string, string>;
 }
 export interface Platform extends PlatformAccount {
 	site_id: string;
-	status: { state: "off" | "connecting" | "online" | "error"; name: string; hint: string; error: string };
-	/** 绑定了网站账号的人 */
-	links: { person: string; name: string; owner: string; created_at: string }[];
+	status: {
+		state: "off" | "connecting" | "online" | "error";
+		name: string;
+		hint: string;
+		error: string;
+		/** 平台上现在的资料，只有 Telegram 有 */
+		bot?: Bot;
+	};
+	/** 绑定了网站账号的人。handle 是平台上的用户名，owner_name 是网站上的名字，旧的绑定都没有 */
+	links: { person: string; name: string; handle: string; owner: string; owner_name: string; created_at: string }[];
+	/** 由另一个机器人代建，令牌可以自动更换 */
+	managed: boolean;
+}
+export interface Bot {
+	username: string;
+	name: string;
+	about: string;
+	avatar: string;
+	/** 群里的话都看得到 */
+	reads_all: boolean;
+	/** 自己在 BotFather 写过菜单 */
+	own_menu: boolean;
+	/** 资料没有换成功的原因 */
+	problem: string;
+}
+/** 可以放进输入框旁菜单的命令 */
+export interface MenuCommand {
+	name: string;
+	description: string;
+	locales?: Record<string, string>;
+	source?: string;
+}
+/** 代建机器人的进展，other 表示建好的用户名和填的不一样 */
+export interface Birth {
+	id: string;
+	state: "waiting" | "other" | "done" | "expired";
+	link?: string;
+	other?: string;
+	error?: string;
+	platform?: Platform;
 }
 export interface Platforms {
 	kinds: PlatformKind[];

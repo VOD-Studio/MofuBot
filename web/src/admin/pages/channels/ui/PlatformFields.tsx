@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { PlatformAccount, PlatformKind } from "#admin/entities/platform/model/types.ts";
 import { Hint } from "#admin/shared/ui/display.tsx";
 import { Check, Field, Text, type Value } from "#admin/shared/ui/field.tsx";
@@ -5,6 +6,13 @@ import { Count } from "#admin/shared/ui/number.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
 
 type Fields = Value<PlatformAccount> & { kind: PlatformKind };
+
+/** 选了谁可以私聊以后会怎样 */
+const DIRECT = {
+	all: () => "",
+	linked: (site: string) => `只回绑定了${site}账号的人。别人来说话，它会告诉他怎么绑定。`,
+	none: () => "私聊一律不回，绑定也停。",
+};
 
 /** 连接时要填的，和平台有关 */
 export const Credentials = ({ kind, value, onChange }: Fields) =>
@@ -25,8 +33,8 @@ export const Name = ({ kind, value, onChange }: Fields) => (
 	</Field>
 );
 
-/** 在那里和谁说话 */
-export const Manners = ({ kind, value, onChange }: Fields) => (
+/** 在那里和谁说话。site 是能绑定账号的网站，还没有接上时不能选绑定的人。children 接在“在群里回复”后面 */
+export const Manners = ({ kind, value, onChange, site, children }: Fields & { site: string; children?: ReactNode }) => (
 	<>
 		<div className="flex flex-col gap-1.5">
 			<span className="font-cute text-lg/6.5">谁可以私聊</span>
@@ -36,16 +44,17 @@ export const Manners = ({ kind, value, onChange }: Fields) => (
 				onChange={(direct) => onChange({ ...value, direct })}
 				items={[
 					["all", "所有人"],
-					["linked", "绑定过的人"],
-					["none", "不回私聊"],
+					...(site || value.direct === "linked" ? [["linked", "绑定的人"] as ["linked", string]] : []),
+					["none", "不回复"],
 				]}
 			/>
-			<Hint>在网站上私聊它，发送 /bind 拿到验证码，再到这里私聊发给它，就绑好了。</Hint>
+			{DIRECT[value.direct](site) && <Hint>{DIRECT[value.direct](site)}</Hint>}
 		</div>
 		<div>
 			{kind.abilities.groups && (
 				<>
-					<Check label="在群里说话" value={value.groups} onChange={(groups) => onChange({ ...value, groups })} />
+					<Check label="在群里回复" value={value.groups} onChange={(groups) => onChange({ ...value, groups })} />
+					{children}
 					<Check label="收集群里的表情" value={value.stickers} onChange={(stickers) => onChange({ ...value, stickers })} />
 				</>
 			)}

@@ -83,7 +83,7 @@ func results(list []decided) string {
 		case d.Status == protocol.ResultRejected:
 			b.WriteString(d.By() + "没有同意，没有执行")
 		case d.Status != protocol.ResultOK:
-			b.WriteString(d.By() + "同意了，但没有办成，原因：" + d.Message)
+			b.WriteString("没有办成，原因：" + d.Message)
 		case d.content == "":
 			b.WriteString(d.By() + "同意了，已经办好")
 		default:
@@ -127,7 +127,7 @@ func (s *Service) asked(ctx context.Context, siteID, roomID string, messages []M
 		case a.Status == protocol.ResultRejected:
 			b.WriteString(a.By() + "没有同意")
 		default:
-			b.WriteString(a.By() + "同意了，但没有办成：" + a.Message)
+			b.WriteString("没有办成：" + a.Message)
 		}
 		b.WriteByte('\n')
 	}

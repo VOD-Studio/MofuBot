@@ -36,14 +36,14 @@ func (s *Service) Menu(ctx context.Context, siteID string, in protocol.ChatComma
 	}
 	out := []protocol.ChatCommand{}
 	list := controls
-	// 网站上拿验证码的命令，平台上的绑定命令要带着验证码，不列出来。
+	// 平台上的绑定命令由平台一侧列出。
 	if in.Room.Direct && s.Outlet != nil && !strings.HasPrefix(in.Room.ID, ExternalPrefix) {
 		linkable, err := s.Outlet.Linkable(ctx, siteID)
 		if err != nil {
 			return nil, err
 		}
 		if linkable {
-			list = append(list[:len(list):len(list)], assistant.Command{Name: "bind", Aliases: []string{"绑定"}, Description: "绑定你在其他聊天平台上的账号"})
+			list = append(list[:len(list):len(list)], assistant.Command{Name: "bind", Aliases: []string{"绑定"}, Description: "绑定你在其他聊天平台上的账号", Locales: map[string]string{"en": "Link your account on another chat app", "ja": "ほかのチャットアプリのアカウントと連携します"}})
 		}
 	}
 	// 同名时 controls 先执行，与 Receive 的顺序一致。
@@ -54,7 +54,7 @@ func (s *Service) Menu(ctx context.Context, siteID string, in protocol.ChatComma
 			continue
 		}
 		seen[c.Name] = true
-		out = append(out, protocol.ChatCommand{Name: c.Name, Aliases: c.Aliases, Description: c.Description, Source: c.Source, Admin: c.Admin, RequiresMention: c.Mention && !in.Room.Direct})
+		out = append(out, protocol.ChatCommand{Name: c.Name, Aliases: c.Aliases, Description: c.Description, Locales: c.Locales, Source: c.Source, Admin: c.Admin, RequiresMention: c.Mention && !in.Room.Direct})
 	}
 	return out, nil
 }

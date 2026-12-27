@@ -83,7 +83,8 @@ type Options struct {
 	// OnSong 在有人点歌时提供原曲，供 MofuBot 翻唱，留空表示不提供。只给有权使用的歌，没有时返回错误。
 	OnSong func(context.Context, protocol.SongRequest) (*protocol.SongResult, error)
 	// OnGrants 查询、申请或撤回 MofuBot 在其他网站的权限，留空表示网站不和别的网站互通。
-	// 查询时列出互通的网站，申请和撤回时返回空列表即可，办不成时返回错误。
+	// GrantsList 列出互通的网站；GrantsRoom 只返回指定网站和聊天室，带上 RoomID。
+	// 申请和撤回时返回空列表即可，不支持的动作要返回错误，不能当作全站操作。
 	OnGrants func(context.Context, protocol.GrantsRequest) ([]protocol.GrantSite, error)
 }
 
@@ -267,11 +268,44 @@ func (c *Client) Chat(ctx context.Context, in protocol.ChatIncoming) error {
 	return c.do(ctx, http.MethodPost, "/v1/site/chat", in, nil)
 }
 
+// ChatPolicy 在续办聊天室功能前读取当前设置。发话人的资格仍须由网站核对。
+func (c *Client) ChatPolicy(ctx context.Context) (protocol.ChatPolicy, error) {
+	var out protocol.ChatPolicy
+	err := c.do(ctx, http.MethodGet, "/v1/site/chat/policy", nil, &out)
+	return out, err
+}
+
 // ChatCommands 列出一个聊天室里现在能用的命令，用来在输入 / 时提示。结果随插件的安装和设置变化，不要长期保存。
 func (c *Client) ChatCommands(ctx context.Context, in protocol.ChatCommandsRequest) ([]protocol.ChatCommand, error) {
 	var out protocol.ChatCommands
 	err := c.do(ctx, http.MethodPost, "/v1/site/chat/commands", in, &out)
 	return out.Commands, err
+}
+
+// LinkChannels 列出一个网站用户能绑定哪些平台上的账号，以及已经绑定的。
+func (c *Client) LinkChannels(ctx context.Context, userID string) ([]protocol.LinkChannel, error) {
+	var out protocol.LinkChannels
+	err := c.do(ctx, http.MethodPost, "/v1/site/links", protocol.LinksRequest{UserID: userID}, &out)
+	return out.Channels, err
+}
+
+// StartLink 为网站用户开始一次绑定，他在平台上确认以后才算绑好。
+func (c *Client) StartLink(ctx context.Context, in protocol.StartLink) (*protocol.LinkStarted, error) {
+	out := &protocol.LinkStarted{}
+	if err := c.do(ctx, http.MethodPost, "/v1/site/links/start", in, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// RemoveLink 解除网站用户的一个绑定。
+func (c *Client) RemoveLink(ctx context.Context, in protocol.RemoveLink) error {
+	return c.do(ctx, http.MethodPost, "/v1/site/links/remove", in, nil)
+}
+
+// AwaitAsker 在别人授权后还需本人确认时，回传网站已发出的第二张卡片。之后仍用同一个 callID 提交结果。
+func (c *Client) AwaitAsker(ctx context.Context, callID string, card protocol.Confirmation) error {
+	return c.finish(ctx, callID, protocol.CallResult{Status: protocol.ResultConfirmation, Confirmation: &card})
 }
 
 // Complete 回传需要确认的调用的最终结果。
@@ -527,11 +561,15 @@ func resultOf(content any, err error) protocol.CallResult {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
-	body, err := json.Marshal(in)
-	if err != nil {
-		return err
+	var body io.Reader
+	if in != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(data)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.opts.Endpoint+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, c.opts.Endpoint+path, body)
 	if err != nil {
 		return err
 	}
