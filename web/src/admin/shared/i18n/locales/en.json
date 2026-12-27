@@ -1168,7 +1168,12 @@
 		"哪里": "Where",
 		"经过": "What happened",
 		"日志保留 7 天，不记录聊天内容，这里显示最近的 500 条。要看一次回答的完整经过，去“对话”里的回答过程。": "Logs are kept for 7 days and never include chat content. The latest 500 are shown here. To see how one answer came about, open Traces under “Chat”.",
-		"：": ": "
+		"：": ": ",
+		"换一个{0}": "New {0}",
+		"失效或者重置过时，把新的粘贴到这里。": "If it expired or was reset, paste the new one here.",
+		"重新连接": "Reconnect",
+		"最近的连接": "Recent connections",
+		"连上了": "Connected"
 	},
 	"server": {
 		"无法确定当前网站或对话": "Could not identify the current site or conversation.",
