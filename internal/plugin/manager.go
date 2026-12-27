@@ -118,6 +118,8 @@ type Manager struct {
 	Render func(ctx context.Context, html string, width int) ([]byte, error)
 	// Link 给出能打开应用的网址，没有时插件要不到。
 	Link func(ctx context.Context, id string, u plugin.UIInfo, to plugin.Route, who plugin.Scope) (string, error)
+	// Memory 是一个插件最多占用的内存，单位 MB，0 表示不限。
+	Memory int
 	// Data 保存插件的数据。
 	Data *pluginstore.Store
 
@@ -125,6 +127,8 @@ type Manager struct {
 	box  *secret.Box
 	dir  string
 	data string
+	// logs 是各个插件的日志所在的文件夹。
+	logs string
 
 	// change 让安装、设置与停止依次执行；mu 只保护内存状态。
 	change  sync.Mutex
@@ -152,7 +156,7 @@ func NewManager(db *store.DB, box *secret.Box, dataDir string, m *models.Service
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"), Data: pluginstore.New(filepath.Join(base, "plugin-store")), calls: map[string]plugin.Scope{}, screens: map[string]*screen{}, asking: map[string]int{},
+	return &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"), logs: filepath.Join(base, "plugin-logs"), Data: pluginstore.New(filepath.Join(base, "plugin-store")), calls: map[string]plugin.Scope{}, screens: map[string]*screen{}, asking: map[string]int{},
 		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}, off: map[string]map[string]bool{}, media: newMedia(filepath.Join(base, "plugin-media")), fetched: map[string]fetched{}}, nil
 }
 
@@ -246,7 +250,7 @@ func (m *Manager) store(ctx context.Context, id, source string, s Settings) erro
 
 // add 登记插件，start 为假时先不启动。
 func (m *Manager) add(manifest *plugin.Manifest, source string, s Settings, start bool) *instance {
-	i := &instance{manifest: manifest, source: source, settings: s, logs: &logs.Buffer{Limit: logLines, Stamp: true}, state: StateStopped, caps: declared(filepath.Join(m.dir, manifest.ID))}
+	i := &instance{manifest: manifest, source: source, settings: s, logs: &logs.Buffer{Limit: logLines, Stamp: true, File: filepath.Join(m.logs, manifest.ID+".log")}, state: StateStopped, caps: declared(filepath.Join(m.dir, manifest.ID))}
 	m.mu.Lock()
 	m.items[manifest.ID] = i
 	m.mu.Unlock()
@@ -371,7 +375,7 @@ func (m *Manager) launch(ctx context.Context, i *instance) (*process, error) {
 		return m.serve(ctx, i, method, raw)
 	}
 	run := func(timeout time.Duration) (*process, error) {
-		return launch(ctx, filepath.Join(m.dir, id), i.manifest, params, timeout, i.logs, serve)
+		return launch(ctx, filepath.Join(m.dir, id), i.manifest, params, timeout, m.Memory, i.logs, serve)
 	}
 	from, err := m.Data.Version(ctx, id)
 	if err != nil {
@@ -769,7 +773,7 @@ func (m *Manager) Remove(ctx context.Context, id string) error {
 	shelf := m.shelf
 	m.mu.Unlock()
 	_, err = m.arrange(ctx, shelf)
-	return errors.Join(err, m.Data.Remove(id), os.RemoveAll(filepath.Join(m.dir, id)), os.RemoveAll(filepath.Join(m.data, id)))
+	return errors.Join(err, m.Data.Remove(id), os.RemoveAll(filepath.Join(m.dir, id)), os.RemoveAll(filepath.Join(m.data, id)), i.logs.Remove())
 }
 
 // serve 处理插件发来的请求。

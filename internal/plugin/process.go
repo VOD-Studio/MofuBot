@@ -22,6 +22,7 @@ const (
 	migrateTimeout = 5 * time.Minute
 	stopGrace      = 3 * time.Second
 	logLines       = 200
+	memoryEvery    = 5 * time.Second
 )
 
 // process 是一个正在运行的插件进程。
@@ -35,7 +36,7 @@ type process struct {
 }
 
 // launch 启动插件并完成初始化。
-func launch(ctx context.Context, dir string, m *plugin.Manifest, params plugin.InitializeParams, timeout time.Duration, stderr io.Writer, h rpc.Handler) (*process, error) {
+func launch(ctx context.Context, dir string, m *plugin.Manifest, params plugin.InitializeParams, timeout time.Duration, memory int, stderr io.Writer, h rpc.Handler) (*process, error) {
 	if err := os.MkdirAll(params.DataDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -63,6 +64,10 @@ func launch(ctx context.Context, dir string, m *plugin.Manifest, params plugin.I
 		return nil, fmt.Errorf("启动失败: %w", err)
 	}
 	p := &process{conn: rpc.New(out, in, h), cmd: cmd, in: in, done: make(chan struct{})}
+	over := make(chan struct{})
+	if memory > 0 {
+		go p.limit(memory, over)
+	}
 	go func() {
 		defer close(p.done)
 		readErr := p.conn.Run(context.WithoutCancel(ctx))
@@ -77,6 +82,11 @@ func launch(ctx context.Context, dir string, m *plugin.Manifest, params plugin.I
 		child.Kill(cmd)
 		if readErr != nil {
 			p.err = readErr
+		}
+		select {
+		case <-over:
+			p.err = fmt.Errorf("占用的内存超过了 %d MB，已经停下", memory)
+		default:
 		}
 	}()
 	initCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -106,5 +116,28 @@ func (p *process) stop() {
 	case <-time.After(stopGrace):
 		child.Kill(p.cmd)
 		<-p.done
+	}
+}
+
+// limit 看着插件占用的内存，超过时停下它并关闭 over。只看插件自己的进程，读不到时不管，例如不在 Linux 上。
+func (p *process) limit(memory int, over chan struct{}) {
+	tick := time.NewTicker(memoryEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-p.done:
+			return
+		case <-tick.C:
+		}
+		raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/statm", p.cmd.Process.Pid))
+		if err != nil {
+			return
+		}
+		var size, resident int64
+		if _, err := fmt.Sscan(string(raw), &size, &resident); err == nil && resident*int64(os.Getpagesize()) > int64(memory)<<20 {
+			close(over)
+			child.Kill(p.cmd)
+			return
+		}
 	}
 }

@@ -22,3 +22,16 @@ func TestPublicURL(t *testing.T) {
 		}
 	}
 }
+
+func TestPluginMemory(t *testing.T) {
+	for in, want := range map[string]int{"": defaultPluginMemory, "0": 0, "256": 256, "10": -1, "-5": -1, "1g": -1} {
+		env := map[string]string{"MOFUBOT_PLUGIN_MEMORY": in, "MOFUBOT_ADMIN_TOKEN": "test-admin-token-0123456789", "MOFUBOT_DATA_DIR": t.TempDir()}
+		got := -1
+		if c, err := Load(func(k string) string { return env[k] }); err == nil {
+			got = c.PluginMemory
+		}
+		if got != want {
+			t.Errorf("%q：%d", in, got)
+		}
+	}
+}

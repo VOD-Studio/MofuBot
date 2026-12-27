@@ -94,7 +94,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	connections := connect.New(db, box)
 	plugins, err := plugin.NewManager(db, box, cfg.DataDir, modelService, index)
 	if err == nil {
-		plugins.Version, plugins.Bundle, plugins.Render = cfg.Version, cfg.PluginBundle, connections.Render
+		plugins.Version, plugins.Bundle, plugins.Memory, plugins.Render = cfg.Version, cfg.PluginBundle, cfg.PluginMemory, connections.Render
 		err = plugins.Open(ctx)
 	}
 	if err != nil {
