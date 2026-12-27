@@ -96,6 +96,8 @@ export class MofuBot {
 	siteId = "";
 	readonly #options: MofuBotOptions;
 	readonly #functions = new Map<string, { spec: FunctionSpec; page: boolean; handler?: Handler }>();
+	/** 各聊天室最近一条发言的处理，后面的等它做完，对方看到的顺序才对 */
+	readonly #rooms = new Map<string, Promise<void>>();
 	readonly #key?: { id: string; privateKey: KeyObject; publicKey: KeyObject };
 
 	constructor(options: MofuBotOptions) {
@@ -223,7 +225,14 @@ export class MofuBot {
 						events: SiteEvent[];
 					};
 					backoff = 1000;
-					for (const event of events) void this.#dispatch(event);
+					for (const event of events) {
+						const room = event.type === "chat" ? event.chat?.room_id : undefined;
+						const done =
+							room === undefined
+								? this.#dispatch(event)
+								: (this.#rooms.get(room) ?? Promise.resolve()).then(() => this.#dispatch(event));
+						if (room !== undefined) this.#rooms.set(room, done);
+					}
 				}
 			} catch (error) {
 				if (signal.aborted) return;

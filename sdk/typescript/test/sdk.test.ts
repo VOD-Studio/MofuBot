@@ -171,6 +171,43 @@ test("有人点歌时提供原曲，没有时说明原因", async () => {
 	assert.deepEqual(received["/v1/site/songs/song_2/result"], { error: { code: "not_found", message: "没有这首歌" } });
 });
 
+test("同一个聊天室的发言按顺序交给网站", async () => {
+	const chats = [
+		{ id: "a", room_id: "r1", text: "第一句" },
+		{ id: "b", room_id: "r1", text: "第二句" },
+		{ id: "c", room_id: "r2", text: "别的聊天室" },
+	];
+	const stopChats = new AbortController();
+	const fake = createHttpServer(async (request, response) => {
+		for await (const _ of request);
+		response.setHeader("content-type", "application/json");
+		if (request.url === "/v1/site") response.end(JSON.stringify({ site_id: "s1" }));
+		else if (request.url === "/v1/site/events")
+			response.end(JSON.stringify({ events: chats.splice(0).map((chat) => ({ type: "chat", chat })) }));
+		else response.writeHead(204).end();
+	});
+	await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
+	const address = fake.address();
+	assert.ok(address && typeof address !== "string");
+	const seen: string[] = [];
+	const site = new MofuBot({
+		endpoint: `http://127.0.0.1:${address.port}`,
+		siteKey,
+		site: { name: "花店", url: "https://plants.example", origins: [] },
+		onChat: async ({ id }) => {
+			if (id === "a") await new Promise((resolve) => setTimeout(resolve, 50));
+			seen.push(id);
+		},
+	});
+	const done = site.run(stopChats.signal);
+	await until(async () => seen.length === 3);
+	stopChats.abort();
+	await done;
+	fake.closeAllConnections();
+	await new Promise((resolve) => fake.close(resolve));
+	assert.deepEqual(seen, ["c", "a", "b"]);
+});
+
 // 只有模型决定使用时服务端才会调用，因此同样直接扮演它。
 test("执行随聊天消息提供的功能", async () => {
 	const asker = { room_id: "r1", message_id: "m1" };
