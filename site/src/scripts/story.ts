@@ -2,13 +2,15 @@
 import { within } from "./dom.ts";
 import { onPage } from "./page.ts";
 
-/** 选中的底色滑到这一项下面。 */
-export function slide(item: HTMLElement) {
+/** 选中的底色滑到这一项下面。第一次出现，或 still 为真时，直接放到位。 */
+export function slide(item: HTMLElement, still = false) {
 	const group = item.parentElement;
-	group?.style.setProperty("--x", `${item.offsetLeft}px`);
-	group?.style.setProperty("--y", `${item.offsetTop}px`);
-	group?.style.setProperty("--w", `${item.offsetWidth}px`);
-	group?.style.setProperty("--h", `${item.offsetHeight}px`);
+	if (!group) return;
+	group.toggleAttribute("data-still", still || !group.style.getPropertyValue("--w"));
+	group.style.setProperty("--x", `${item.offsetLeft}px`);
+	group.style.setProperty("--y", `${item.offsetTop}px`);
+	group.style.setProperty("--w", `${item.offsetWidth}px`);
+	group.style.setProperty("--h", `${item.offsetHeight}px`);
 }
 
 /** 显示 data-pane 是 key 的内容。收起再显示会让里面的动画重新播放，所以只动有变化的。 */
@@ -38,7 +40,7 @@ onPage("[data-switch]", (_, signal) => {
 	// 字体换好或窗口变宽后，按钮的位置会变
 	const resized = new ResizeObserver((entries) => {
 		for (const { target } of entries)
-			if (target instanceof HTMLElement && target.getAttribute("aria-pressed") === "true") slide(target);
+			if (target instanceof HTMLElement && target.getAttribute("aria-pressed") === "true") slide(target, true);
 	});
 	signal.addEventListener("abort", () => resized.disconnect());
 	for (const box of document.querySelectorAll<HTMLElement>("[data-switch]")) {

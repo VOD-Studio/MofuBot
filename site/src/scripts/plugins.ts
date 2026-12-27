@@ -53,7 +53,7 @@ onPage("#market", (market, signal) => {
 	});
 	const resized = new ResizeObserver(() => {
 		const tab = tabs.find((one) => one.getAttribute("aria-pressed") === "true");
-		if (tab) slide(tab);
+		if (tab) slide(tab, true);
 	});
 	for (const tab of tabs) resized.observe(tab);
 	signal.addEventListener("abort", () => resized.disconnect());
