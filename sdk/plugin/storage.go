@@ -18,6 +18,8 @@ const (
 	PerRoom = "room"
 	// PerUser 是说话的人自己的数据，在窗口和聊天室里是同一份。
 	PerUser = "user"
+	// PerPersona 是某个角色在当前网站的数据，使用稳定的人设编号，改名后不漂移。
+	PerPersona = "persona"
 )
 
 // CodeConflict 表示数据在读取之后被别处改过。

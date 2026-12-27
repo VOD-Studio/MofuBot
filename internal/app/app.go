@@ -121,6 +121,8 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		Extensions: []assistant.Extension{memories, stickers, reminders, connections, documents, painter,
 			singer, &spend.Service{Models: modelService, Settings: siteSettings, Sites: sites}, changes, plugins},
 	}
+	plugins.Moods, plugins.Personas = bot.Moods, bot.Personas
+	singer.Moods, singer.Director = bot.Moods, plugins
 	reminders.Assistant, bot.Met = bot, connections.Met
 	connections.See = bot.Describe
 	rooms := &chat.Service{DB: db, Assistant: bot, Broker: calls, Stickers: stickers, Memory: memories}
@@ -157,6 +159,7 @@ func (a *App) Run(ctx context.Context) {
 	go a.every(ctx, 30*time.Second, "发出更新日志", a.Updates.Tick)
 	go a.every(ctx, 6*time.Hour, "更新插件", a.Plugins.AutoUpdate)
 	go a.every(ctx, 6*time.Hour, "清理聊天记录", a.Chat.Cleanup)
+	go a.every(ctx, 6*time.Hour, "清理过期心情", a.Assistant.Moods.Cleanup)
 	a.every(ctx, 6*time.Hour, "清理过期对话", a.Assistant.Cleanup)
 }
 

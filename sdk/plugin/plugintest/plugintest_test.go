@@ -71,3 +71,60 @@ func TestScreen(t *testing.T) {
 		t.Error("后台的管理员不能读个人数据")
 	}
 }
+
+func TestBehaviorHooks(t *testing.T) {
+	factor := 0.5
+	var afterReply string
+	p := &plugin.Plugin{
+		State: func(_ context.Context, in plugin.StateParams) (plugin.StateSnapshot, error) {
+			return plugin.StateSnapshot{
+				ScopeKind: plugin.PerPersona,
+				Summary:   "犯困:" + in.Scope.PersonaID,
+				Behavior:  &plugin.BehaviorAdvice{FrequencyFactor: &factor, Reason: "犯困"},
+			}, nil
+		},
+		Decide: func(_ context.Context, in plugin.DecideParams) (plugin.BehaviorAdvice, error) {
+			return plugin.BehaviorAdvice{ContextNote: "scene=" + in.Scope.Scene}, nil
+		},
+		Before: func(_ context.Context, s plugin.Scope) (plugin.BeforeResult, error) {
+			return plugin.BeforeResult{Text: s.Text + "!"}, nil
+		},
+		Context: func(_ context.Context, s plugin.Scope) (string, error) {
+			return "ctx:" + s.PersonaID, nil
+		},
+		After: func(_ context.Context, _ plugin.Scope, reply string) error {
+			afterReply = reply
+			return nil
+		},
+		Voice: func(_ context.Context, in plugin.VoiceParams) (plugin.VoiceAdvice, error) {
+			return plugin.VoiceAdvice{
+				VocalState: "轻微鼻音:" + in.Language,
+				Emphasis:   []string{"才"},
+				Events:     []plugin.VoiceEvent{{Kind: plugin.VoiceEventSniff, Position: plugin.VoicePosStart}},
+			}, nil
+		},
+	}
+	s := plugintest.Start(t, p, plugintest.Options{})
+	who := plugin.Scope{SiteID: "s1", PersonaID: "p1", Scene: plugin.SceneOverheard, Text: "hi"}
+	snap, err := s.State(t.Context(), plugin.StateParams{Scope: who})
+	if err != nil || snap.Summary != "犯困:p1" || snap.Behavior == nil || *snap.Behavior.FrequencyFactor != 0.5 {
+		t.Fatalf("State 失败：%+v %v", snap, err)
+	}
+	adv, err := s.Decide(t.Context(), plugin.DecideParams{Scope: who})
+	if err != nil || adv.ContextNote != "scene=overheard" {
+		t.Fatalf("Decide 失败：%+v %v", adv, err)
+	}
+	if b, err := s.Before(t.Context(), who); err != nil || b.Text != "hi!" {
+		t.Fatalf("Before 失败：%+v %v", b, err)
+	}
+	if c, err := s.Context(t.Context(), who); err != nil || c != "ctx:p1" {
+		t.Fatalf("Context 失败：%q %v", c, err)
+	}
+	if err := s.After(t.Context(), who, "done"); err != nil || afterReply != "done" {
+		t.Fatalf("After 失败：%q %v", afterReply, err)
+	}
+	va, err := s.Voice(t.Context(), plugin.VoiceParams{Scope: who, Text: "你怎么才回来呀", Language: "zh"})
+	if err != nil || va.VocalState != "轻微鼻音:zh" || len(va.Emphasis) != 1 || len(va.Events) != 1 || va.Events[0].Kind != plugin.VoiceEventSniff {
+		t.Fatalf("Voice 失败：%+v %v", va, err)
+	}
+}

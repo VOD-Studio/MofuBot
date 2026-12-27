@@ -53,7 +53,7 @@ func TestBreeze(t *testing.T) {
 	p := client.(*breeze)
 
 	models, err := p.List(t.Context())
-	if err != nil || !slices.Equal(models, []ModelInfo{{ID: "acme-tts", Name: "Acme TTS", Use: UseSpeech}, {ID: "acme-design", Name: "设计音色", Use: UseOther}}) {
+	if err != nil || !reflect.DeepEqual(models, []ModelInfo{{ID: "acme-tts", Name: "Acme TTS", Use: UseSpeech}, {ID: "acme-design", Name: "设计音色", Use: UseOther}}) {
 		t.Fatalf("模型不符：%+v %v", models, err)
 	}
 	voices, err := p.ListVoices(t.Context(), "acme-tts", map[string]any{"language_code": "ja"})
@@ -109,6 +109,150 @@ func TestMannerIsOptional(t *testing.T) {
 			if !bytes.Contains(first, []byte("小声一点")) || (strict && len(bodies) != 2) || (!strict && len(bodies) != 1) {
 				t.Errorf("%s 的请求不符：%v", name, bodies)
 			}
+		}
+	}
+}
+
+func TestBreezeListLanguagesAndSpeakDirected(t *testing.T) {
+	var captured []map[string]any
+	rejectDirected := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+			_, _ = w.Write([]byte(`[
+				{"model_id":"tts-multi","name":"Multi","languages":[{"language_id":"zh-CN"},{"language_id":"en"},{"language_id":"ja"}]},
+				{"model_id":"tts-flat","name":"Flat","languages":["en","zh"]}
+			]`))
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		captured = append(captured, body)
+		if rejectDirected {
+			if _, ok := body["voice_settings"]; ok {
+				http.Error(w, `{"error":"unsupported voice_settings"}`, http.StatusUnprocessableEntity)
+				return
+			}
+		}
+		_, _ = w.Write([]byte("ID3 mp3"))
+	}))
+	defer server.Close()
+	p := &breeze{ProviderConfig{BaseURL: server.URL + "/v1", APIKey: "k"}}
+
+	list, err := p.List(t.Context())
+	if err != nil || len(list) != 2 || !slices.Equal(list[0].Languages, []string{"zh", "en", "ja"}) || !slices.Equal(list[1].Languages, []string{"en", "zh"}) {
+		t.Fatalf("语言解析不符：%+v %v", list, err)
+	}
+
+	// 中文：应发送 [吸鼻子]、同语言 instructions、language_code=zh、use_speaker_boost=true、guidance_scale=1.0 与 speed。
+	dirZH := SpeechDirection{
+		Language:     "zh",
+		Instructions: "清亮少女音，带一点轻微鼻音但因被关心而语气温暖开心",
+		Speed:        0.94,
+		Events:       []SpeechEvent{{Kind: "sniff", Position: "start"}},
+		Caps:         SpeechCapabilities{Languages: []string{"zh", "en", "ja"}},
+	}
+	if _, _, err := p.SpeakDirected(t.Context(), "tts-multi", "你怎么才回来呀", dirZH, map[string]any{"voice": "v1"}); err != nil {
+		t.Fatalf("中文合成失败：%v", err)
+	}
+	gotZH := captured[len(captured)-1]
+	if gotZH["text"] != "[吸鼻子]你怎么才回来呀" {
+		t.Errorf("中文标签未按官方格式注入：%v", gotZH["text"])
+	}
+	if gotZH["language_code"] != "zh" || gotZH["instructions"] != dirZH.Instructions {
+		t.Errorf("中文指令或语言不符：%v", gotZH)
+	}
+	vs, _ := gotZH["voice_settings"].(map[string]any)
+	if vs["use_speaker_boost"] != true || vs["guidance_scale"] != 1.0 || vs["speed"] != 0.94 {
+		t.Errorf("中文 voice_settings 不符：%v", vs)
+	}
+
+	// 英文：官方规则用圆括号 (...)，不混用方括号；vivid 模式提升 guidance_scale。
+	dirEN := SpeechDirection{
+		Language:     "en",
+		Instructions: "Warm and lightly amused, steady pace.",
+		Events:       []SpeechEvent{{Kind: "chuckle", Position: "start"}},
+		Caps:         SpeechCapabilities{Expressiveness: "vivid", Languages: []string{"zh", "en"}},
+	}
+	if _, _, err := p.SpeakDirected(t.Context(), "tts-multi", "Glad you are back.", dirEN, map[string]any{"voice": "v1"}); err != nil {
+		t.Fatalf("英文合成失败：%v", err)
+	}
+	gotEN := captured[len(captured)-1]
+	if gotEN["text"] != "(chuckles) Glad you are back." || gotEN["language_code"] != "en" {
+		t.Errorf("英文官方圆括号标签不符：%v", gotEN)
+	}
+	vsEN, _ := gotEN["voice_settings"].(map[string]any)
+	if vsEN["guidance_scale"] != 1.6 {
+		t.Errorf("vivid 模式应提升 guidance_scale：%v", vsEN)
+	}
+
+	// 后台显式关闭音频标签时，绝不注入任何标签。
+	noTags := false
+	dirOff := dirZH
+	dirOff.Caps.AudioTags = &noTags
+	if _, _, err := p.SpeakDirected(t.Context(), "tts-multi", "你好呀", dirOff, map[string]any{"voice": "v1"}); err != nil {
+		t.Fatalf("关闭标签合成失败：%v", err)
+	}
+	if got := captured[len(captured)-1]["text"]; got != "你好呀" {
+		t.Errorf("关闭 AudioTags 时绝不应注入标签：%v", got)
+	}
+
+	// 422 降级：保留正文和 instructions 回退成功。
+	captured = nil
+	rejectDirected = true
+	if _, usage, err := p.SpeakDirected(t.Context(), "tts-multi", "你好", dirZH, map[string]any{"voice": "v1"}); err != nil || len(captured) != 2 || captured[1]["text"] != "你好" || usage.Chars != 4 {
+		t.Fatalf("422 优雅降级失败：err=%v usage=%+v captured=%v", err, usage, captured)
+	}
+}
+
+func TestOpenAIAndGeminiNeverReceiveAudioTags(t *testing.T) {
+	var seen map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = nil
+		_ = json.NewDecoder(r.Body).Decode(&seen)
+		if r.URL.Path == "/audio/speech" {
+			_, _ = w.Write(Silence(time.Second).Data)
+			return
+		}
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/L16;rate=24000","data":"AAAAAA=="}}]}}]}`))
+	}))
+	defer server.Close()
+	cfg := ProviderConfig{BaseURL: server.URL}
+	dir := SpeechDirection{
+		Language:     "zh",
+		Instructions: "温柔轻快地回答",
+		Speed:        0.95,
+		Events:       []SpeechEvent{{Kind: "chuckle", Position: "start"}},
+	}
+
+	if _, _, err := (&openAI{cfg}).SpeakDirected(t.Context(), "tts", "欢迎回来", dir, map[string]any{"voice": "alloy"}); err != nil {
+		t.Fatal(err)
+	}
+	if seen["input"] != "欢迎回来" || seen["instructions"] != "温柔轻快地回答" || seen["speed"] != 0.95 {
+		t.Errorf("OpenAI 请求应不含音频标签且携带 instructions/speed：%v", seen)
+	}
+
+	if _, _, err := (&gemini{cfg}).SpeakDirected(t.Context(), "tts", "欢迎回来", dir, map[string]any{"voice": "Kore"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(seen)
+	if bytes.Contains(raw, []byte("[轻笑]")) || bytes.Contains(raw, []byte("(chuckles)")) || !bytes.Contains(raw, []byte("温柔轻快地回答")) {
+		t.Errorf("Gemini 请求应不含音频标签且携带 speech_metadata.style：%s", raw)
+	}
+}
+
+func TestSanitizeSpeechText(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"[咳嗽]今天天气真好(laughs)呀", "今天天气真好 呀"},
+		{"[唱歌]la la la (whispers)", "la la la"},
+		{"今天（周五）见，价格(100元)第[1]项", "今天（周五）见，价格(100元)第[1]项"},
+		{"[打哈欠] [吸鼻子] 辛苦啦", "辛苦啦"},
+	}
+	for _, tc := range cases {
+		if got := SanitizeSpeechText(tc.in); got != tc.want {
+			t.Errorf("SanitizeSpeechText(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }

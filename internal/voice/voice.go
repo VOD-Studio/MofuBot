@@ -10,11 +10,13 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/VOD-Studio/mofubot/internal/assistant"
 	"github.com/VOD-Studio/mofubot/internal/cover"
 	"github.com/VOD-Studio/mofubot/internal/llm"
 	"github.com/VOD-Studio/mofubot/internal/models"
+	"github.com/VOD-Studio/mofubot/internal/mood"
 	"github.com/VOD-Studio/mofubot/internal/persona"
 	"github.com/VOD-Studio/mofubot/internal/settings"
 	"github.com/VOD-Studio/mofubot/internal/songbook"
@@ -30,8 +32,15 @@ type Service struct {
 	Settings *settings.Service
 	Quota    *models.Quota
 	Songs    *songbook.Service
+	Moods    *mood.Service
+	Director assistant.VoiceDirector
 	// Covers 翻唱网站提供的歌，需要在开始服务之前设置。
 	Covers *cover.Service
+	// OnTrace 在每次构造语音演绎方向后收到脱敏诊断记录，供管理端或测试观测。
+	OnTrace func(VoiceTrace)
+
+	cues cueLimiter
+	now  func() time.Time
 }
 
 var _ assistant.Extension = (*Service)(nil)
@@ -75,14 +84,19 @@ func (s *Service) Tools(ctx context.Context, t assistant.Scope) []assistant.Tool
 	var tools []assistant.Tool
 	var say speaker
 	if s.Models.Ready(ctx, models.TaskSpeech) {
-		say = func(ctx context.Context, text string) (string, error) { return s.speak(ctx, t, text) }
+		say = func(ctx context.Context, text string) (string, error) {
+			return s.speak(ctx, t, text, mood.TurnEmotion{}, "")
+		}
 		tools = append(tools, once(assistant.Tool{
 			Name: "mofu_say", Title: "发语音", Icon: protocol.IconVoice, Last: true, Commits: true, Hint: wantsVoice, Claim: posted, Settles: true, Alone: true, Regret: "语音发不出来，先打字",
 			Description: "发一条说话的语音，每次最多一条。对方想听你的声音、让你读一段话，或者打招呼、道早晚安、喊人、安慰、撒娇、起哄这类说出来更有感觉的话时使用，不用等对方开口要；当前情况提示适合时也用。其余时候打字。要你唱歌时用 mofu_sing。代码、链接和长篇内容念不出来，一律打字。发完这次就说完了，还有别的事要办就先办完再发。",
-			Parameters:  json.RawMessage(`{"type":"object","properties":{"text":{"type":"string","description":"要说出口的话。像平时发语音那样一两句就好，越长对方等得越久；对方要你读长一点的内容时才写长，最多 300 字。只写能念出来的内容，不要表情符号、链接和动作描写"}},"required":["text"]}`),
+			Parameters:  json.RawMessage(`{"type":"object","properties":{"text":{"type":"string","description":"要说出口的话。像平时发语音那样一两句就好，越长对方等得越久；对方要你读长一点的内容时才写长，最多 300 字。只写能念出来的内容，不要表情符号、链接和动作描写"},"emotion":{"type":"string","description":"可选：说这句话时此刻的简短情绪感受（例如“被夸得有点不好意思又开心”），不超过 24 字"},"tone":{"type":"string","enum":["bright","warm","gentle","shy","teasing","sleepy","sad","annoyed","comforting","surprised"],"description":"可选：本次语气倾向"},"cue":{"type":"string","enum":["chuckle","sigh","yawn","sniff","cough","whisper"],"description":"可选：贴合当前情绪或状态的声音细节"}},"required":["text"]}`),
 			Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var in struct {
-					Text string `json:"text"`
+					Text    string `json:"text"`
+					Emotion string `json:"emotion"`
+					Tone    string `json:"tone"`
+					Cue     string `json:"cue"`
 				}
 				text := ""
 				if json.Unmarshal(args, &in) == nil {
@@ -94,7 +108,15 @@ func (s *Service) Tools(ctx context.Context, t assistant.Scope) []assistant.Tool
 				if unspeakable.MatchString(text) {
 					return "", failure("代码和链接念不出来，改成打字发出去")
 				}
-				return say(ctx, text)
+				turn := mood.TurnEmotion{
+					Feeling: strings.TrimSpace(in.Emotion),
+					Tone:    strings.TrimSpace(in.Tone),
+					Cue:     strings.TrimSpace(in.Cue),
+				}
+				if t.RecordEmotion != nil && (turn.Feeling != "" || turn.Tone != "" || turn.Cue != "") {
+					t.RecordEmotion(turn.Feeling, turn.Tone, turn.Cue)
+				}
+				return s.speak(ctx, t, text, turn, "")
 			},
 		}))
 	}
@@ -113,12 +135,17 @@ func (s *Service) Tools(ctx context.Context, t assistant.Scope) []assistant.Tool
 	})
 }
 
-func (s *Service) speak(ctx context.Context, t assistant.Scope, text string) (string, error) {
+func (s *Service) speak(ctx context.Context, t assistant.Scope, text string, turn mood.TurnEmotion, performance string) (string, error) {
 	config, err := s.Settings.Get(ctx, t.SiteID)
 	if err != nil {
 		return "", err
 	}
-	if settings.Blocked(text, config.Chat.BlockedWords) {
+	// 先剥离不可信来源混入的音频控制标签，确保正文干净且不向记录/记忆泄漏。
+	cleanText := llm.SanitizeSpeechText(text)
+	if cleanText == "" {
+		return "", failure("text 需要 1 到 300 字")
+	}
+	if settings.Blocked(text, config.Chat.BlockedWords) || settings.Blocked(cleanText, config.Chat.BlockedWords) {
 		return "", failure("内容含有不能发送的词")
 	}
 	release, ok, err := s.Quota.Reserve(ctx, t.SiteID, models.TaskSpeech, config.Limits.Voices, config.Today())
@@ -129,12 +156,19 @@ func (s *Service) speak(ctx context.Context, t assistant.Scope, text string) (st
 		return "", failure("今天的语音次数已经用完，改成打字")
 	}
 	defer release()
-	sound, err := s.Models.Speak(ctx, models.Call{Task: models.TaskSpeech, SiteID: t.SiteID}, text, Of(t.Persona))
+	dir, trace := s.buildDirection(ctx, t, cleanText, turn, performance)
+	if s.OnTrace != nil {
+		s.OnTrace(trace)
+	}
+	timbre := Of(t.Persona)
+	timbre.Direction = &dir
+	sound, err := s.Models.Speak(ctx, models.Call{Task: models.TaskSpeech, SiteID: t.SiteID}, cleanText, timbre)
 	if err != nil {
 		slog.Warn("合成语音失败", "site", t.SiteID, "error", err)
 		return "", &assistant.ToolError{Status: "error", Message: "现在说不出话，改成打字", Cause: err}
 	}
-	t.AddVoice(text, sound.MIME, sound.Data)
+	// 写入聊天记录与历史的正文始终是 cleanText，绝不泄漏任何音频控制标签。
+	t.AddVoice(cleanText, sound.MIME, sound.Data)
 	// 同时调用了别的工具时模型还会接着写。
 	return "语音会发出去。没有别的要说就只输出 [语音]，不要把说过的话再打一遍", nil
 }
@@ -162,9 +196,12 @@ func Sample(p persona.Persona) string {
 
 func failure(message string) error { return &assistant.ToolError{Status: "error", Message: message} }
 
-// Context 实现 assistant.Extension，按人设的概率提示这次可以用语音说。
+// Context 实现 assistant.Extension，按人设的概率与当前角色状态倍率提示这次可以用语音说。
 func (s *Service) Context(ctx context.Context, t assistant.Scope) string {
 	chance := t.Persona.Talkative()
+	if t.VoiceBias > 0 {
+		chance = min(max(chance*t.VoiceBias, 0), 1)
+	}
 	if t.AddVoice == nil || chance <= 0 || unspeakable.MatchString(t.Text) || !s.Models.Ready(ctx, models.TaskSpeech) {
 		return ""
 	}

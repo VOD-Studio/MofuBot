@@ -137,7 +137,7 @@ func (m *Manager) link(ctx context.Context, i *instance, in plugin.HostLinkParam
 	case m.Link == nil:
 		return nil, refuse("现在没有能打开应用的地址")
 	}
-	address, err := m.Link(ctx, i.manifest.ID, i.manifest.UI[at], check.Route, who)
+	address, err := m.Link(ctx, i.manifest.ID, i.manifest.UI[at], check.Route, who.scope)
 	if err != nil {
 		return nil, refuse(err.Error())
 	}
