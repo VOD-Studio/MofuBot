@@ -20,7 +20,6 @@ import { Seg } from "#admin/shared/ui/segment.tsx";
 import { type Zone, zones } from "../lib/zones.ts";
 import { Colors, Preview } from "./Appearance.tsx";
 import { Prompts } from "./Prompts.tsx";
-import { Transfer } from "./Transfer.tsx";
 
 const PROCESS_HELP = {
 	off: "只看到最后的回答。",
@@ -146,7 +145,6 @@ export function SettingsTab({ base, site }: { base: string; site: Site }) {
 						<Count label="唱歌" {...limit("songs")} />
 					</Card>
 					<Prompts base={base} />
-					<Transfer base={base} />
 					<div className="grid grid-cols-2 gap-2.5">
 						<Button
 							confirm="换掉之后旧密钥立即失效，网站要填上新密钥才能连接。继续？"
