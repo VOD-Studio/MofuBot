@@ -39,8 +39,6 @@ gh api -X PUT "$repo/actions/permissions/workflow" -f default_workflow_permissio
 # 服务器上的 runner 会执行工作流，公开仓库里不能让外人的 PR 直接用到它
 gh api -X PUT "$repo/actions/permissions/fork-pr-contributor-approval" -f approval_policy=all_external_contributors --silent
 gh api -X PATCH "$repo/code-scanning/default-setup" -f state=configured --silent
-# 官网由 .github/workflows/site.yml 发布，已经启用时跳过
-gh api "$repo/pages" --silent 2>/dev/null || gh api -X POST "$repo/pages" -f build_type=workflow --silent
 gh api -X PUT "$repo/private-vulnerability-reporting" --silent
 gh api -X PUT "$repo/vulnerability-alerts" --silent
 echo "完成。镜像包的写权限只能在网页上设置，见 CONTRIBUTING.md。"

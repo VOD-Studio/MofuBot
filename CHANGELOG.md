@@ -1,6 +1,6 @@
 # 莫芙的更新日志
 
-[按版本阅读](https://vod-studio.github.io/MofuBot/changelog.html) · [查看仓库里的原文](changelog/) · [下载与升级](https://github.com/VOD-Studio/MofuBot/releases)
+[按版本阅读](https://mofubot.xunrua.top/changelog.html) · [查看仓库里的原文](changelog/) · [下载与升级](https://github.com/VOD-Studio/MofuBot/releases)
 
 ## 写给刚打开聊天窗口的人
 
