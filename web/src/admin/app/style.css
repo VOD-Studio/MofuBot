@@ -377,9 +377,9 @@ html {
 				opacity 0.2s,
 				transform 0.34s var(--spring);
 		}
-		/* 看不见时要停下来：一页有几百个按钮，都在转会让每一帧重算样式 */
+		/* 看不见时不能留着动画，暂停也不行：每个都会单独占一层，一页有几百个按钮时每一帧要多花上百毫秒 */
 		& > .spinner {
-			animation-play-state: paused;
+			animation: none;
 			opacity: 0;
 		}
 		& > .done {
@@ -392,9 +392,14 @@ html {
 			transform: scale(0.7);
 		}
 		&[data-state="busy"] > .spinner {
-			animation-play-state: running;
+			animation: spin 0.7s linear infinite;
 			opacity: 1;
 			transition-delay: 0.12s;
+		}
+		/* 淡出的时候停在原来的角度 */
+		&[data-state="done"] > .spinner,
+		&[data-state="failed"] > .spinner {
+			animation: spin 0.7s linear infinite paused;
 		}
 		&[data-state="done"] > .done {
 			opacity: 1;

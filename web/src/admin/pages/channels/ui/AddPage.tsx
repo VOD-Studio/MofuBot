@@ -39,6 +39,7 @@ export function AddPage() {
 				</Column>
 				<Detail
 					title={kind?.label ?? "网站"}
+					view={kind?.id ?? "site"}
 					open={chosen !== undefined}
 					onClose={() =>
 						navigate({ to: "/channels/new/{-$kind}", params: { kind: undefined }, search: { robot: wanted }, replace: true })

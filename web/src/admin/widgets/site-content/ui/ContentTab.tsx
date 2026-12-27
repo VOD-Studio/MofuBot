@@ -27,28 +27,36 @@ export function ContentTab({ base }: { base: string }) {
 	});
 	return (
 		<Columns className="lg:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_28rem]">
-			<Column label="内容检索" className="gap-4">
-				<form
-					className="field flex items-center gap-2.5 py-1.75 pr-2 pl-4"
-					onSubmit={(e) => {
-						e.preventDefault();
-						setSearch(query);
-					}}
-				>
-					<Icon name="search" size={34} />
-					<Text
-						type="search"
-						aria-label="检索内容"
-						value={query}
-						onChange={setQuery}
-						placeholder="问一句，看它能翻到什么"
-						className="h-11 bg-transparent px-0 shadow-none!"
-					/>
-					<Button type="submit" kind="primary" state={stale ? "busy" : ""}>
-						检索
-					</Button>
-				</form>
-				<Hint>{search ? `“${search}”翻到的内容，排在前面的更相关` : "最近更新的内容。这里能看到的，就是它能检索到的"}</Hint>
+			<Column
+				label="内容检索"
+				className="gap-4"
+				view={search}
+				pin={
+					<div className="flex flex-col gap-3">
+						<form
+							className="field flex items-center gap-2.5 py-1.75 pr-2 pl-4"
+							onSubmit={(e) => {
+								e.preventDefault();
+								setSearch(query);
+							}}
+						>
+							<Icon name="search" size={34} />
+							<Text
+								type="search"
+								aria-label="检索内容"
+								value={query}
+								onChange={setQuery}
+								placeholder="问一句，看它能翻到什么"
+								className="h-11 bg-transparent px-0 shadow-none!"
+							/>
+							<Button type="submit" kind="primary" state={stale ? "busy" : ""}>
+								检索
+							</Button>
+						</form>
+						<Hint>{search ? `“${search}”翻到的内容，排在前面的更相关` : "最近更新的内容。这里能看到的，就是它能检索到的"}</Hint>
+					</div>
+				}
+			>
 				{!data && [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-20 w-full rounded-3xl" />)}
 				{data?.hits.length === 0 && <Empty>没有翻到相关的内容。</Empty>}
 				<ul

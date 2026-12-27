@@ -5,7 +5,7 @@ import { defineConfig } from "astro/config";
 import { titleFont } from "./src/lib/font.ts";
 import { docsMarkdown } from "./src/lib/markdown.ts";
 
-// 部署到 GitHub Pages 时由 .github/workflows/site.yml 传入域名和子路径，本地都在根目录。
+// 默认放在根目录，域名由 nginx.conf 按访问的地址填写。部署在子路径下时传入 SITE_ORIGIN 和 SITE_BASE。
 const base = process.env.SITE_BASE || "/";
 
 // 保持与 changelog/<版本>/ 相同的目录深度，让条目中的相对链接照常解析。

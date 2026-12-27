@@ -18,18 +18,25 @@ export function TracesTab({ base }: { base: string }) {
 	const trace = traces.find((t) => t.id === chosen) ?? traces[0];
 	return (
 		<Columns className="lg:grid-cols-[22rem_minmax(0,1fr)]">
-			<Column label="最近的回答" className="gap-3.5">
-				<Card tone="lemon" className="gap-1!">
-					<Check
-						label="记录回答过程"
-						value={settings.trace}
-						onChange={(trace) => amend<Settings>(`${base}/settings`, (now) => ({ ...now, trace }))}
-					/>
-					<div className="flex items-end justify-between gap-3">
-						<p className="text-mut text-sm">会存下用户的问题和工具返回的内容，查完记得关。只留 7 天，用户删除对话时一起删除。</p>
-						<Button kind="plain" icon="refresh" label="刷新" onClick={() => refresh(`${base}/traces`)} />
-					</div>
-				</Card>
+			<Column
+				label="最近的回答"
+				className="gap-3.5"
+				tools={
+					<Card tone="lemon" className="gap-1!">
+						<Check
+							label="记录回答过程"
+							value={settings.trace}
+							onChange={(trace) => amend<Settings>(`${base}/settings`, (now) => ({ ...now, trace }))}
+						/>
+						<div className="flex items-end justify-between gap-3">
+							<p className="text-mut text-sm">
+								会存下用户的问题和工具返回的内容，查完记得关。只留 7 天，用户删除对话时一起删除。
+							</p>
+							<Button kind="plain" icon="refresh" label="刷新" onClick={() => refresh(`${base}/traces`)} />
+						</div>
+					</Card>
+				}
+			>
 				<List label="最近的回答">
 					{traces.map((t) => (
 						<Item
@@ -44,7 +51,13 @@ export function TracesTab({ base }: { base: string }) {
 				</List>
 			</Column>
 			{trace ? (
-				<Detail title={trace.question} open={trace.id === chosen} onClose={() => setChosen("")}>
+				<Detail
+					title={trace.question}
+					view={trace.id}
+					pin={<h2 className="wrap-anywhere line-clamp-3 font-cute text-2xl/8.5">{trace.question}</h2>}
+					open={trace.id === chosen}
+					onClose={() => setChosen("")}
+				>
 					<Suspense key={trace.id} fallback={<Waiting />}>
 						<Steps path={`${base}/traces/${trace.id}`} />
 					</Suspense>

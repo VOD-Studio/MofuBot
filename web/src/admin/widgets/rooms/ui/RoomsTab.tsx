@@ -11,6 +11,7 @@ import { Detail } from "#admin/shared/ui/page.tsx";
 import { Column, Columns, useWide } from "#admin/shared/ui/scroll.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
 import { when } from "#common/format.ts";
+import { RoomName } from "./RoomName.tsx";
 import { RoomSettings } from "./RoomSettings.tsx";
 import { Talk } from "./Talk.tsx";
 
@@ -43,25 +44,31 @@ export function RoomsTab({ site, places }: { site: Site; places: Place[] }) {
 	const controls = (
 		<RoomSettings key={room.id} base={base} room={room} rooms={all} settings={settings} saveChat={saveChat} place={at(room)} />
 	);
+	const title = <RoomName room={room} place={at(room)} />;
 	return (
 		<Columns at="xl" className="lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)_17.75rem]">
-			<Column className="gap-3">
-				{types.length > 1 && (
-					<Seg
-						label="只看"
-						value={type}
-						onChange={setType}
-						items={[
-							["", "全部"],
-							...types.map(([name, icon]): [string, ReactNode] => [
-								name,
-								<span key={name} role="img" aria-label={name} title={name} className="grid h-11 place-items-center">
-									<Icon name={icon} size={30} />
-								</span>,
-							]),
-						]}
-					/>
-				)}
+			<Column
+				className="gap-3"
+				view={type}
+				pin={
+					types.length > 1 && (
+						<Seg
+							label="只看"
+							value={type}
+							onChange={setType}
+							items={[
+								["", "全部"],
+								...types.map(([name, icon]): [string, ReactNode] => [
+									name,
+									<span key={name} role="img" aria-label={name} title={name} className="grid h-11 place-items-center">
+										<Icon name={icon} size={30} />
+									</span>,
+								]),
+							]}
+						/>
+					)
+				}
+			>
 				<List label="聊天室">
 					{rooms.map((r) => (
 						<Item
@@ -91,12 +98,13 @@ export function RoomsTab({ site, places }: { site: Site; places: Place[] }) {
 			</Column>
 			{wide ? (
 				<>
-					<Column>{talk}</Column>
+					<Column pin={title}>{talk}</Column>
 					<Column className="lg:max-xl:col-start-2">{controls}</Column>
 				</>
 			) : (
-				<Detail title={name} open={room.id === chosen} onClose={() => setChosen("")}>
-					<div className="flex flex-col gap-6">
+				<Detail title={name} view={room.id} open={room.id === chosen} onClose={() => setChosen("")}>
+					<div className="flex flex-col gap-4">
+						{title}
 						{talk}
 						<div className="px-2">{controls}</div>
 					</div>
