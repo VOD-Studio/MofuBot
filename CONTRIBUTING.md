@@ -4,7 +4,7 @@
 
 ## 准备
 
-需要 Go 1.26.10+、Node.js 22.18+ 和 pnpm。
+需要 Go 1.26.12+、Node.js 22.18+ 和 pnpm。
 
 ```bash
 make deps build  # 同时装好 git 钩子

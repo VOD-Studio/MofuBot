@@ -117,7 +117,7 @@ The documentation is currently in Chinese. You can also read and [search it on t
 
 ## Run from source
 
-You need Go 1.26.10+, Node.js 22.18+ and pnpm.
+You need Go 1.26.12+, Node.js 22.18+ and pnpm.
 
 ```bash
 make deps build
