@@ -42,13 +42,13 @@ type Config struct {
 	Version string
 	// Build 是构建时的提交，本地构建时为空。
 	Build string
-	// Logs 由主程序填写，保留最近的运行日志。
-	Logs *logs.Buffer
+	// Logs 保存运行日志。
+	Logs *logs.Keeper
 }
 
 // Load 从环境变量读取配置。getenv 便于测试替换。
 func Load(getenv func(string) string) (*Config, error) {
-	c := &Config{Addr: getenv("MOFUBOT_ADDR"), DataDir: getenv("MOFUBOT_DATA_DIR"), Sites: map[string]string{}, StickerKit: getenv("MOFUBOT_STICKER_KIT"), CoverURL: getenv("MOFUBOT_COVER_URL"), PluginBundle: getenv("MOFUBOT_PLUGIN_BUNDLE"), Logs: &logs.Buffer{Limit: 500}, TrustProxy: getenv("MOFUBOT_TRUST_PROXY") == "1"}
+	c := &Config{Addr: getenv("MOFUBOT_ADDR"), DataDir: getenv("MOFUBOT_DATA_DIR"), Sites: map[string]string{}, StickerKit: getenv("MOFUBOT_STICKER_KIT"), CoverURL: getenv("MOFUBOT_COVER_URL"), PluginBundle: getenv("MOFUBOT_PLUGIN_BUNDLE"), TrustProxy: getenv("MOFUBOT_TRUST_PROXY") == "1"}
 	switch table := getenv("MOFUBOT_PRICE_TABLE"); table {
 	case "":
 		c.PriceTable = defaultPriceTable
@@ -65,6 +65,7 @@ func Load(getenv func(string) string) (*Config, error) {
 	if err := os.MkdirAll(c.DataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("创建数据目录: %w", err)
 	}
+	c.Logs = &logs.Keeper{Dir: filepath.Join(c.DataDir, "logs")}
 	var err error
 	if c.AdminToken, err = secret(getenv("MOFUBOT_ADMIN_TOKEN"), c.DataDir, "admin-token"); err != nil {
 		return nil, err

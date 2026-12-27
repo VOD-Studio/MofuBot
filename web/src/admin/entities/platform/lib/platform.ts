@@ -22,10 +22,14 @@ export const blank = (kind: PlatformKind): PlatformAccount => ({
 	enabled: true,
 	direct: "all",
 	groups: true,
+	stickers: true,
+	remember: true,
+	day_messages: 0,
+	day_pictures: 0,
 	config: Object.fromEntries(kind.fields.map((f) => [f.id, ""])),
 });
 /** 保存时要交回去的部分 */
-export const accountOf = ({ id, kind, persona_id, name, enabled, direct, groups, config }: PlatformAccount): PlatformAccount => ({
+export const accountOf = ({
 	id,
 	kind,
 	persona_id,
@@ -33,6 +37,23 @@ export const accountOf = ({ id, kind, persona_id, name, enabled, direct, groups,
 	enabled,
 	direct,
 	groups,
+	stickers,
+	remember,
+	day_messages,
+	day_pictures,
+	config,
+}: PlatformAccount): PlatformAccount => ({
+	id,
+	kind,
+	persona_id,
+	name,
+	enabled,
+	direct,
+	groups,
+	stickers,
+	remember,
+	day_messages,
+	day_pictures,
 	config,
 });
 

@@ -106,6 +106,9 @@ func rules(r Room, config settings.Settings, actions bool) string {
 	return "\n<场景>\n" + scene + fixed + output
 }
 
+// onlyThese 避免把其中一步办好说成整件事都办好了。
+const onlyThese = "有结果的只有上面「」里写的这几项。对方要的事如果不止这些，其余的都还没有做，要直说还没做成，不能说成已经办好。\n"
+
 // situation 说明现在的情况。platform 是网站以外的平台名称，在网站上时为空。
 func situation(platform string, r Room, config settings.Settings, t transcript, target int, level attention, why occasion) string {
 	now := time.Now().In(config.Location())
@@ -127,7 +130,7 @@ func situation(platform string, r Room, config settings.Settings, t transcript, 
 		if why.decided[len(why.decided)-1].MessageID == t.messages[target-1].ID {
 			fmt.Fprintf(&b, "第 %d 条里", target)
 		}
-		return b.String() + "他让你办的事有结果了：\n" + news + "像朋友一样顺口告诉他，一两句就好。他当时想知道的内容如果在结果里，直接说出来。不要再请他确认。"
+		return b.String() + "他让你办的事有结果了：\n" + news + onlyThese + "像朋友一样顺口告诉他，一两句就好。他当时想知道的内容如果在结果里，直接说出来。不要再请他确认。"
 	case level == called:
 		if len(why.calls) > 1 {
 			fmt.Fprintf(&b, "第 %s 条是同一个人在叫你，一起回应。", strings.Trim(strings.ReplaceAll(fmt.Sprint(why.calls), " ", "、"), "[]"))
@@ -143,7 +146,7 @@ func situation(platform string, r Room, config settings.Settings, t transcript, 
 		fmt.Fprintf(&b, "没有人叫你，你想接第 %d 条的话。", target)
 	}
 	if news != "" {
-		b.WriteString("另外，之前让你办的事有结果了，顺便告诉他：\n" + news)
+		b.WriteString("另外，之前让你办的事有结果了，顺便告诉他：\n" + news + onlyThese)
 	}
 	return b.String()
 }

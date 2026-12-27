@@ -382,6 +382,11 @@ func (r *run) execute(ctx context.Context, past []StoredMessage) {
 	}
 	switch {
 	case err == nil:
+		who := "访客"
+		if r.req.Identity != nil {
+			who = r.req.Identity.Name
+		}
+		slog.Info(fmt.Sprintf("在聊天窗口里回应了%s，用了 %.1f 秒", who, time.Since(started).Seconds()), "site", r.req.Site.ID)
 		r.wg.Go(func() {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
 			defer cancel()

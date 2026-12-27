@@ -333,6 +333,8 @@ func (c *Client) session(ctx context.Context, workers *sync.WaitGroup, healthy f
 	workers.Go(func() { c.syncLoop(ctx) })
 
 	slots := make(chan struct{}, c.opts.Concurrency)
+	// rooms 是各聊天室最近一条发言的完成信号，同一个聊天室的发言按顺序处理。
+	rooms := map[string]chan struct{}{}
 	for {
 		var resp protocol.PollResponse
 		if err := c.do(ctx, http.MethodPost, "/v1/site/events", protocol.PollRequest{WaitSeconds: 25, Max: 1}, &resp); err != nil {
@@ -343,8 +345,19 @@ func (c *Client) session(ctx context.Context, workers *sync.WaitGroup, healthy f
 			slots <- struct{}{}
 			// 已取走的事件必须执行完并回传，不能随连接中断而取消。
 			detached := context.WithoutCancel(ctx)
+			var before, done chan struct{}
+			if e.Chat != nil {
+				before, done = rooms[e.Chat.RoomID], make(chan struct{})
+				rooms[e.Chat.RoomID] = done
+			}
 			workers.Go(func() {
 				defer func() { <-slots }()
+				if done != nil {
+					defer close(done)
+				}
+				if before != nil {
+					<-before
+				}
 				c.dispatch(detached, e)
 			})
 		}

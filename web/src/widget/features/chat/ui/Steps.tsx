@@ -1,4 +1,5 @@
 import { useId, useState } from "preact/hooks";
+import { Markdown } from "#common/Markdown.tsx";
 import { allSources, hostOf, leading, openable, type Step, summary } from "../model/steps.ts";
 
 /** 每一步的图标，键与接入协议里的 icon 相同 */
@@ -82,7 +83,7 @@ function StepRow({ step, live, image }: { step: Step; live: boolean } & WithImag
 			</span>
 			<div class="body">
 				{step.kind === "think" ? (
-					<p class="thought">{step.text || (running ? "正在想…" : "想了想")}</p>
+					<div class="thought">{step.text ? <Markdown text={step.text} /> : running ? "正在想…" : "想了想"}</div>
 				) : (
 					<p class="what">
 						{step.title}

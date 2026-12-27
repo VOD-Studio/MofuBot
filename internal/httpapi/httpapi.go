@@ -51,8 +51,8 @@ type Deps struct {
 	Journal     *journal.Service
 	Platforms   *platform.Service
 	Files       *files.Service
-	// Logs 是最近的运行日志。
-	Logs *logs.Buffer
+	// Logs 是保留的运行日志。
+	Logs *logs.Keeper
 	// DataDir 是需要备份的数据目录。
 	DataDir string
 	// Version 是当前版本，Build 是构建时的提交，Started 是启动时间。

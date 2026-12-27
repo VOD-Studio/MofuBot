@@ -8,8 +8,10 @@ import (
 	"regexp"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/VOD-Studio/mofubot/internal/assistant"
+	"github.com/VOD-Studio/mofubot/internal/chat"
 	"github.com/VOD-Studio/mofubot/internal/models"
 	"github.com/VOD-Studio/mofubot/internal/settings"
 	"github.com/VOD-Studio/mofubot/protocol"
@@ -28,6 +30,8 @@ type Service struct {
 	Models   *models.Service
 	Settings *settings.Service
 	Quota    *models.Quota
+	// Outlet 是网站以外的聊天平台，那里可以限制每个人画几张，可以为空。
+	Outlet chat.Outlet
 }
 
 var _ assistant.Extension = (*Service)(nil)
@@ -63,6 +67,14 @@ func (s *Service) Tools(ctx context.Context, t assistant.Scope) []assistant.Tool
 			if !drawn.CompareAndSwap(false, true) {
 				return "", failure("这条回答已经画过一张")
 			}
+			outside, today := s.Outlet != nil && strings.HasPrefix(t.RoomID, chat.ExternalPrefix), config.Today().Format(time.DateOnly)
+			if outside {
+				if over, err := s.Outlet.UsedUp(ctx, t.RoomID, t.Speaker.ID, chat.UsePicture, today); err != nil {
+					return "", err
+				} else if over {
+					return "", failure("对方今天能画的数量已经用完，明天再画")
+				}
+			}
 			release, ok, err := s.Quota.Reserve(ctx, t.SiteID, models.TaskImage, config.Limits.Pictures, config.Today())
 			if err != nil {
 				return "", err
@@ -77,6 +89,11 @@ func (s *Service) Tools(ctx context.Context, t assistant.Scope) []assistant.Tool
 				drawn.Store(false)
 				slog.Warn("生成图片失败", "site", t.SiteID, "error", err)
 				return "", &assistant.ToolError{Status: "error", Message: "这次没有画出来，对方收不到图，如实告诉他。服务可能暂时不可用，也可能不允许画这个内容", Cause: err}
+			}
+			if outside {
+				if err := s.Outlet.Used(ctx, t.RoomID, t.Speaker.ID, chat.UsePicture, today); err != nil {
+					return "", err
+				}
 			}
 			if err := t.AddPicture(ctx, picture.MIME, picture.Data); err != nil {
 				return "", err

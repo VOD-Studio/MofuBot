@@ -167,7 +167,7 @@ func (s *Service) Tools(ctx context.Context, t assistant.Scope) []assistant.Tool
 		return nil
 	}
 	room, err := s.room(ctx, t.SiteID, t.RoomID)
-	if err != nil || room.Comments || !room.Remember {
+	if err != nil || room.Comments || !room.Remember || !s.remembers(room.ID) {
 		return nil
 	}
 	return []assistant.Tool{{

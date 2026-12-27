@@ -25,11 +25,27 @@ export async function fileURL(path: string) {
 	});
 }
 
+/** 边下载边说明收到了多少，服务端边打包边发出，事先不知道有多大 */
+async function collect(response: Response, onProgress?: (bytes: number) => void) {
+	if (!onProgress || !response.body) return response.blob();
+	let received = 0;
+	const counted = response.body.pipeThrough(
+		new TransformStream<Uint8Array, Uint8Array>({
+			transform(chunk, out) {
+				received += chunk.byteLength;
+				onProgress(received);
+				out.enqueue(chunk);
+			},
+		}),
+	);
+	return new Response(counted, { headers: response.headers }).blob();
+}
+
 /** 下载后台的文件，name 省略时用服务端给出的文件名 */
-export async function download(path: string, name?: string) {
+export async function download(path: string, name?: string, onProgress?: (bytes: number) => void) {
 	const response = await fetchFile(path);
 	const link = document.createElement("a");
-	link.href = URL.createObjectURL(await response.blob());
+	link.href = URL.createObjectURL(await collect(response, onProgress));
 	link.download = name ?? /filename="([^"]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? "mofubot";
 	link.click();
 	setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
