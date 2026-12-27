@@ -31,11 +31,19 @@ type Message struct {
 	Parts []Part `json:"parts"`
 }
 
+// File 是随消息传给模型的一份文件。
+type File struct {
+	Name string `json:"name"`
+	// Data 使用 data URL，例如 data:application/pdf;base64,...。
+	Data string `json:"data"`
+}
+
 // Part 是消息的一个片段，只有一个字段有值。
 type Part struct {
 	Text string `json:"text,omitempty"`
 	// Image 是 data URL。
 	Image      string      `json:"image,omitempty"`
+	File       *File       `json:"file,omitempty"`
 	ToolCall   *ToolCall   `json:"tool_call,omitempty"`
 	ToolResult *ToolResult `json:"tool_result,omitempty"`
 	// Opaque 保存厂商要求原样带回的内部状态，例如带签名的思考内容。

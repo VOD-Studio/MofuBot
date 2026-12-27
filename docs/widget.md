@@ -16,7 +16,7 @@
 </script>
 ```
 
-脚本会自动在页面角落放一个悬浮窗口。用户登录或退出后调用 `bot.refresh()`。单页应用可以用 `bot.navigate((url) => …)` 接管站内链接。加上 `data-launcher="none"` 可以隐藏按钮，改用 `bot.open()` 打开。
+脚本会自动在页面角落放一个悬浮窗口。用户登录或退出后调用 `bot.refresh()`。单页应用可以用 `bot.navigate((url) => …)` 接管站内链接。加上 `data-launcher="none"` 可以隐藏按钮，改用 `bot.open()` 打开。登录用户可以在窗口中上传文件（最多 4 个，单个不超过 10 MB），也可以直接下载 MofuBot 生成或附带的文件。
 
 ## 用标签控制位置
 

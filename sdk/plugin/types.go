@@ -276,11 +276,20 @@ type CommandParams struct {
 	Scope Scope  `json:"scope"`
 }
 
+// File 是工具或命令附带的文件，原始大小不超过 10 MB。
+type File struct {
+	Name string `json:"name"`
+	// Data 是 base64 编码的 data URL，例如 "data:text/plain;base64,..."。
+	Data string `json:"data"`
+}
+
 // Result 是工具或命令的结果。
 type Result struct {
 	Text string `json:"text"`
 	// Image 是附带在回答中的图片（data URL），最长 4 MB，超过时不会发出。
 	Image string `json:"image,omitempty"`
+	// File 是附带在回答中的文件，原始大小不超过 10 MB。
+	File *File `json:"file,omitempty"`
 }
 
 // HookParams 是钩子的参数，Reply 只在 hook/after 中有值。

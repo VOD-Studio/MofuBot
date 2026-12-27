@@ -37,8 +37,10 @@ type Heard struct {
 	Automated bool   `json:"automated"`
 	Text      string `json:"text"`
 	// Images 是对图片内容的描述。
-	Images string    `json:"images"`
-	At     time.Time `json:"at"`
+	Images string `json:"images"`
+	// Files 是对文件内容的描述。
+	Files string    `json:"files,omitempty"`
+	At    time.Time `json:"at"`
 }
 
 // Observation 是一个聊天室最近的情况。
@@ -63,10 +65,10 @@ func (s *Service) Observe(ctx context.Context, siteID, roomID string) (*Observat
 	}
 	list, err := store.Query(ctx, s.DB.Read, func(r *sql.Rows) (v Heard, err error) {
 		var sent int64
-		err = r.Scan(&v.ID, &v.Name, &v.Self, &v.Automated, &v.Text, &v.Images, &sent)
+		err = r.Scan(&v.ID, &v.Name, &v.Self, &v.Automated, &v.Text, &v.Images, &v.Files, &sent)
 		v.At = time.Unix(sent, 0).UTC()
 		return v, err
-	}, `SELECT id, sender_name, self, automated, text, images, sent_at FROM chat_messages WHERE site_id = ? AND room_id = ? ORDER BY seq DESC LIMIT ?`, siteID, roomID, observeLimit)
+	}, `SELECT id, sender_name, self, automated, text, images, files, sent_at FROM chat_messages WHERE site_id = ? AND room_id = ? ORDER BY seq DESC LIMIT ?`, siteID, roomID, observeLimit)
 	if err != nil {
 		return nil, err
 	}

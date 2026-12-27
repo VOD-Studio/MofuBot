@@ -137,6 +137,8 @@ func responsesInput(messages []Message) []any {
 				out = append(out, map[string]any{"type": "function_call_output", "call_id": part.ToolResult.CallID, "output": part.ToolResult.Content})
 			case part.Image != "":
 				content = append(content, map[string]any{"type": "input_image", "image_url": part.Image})
+			case part.File != nil:
+				content = append(content, map[string]any{"type": "input_file", "filename": part.File.Name, "file_data": part.File.Data})
 			case part.Text != "":
 				content = append(content, map[string]any{"type": "input_text", "text": part.Text})
 			}

@@ -17,6 +17,24 @@ export interface Config {
 	max_length: number;
 	/** 一条消息最多附带的图片数，为 0 时模型看不了图 */
 	pictures: number;
+	/** 一条消息最多附带的文件数 */
+	files?: number;
+	/** 单个文件的字节上限 */
+	max_file_size?: number;
+}
+
+export interface Attachment {
+	name: string;
+	mime: string;
+	size: number;
+	/** 用 Api.file 下载；本地刚发出时为空 */
+	path: string;
+}
+
+export interface UploadFile {
+	name: string;
+	data: string;
+	size?: number;
 }
 
 export interface Action {
@@ -31,6 +49,8 @@ export interface Extra {
 	steps?: Step[];
 	/** 用户发来的图片，或回答里生成的图片，用 Api.picture 读取 */
 	pictures?: string[];
+	/** 用户发来的文件，或回答里附带的文件，用 Api.file 下载 */
+	files?: Attachment[];
 	sticker?: string;
 	/** 表情的作者与主页 */
 	sticker_credit?: { title: string; url: string };
@@ -208,6 +228,12 @@ export class Api {
 		const blob = await response.blob();
 		if (!/^image\/(png|jpeg|webp|gif|avif)$/.test(blob.type)) throw new Error("图片无法显示");
 		return blob;
+	}
+
+	/** 读取对话里的文件，只有本人能读到 */
+	async file(path: string): Promise<Blob> {
+		const response = await this.#fetch("GET", `/files/${path.slice(path.lastIndexOf("/") + 1)}`);
+		return await response.blob();
 	}
 
 	/** 读取一轮对话的事件，返回收到的最后一个事件编号 */

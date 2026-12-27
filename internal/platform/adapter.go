@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -35,6 +37,7 @@ type adapter interface {
 type abilities struct {
 	Pictures bool `json:"pictures"`
 	Voice    bool `json:"voice"`
+	Files    bool `json:"files"`
 	// Groups 表示可以在群里使用。
 	Groups bool `json:"groups"`
 	// Buttons 表示消息下面可以带按钮。
@@ -188,6 +191,18 @@ func picture(data []byte) string {
 		return dataURL(mime, data)
 	}
 	return ""
+}
+
+// detectMIME 按扩展名和内容推断文件的 MIME 类型，去掉字符集参数。
+func detectMIME(name string, data []byte) string {
+	if ext := path.Ext(name); ext != "" {
+		if kind := mime.TypeByExtension(ext); kind != "" {
+			kind, _, _ = strings.Cut(kind, ";")
+			return strings.TrimSpace(kind)
+		}
+	}
+	kind, _, _ := strings.Cut(http.DetectContentType(data), ";")
+	return strings.TrimSpace(kind)
 }
 
 func dataURL(mime string, data []byte) string {

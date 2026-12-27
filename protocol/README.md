@@ -197,7 +197,8 @@ MofuBot 用公钥校验，并在调用时把令牌原样交还网站。网站必
 - `reply_to` 填被回复消息的 `id`。回复 MofuBot 的消息等同于叫它。同时把被回复的内容放进 `quote`：`{ "name": "小红", "text": "明天停水" }`，那是 MofuBot 说的就加上 `"self": true`。被回复的消息可能早于 MofuBot 入群，没有 `quote` 它就不知道对方指着什么说话。
 - 消息被修改时用相同的 `id` 再提交一次，只更新内容，不会再次回复。被删除时提交 `"deleted": true`。
 - 图片用 data URL 放进 `images`。
-- 转发的内容放进 `forward`：`[{ "name": "小红", "text": "明天停水" }]`，按时间排列，最多 100 条，可以带 `images`，也可以再嵌套 `forward`。发言者自己附带的话仍放在 `text`。
+- 文件放进 `files`：`[{ "name": "report.pdf", "data": "data:application/pdf;base64,…" }]`，每条消息最多 4 个，单个原始大小不超过 10 MB。MofuBot 会提取常见文本、代码、Office（`.docx`/`.xlsx`/`.pptx`）与 `.zip` 目录，将 PDF 原生交给模型阅读，并将图片与音频交给识图和听觉模型。
+- 转发的内容放进 `forward`：`[{ "name": "小红", "text": "明天停水" }]`，按时间排列，最多 100 条，可以带 `images` 和 `files`，也可以再嵌套 `forward`。发言者自己附带的话仍放在 `text`。
 - 网站管理员的消息标记 `sender.admin`，只有他们能让 MofuBot 用自己的账号发布内容。
 - 帖子、动态下的评论区也可以接入：`room.comments` 设为真，正文作为第一条消息转交，之后只转交叫到 MofuBot 的评论。它每次只回一条，`reply_to` 是被回复的评论或正文。
 
@@ -235,6 +236,8 @@ MofuBot 发言时，网站收到 `type` 为 `chat` 的事件，以自动账号�
 `text` 中的 `<@用户 ID>` 表示 @ 对方。`typing` 为真时只表示正在输入。`sticker` 是要发送的表情图片，`image` 是 MofuBot 生成的图片，两者都是 data URL，单独成一条消息；生成的图片可能有数 MB，不能发图的场景会忽略它。发送前由网站检查 MofuBot 是否仍在该聊天室。
 
 登记网站时写明 `"voice": true` 后，MofuBot 可能发出语音：`voice` 是音频的 data URL（wav 或 mp3），`text` 是它说的内容，适合作为文字说明显示。用户发的语音也可以放进 `message.voice` 转交，最大 10 MB，MofuBot 会写成文字再理解。
+
+登记网站时写明 `"files": true` 后，MofuBot 可以发送文件：`file` 是 `{ "name": "report.md", "data": "data:text/markdown;base64,…" }`，原始大小不超过 10 MB，单独成一条消息。网站应按自己的上传策略校验文件类型与大小，不能发送时回退提示或拒绝。
 
 歌曲、帖子等内容可以用网站自己的卡片分享。登记网站时在 `cards` 里写明种类和编号的来源：
 

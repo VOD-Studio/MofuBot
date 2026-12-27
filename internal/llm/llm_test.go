@@ -26,13 +26,13 @@ func serve(t *testing.T, events []string, check func(path string, header http.He
 	return server.URL
 }
 
-// conversation 覆盖三种协议都要转换的内容：图片、带内部状态的工具调用与结果。
+// conversation 覆盖三种协议都要转换的内容：图片、文件、带内部状态的工具调用与结果。
 func conversation(opaque Opaque) Request {
 	return Request{
 		Model: "m", System: "你是 Mofu", Extra: map[string]any{"custom_option": 1},
 		Tools: []ToolSpec{{Name: "add", Description: "相加", Parameters: json.RawMessage(`{"type":"object"}`)}},
 		Messages: []Message{
-			{Role: RoleUser, Parts: []Part{{Text: "看图"}, {Image: "data:image/png;base64,QUJD"}}},
+			{Role: RoleUser, Parts: []Part{{Text: "看图"}, {Image: "data:image/png;base64,QUJD"}, {File: &File{Name: "doc.pdf", Data: "data:application/pdf;base64,JVBERg=="}}}},
 			{Role: RoleAssistant, Parts: []Part{{Opaque: &opaque}, {ToolCall: &ToolCall{ID: "t1", Name: "add", Arguments: json.RawMessage(`{"a":1}`), Signature: "sig"}}}},
 			{Role: RoleTool, Parts: []Part{{ToolResult: &ToolResult{CallID: "t1", Name: "add", Content: "2"}}}},
 			UserText("继续"),
@@ -57,7 +57,7 @@ func TestProtocols(t *testing.T) {
 				`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
 				`{"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":5}}`, `[DONE]`,
 			},
-			want: []string{`"reasoning_content":"想过了"`, `"tool_call_id":"t1"`, `"image_url":{"url":"data:image/png;base64,QUJD"}`},
+			want: []string{`"reasoning_content":"想过了"`, `"tool_call_id":"t1"`, `"image_url":{"url":"data:image/png;base64,QUJD"}`, `"type":"file"`, `"filename":"doc.pdf"`},
 		},
 		{
 			kind: "anthropic", path: "/v1/messages", auth: "X-Api-Key", opaque: Opaque{Kind: anthropicThinking, Data: json.RawMessage(`{"signature":"s","thinking":"","type":"thinking"}`)},
@@ -73,7 +73,7 @@ func TestProtocols(t *testing.T) {
 				`{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"a\":3}"}}`,
 				`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}`, `{"type":"message_stop"}`,
 			},
-			want: []string{`{"signature":"s","thinking":"","type":"thinking"}`, `"tool_use_id":"t1"`, `"media_type":"image/png"`, `"cache_control":{"type":"ephemeral"}`},
+			want: []string{`{"signature":"s","thinking":"","type":"thinking"}`, `"tool_use_id":"t1"`, `"media_type":"image/png"`, `"type":"document"`, `"media_type":"application/pdf"`, `"cache_control":{"type":"ephemeral"}`},
 		},
 		{
 			kind: "gemini", path: "/models/m:streamGenerateContent", auth: "X-Goog-Api-Key",
@@ -81,7 +81,7 @@ func TestProtocols(t *testing.T) {
 				`{"candidates":[{"content":{"parts":[{"text":"想","thought":true},{"text":"你"}]}}]}`,
 				`{"candidates":[{"content":{"parts":[{"text":"好"},{"functionCall":{"name":"add","args":{"a":3}},"thoughtSignature":"sig2"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":4,"thoughtsTokenCount":1}}`,
 			},
-			want: []string{`"thoughtSignature":"sig"`, `"functionResponse":{"name":"add"`, `"inlineData":{"data":"QUJD"`},
+			want: []string{`"thoughtSignature":"sig"`, `"functionResponse":{"name":"add"`, `"inlineData":{"data":"QUJD"`, `"inlineData":{"data":"JVBERg==","mimeType":"application/pdf"}`},
 		},
 	}
 	for _, c := range cases {

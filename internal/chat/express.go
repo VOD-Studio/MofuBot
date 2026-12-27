@@ -47,6 +47,9 @@ func newTranscript(messages []Message, loc *time.Location, since time.Time) tran
 		if m.Images != "" {
 			b.WriteString("［图片：" + m.Images + "］")
 		}
+		if m.Files != "" {
+			b.WriteString("［文件：" + clip(m.Files, forwardLimit) + "］")
+		}
 		b.WriteByte('\n')
 	}
 	return transcript{messages, b.String()}

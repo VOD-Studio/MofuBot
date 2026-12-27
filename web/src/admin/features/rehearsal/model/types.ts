@@ -3,6 +3,7 @@ export interface Rehearsal {
 	texts: string[];
 	sticker?: string;
 	pictures?: string[];
+	files?: { name: string; data: string }[];
 	voice?: string;
 	/** 语音说的内容 */
 	voice_text?: string;

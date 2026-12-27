@@ -62,7 +62,7 @@ func (p *openAI) messages(req Request) []map[string]any {
 			}
 			out = append(out, msg)
 		default:
-			if !slices.ContainsFunc(m.Parts, func(p Part) bool { return p.Image != "" }) {
+			if !slices.ContainsFunc(m.Parts, func(p Part) bool { return p.Image != "" || p.File != nil }) {
 				out = append(out, map[string]any{"role": "user", "content": m.Text()})
 				continue
 			}
@@ -73,6 +73,9 @@ func (p *openAI) messages(req Request) []map[string]any {
 				}
 				if part.Image != "" {
 					content = append(content, map[string]any{"type": "image_url", "image_url": map[string]any{"url": part.Image}})
+				}
+				if part.File != nil {
+					content = append(content, map[string]any{"type": "file", "file": map[string]any{"filename": part.File.Name, "file_data": part.File.Data}})
 				}
 			}
 			out = append(out, map[string]any{"role": "user", "content": content})

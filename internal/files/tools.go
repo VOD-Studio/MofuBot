@@ -46,7 +46,7 @@ func (s *Service) Tools(ctx context.Context, scope assistant.Scope) []assistant.
 		}
 		folders = append(folders, name)
 	}
-	return []assistant.Tool{
+	tools := []assistant.Tool{
 		{
 			Name: "mofu_list_files", Title: "查看文件夹", Icon: protocol.IconFile, ReadOnly: true,
 			Description: "列出服务器上可以使用的文件。path 以文件夹名称开头，例如“工作区/笔记”。可用的文件夹：" + strings.Join(folders, "、"),
@@ -105,11 +105,50 @@ func (s *Service) Tools(ctx context.Context, scope assistant.Scope) []assistant.
 			}),
 		},
 	}
+	if scope.AddFile != nil {
+		tools = append(tools, s.sendLocalFileTool(scope))
+	}
+	return tools
+}
+
+func (s *Service) sendLocalFileTool(scope assistant.Scope) assistant.Tool {
+	return assistant.Tool{
+		Name: "mofu_send_local_file", Title: "发送本地文件", Icon: protocol.IconFile, ReadOnly: true, Commits: true, Subject: "path",
+		Description: "把工作区或已开放文件夹里的已有文件直接发给对方（支持文档、图片、压缩包等，最大 10 MB）。path 以文件夹名称开头，例如“工作区/report.pdf”。",
+		Parameters:  json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","title":"文件"},"name":{"type":"string","title":"显示文件名"}},"required":["path"]}`),
+		Run: run(func(ctx context.Context, in args) (string, error) {
+			f, err := s.Open(ctx, in.Path)
+			if err != nil {
+				return "", err
+			}
+			defer func() { _ = f.Close() }()
+			data, err := io.ReadAll(io.LimitReader(f, protocol.MaxFileSize+1))
+			if err != nil {
+				return "", missing(err, in.Path)
+			}
+			if len(data) == 0 {
+				return "", fmt.Errorf("%w：%s 是空文件，不能发送", ErrInvalid, in.Path)
+			}
+			if len(data) > protocol.MaxFileSize {
+				return "", fmt.Errorf("%w：%s 超过 %d MB 上限，无法发送", ErrInvalid, in.Path, protocol.MaxFileSize>>20)
+			}
+			name := strings.TrimSpace(in.Name)
+			if name == "" {
+				name = path.Base(strings.Trim(path.Clean(strings.TrimSpace(in.Path)), "/"))
+			}
+			name = protocol.CleanFileName(name)
+			mime := assistant.MIMEForName(name, data)
+			if err := scope.AddFile(ctx, name, mime, data); err != nil {
+				return "", &assistant.ToolError{Status: "error", Message: err.Error(), Cause: err}
+			}
+			return fmt.Sprintf("文件「%s」（%s）会随这条回复发给对方", name, assistant.FormatSize(int64(len(data)))), nil
+		}),
+	}
 }
 
 type args struct {
-	Path, To, Query, Content, Replace string
-	Append                            bool
+	Path, To, Query, Content, Replace, Name string
+	Append                                  bool
 }
 
 // run 解析参数，并把可以告诉模型的失败原因与服务故障区分开。
