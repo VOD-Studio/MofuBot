@@ -354,7 +354,7 @@ func (r *run) toolbox(ctx context.Context, functions []protocol.Function) []Tool
 		},
 	}
 	if !r.subtask {
-		tools = append(tools, r.subtasksTool())
+		tools = append(tools, r.subtasksTool(), r.sendFileTool())
 	}
 	r.hidden = nil
 	// 自己发布内容的功能和随这条消息提供的功能很少，总是直接交给模型，不用先查找。

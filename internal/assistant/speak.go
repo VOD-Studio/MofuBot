@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -41,10 +42,14 @@ type Speech struct {
 	Called bool
 	// Images 是需要直接给模型看的图片，使用 data URL。模型不能看图时不要提供。
 	Images []string
+	// Files 是需要原生交给模型阅读的文件（例如 PDF）。
+	Files []llm.File
 	// NoPictures 表示这里不能发图片。
 	NoPictures bool
 	// Voice 表示这里可以发语音。
 	Voice bool
+	// CanSendFiles 表示这里可以发送文件。
+	CanSendFiles bool
 	// Cards 表示这里可以用卡片分享网站的内容。
 	Cards bool
 	// Own 决定能使用哪些以 MofuBot 账号执行的功能，为空时都不能使用。
@@ -82,6 +87,8 @@ type Spoken struct {
 	Pictures []string
 	// Voice 是要说的一段话，没有时为 nil。
 	Voice *Voice
+	// Files 是要发出的文件。
+	Files []protocol.ChatFile
 	// Cards 是要分享的内容。
 	Cards []protocol.ChatCard
 	// Steps 是展示给对方看的过程。
@@ -143,11 +150,25 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 	if s.Voice {
 		r.scope.AddVoice = func(text, mime string, data []byte) { voice = &Voice{Text: text, Data: dataURL(mime, data)} }
 	}
+	if s.CanSendFiles {
+		r.scope.AddFile = func(_ context.Context, name, mime string, data []byte) error {
+			if len(data) == 0 || len(data) > MaxFileSize {
+				return errors.New("文件不能是空的，也不能超过上限")
+			}
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if len(r.sentFiles) >= MaxFiles {
+				return errors.New("一次最多发送 4 个文件")
+			}
+			r.sentFiles = append(r.sentFiles, protocol.NewChatFile(name, mime, data))
+			return nil
+		}
+	}
 	situation := s.Situation
 	if s.Called {
 		// 只在有人找它时介入，旁听到的话不是对它说的。
 		if reply := r.intercept(ctx); reply != "" {
-			return Spoken{Text: strings.TrimSpace(reply), Sticker: r.extra.Sticker, finished: r.finished}, nil
+			return Spoken{Text: strings.TrimSpace(reply), Sticker: r.extra.Sticker, Files: r.sentFiles, finished: r.finished}, nil
 		}
 		if r.scope.Text != s.Text {
 			situation += "\n要回应的话请按这样理解：" + r.scope.Text
@@ -180,6 +201,11 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 	for _, image := range s.Images {
 		message.Parts = append(message.Parts, llm.Part{Image: image})
 	}
+	for _, file := range s.Files {
+		f := file
+		message.Parts = append(message.Parts, llm.Part{File: &f})
+		r.external = true
+	}
 	message.Parts = append(message.Parts, llm.Part{Text: situation})
 	started := time.Now()
 	text, err := r.converse(ctx, system, []llm.Message{message}, toolbox)
@@ -195,7 +221,7 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 	if config.Process != settings.ProcessOff {
 		steps = r.process.steps
 	}
-	return Spoken{Steps: steps, Text: strings.TrimSpace(text), Sticker: r.extra.Sticker, Pictures: r.drawn, Voice: voice, Cards: r.cards, Published: r.published, finished: r.finished}, err
+	return Spoken{Steps: steps, Text: strings.TrimSpace(text), Sticker: r.extra.Sticker, Pictures: r.drawn, Voice: voice, Files: r.sentFiles, Cards: r.cards, Published: r.published, finished: r.finished}, err
 }
 
 // wantsSong 匹配可能想听歌的话。

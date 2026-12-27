@@ -24,6 +24,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/songbook"
 	"github.com/VOD-Studio/mofubot/internal/sticker"
 	"github.com/VOD-Studio/mofubot/internal/store"
+	"github.com/VOD-Studio/mofubot/protocol"
 )
 
 const (
@@ -86,6 +87,7 @@ var tables = []table{
 	{kind: KindConversations, name: "conversations", columns: []string{"id", "owner", "title", "created_at", "updated_at", "summary", "summary_until", "unread"}, key: []string{"id"}},
 	{kind: KindConversations, name: "messages", columns: []string{"id", "conversation_id", "role", "text", "data", "created_at"}, order: "t.id", from: ofConversation, uncounted: true},
 	{kind: KindConversations, name: "pictures", columns: []string{"id", "conversation_id", "mime", "data", "created_at"}, key: []string{"id"}, binary: "data", from: ofConversation, uncounted: true},
+	{kind: KindConversations, name: "attachments", columns: []string{"id", "conversation_id", "name", "mime", "data", "created_at"}, key: []string{"id"}, binary: "data", from: ofConversation, uncounted: true},
 	{kind: KindConversations, name: "reminders", columns: []string{"id", "owner", "conversation_id", "content", "repeat", "due_at", "created_at"}, key: []string{"owner", "content", "due_at"}, uncounted: true},
 	{kind: KindConversations, name: "todos", columns: []string{"id", "owner", "content", "due", "done_at", "created_at"}, key: []string{"owner", "content", "due"}, uncounted: true},
 	{kind: KindStickers, name: "stickers", columns: []string{"id", "hash", "mime", "data", "description", "emotions", "status", "source", "note", "uses", "used_at", "created_at"}, key: []string{"hash"}, global: true, binary: "data", where: "t.source = '" + sticker.SourceUpload + "'"},
@@ -421,6 +423,13 @@ func (m *merge) accept(ctx context.Context, t table, v map[string]any) (bool, er
 			return true, nil
 		}
 		return m.conversations[text("conversation_id")], nil
+	case "attachments":
+		data, _ := v["data"].([]byte)
+		if len(data) == 0 || len(data) > protocol.MaxFileSize {
+			return false, fmt.Errorf("%w：含有无效的附件文件", ErrInvalid)
+		}
+		v["name"] = protocol.CleanFileName(text("name"))
+		return m.conversations[text("conversation_id")], nil
 	case "songs":
 		data, _ := v["data"].([]byte)
 		mime, err := songbook.Check(data)
@@ -474,7 +483,7 @@ func (m *merge) exists(ctx context.Context, t table, v map[string]any) (bool, er
 		return false, nil
 	}
 	where, args := []string{}, []any{}
-	if !t.global && t.name != "pictures" {
+	if !t.global && t.name != "pictures" && t.name != "attachments" {
 		where, args = append(where, "site_id = ?"), append(args, m.siteID)
 	}
 	for _, c := range t.key {

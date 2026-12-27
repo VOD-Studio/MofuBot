@@ -78,12 +78,34 @@ func parsePictures(images []string) ([]picture, error) {
 	return out, nil
 }
 
-// words 是交给模型的文字，对方发来的图片用描述代替。
+// words 是交给模型的文字，对方发来的图片和文件用描述代替。
 func (m StoredMessage) words() string {
-	if m.Role != string(llm.RoleUser) || len(m.Data.Pictures) == 0 {
+	if m.Role != string(llm.RoleUser) {
 		return m.Text
 	}
-	return seen(m.Data.Seen, m.Text)
+	var marks []string
+	if len(m.Data.Pictures) > 0 {
+		if m.Data.Seen != "" {
+			marks = append(marks, "［图片："+m.Data.Seen+"］")
+		} else {
+			marks = append(marks, "［图片］")
+		}
+	}
+	if len(m.Data.Files) > 0 {
+		if m.Data.Read != "" {
+			marks = append(marks, "［文件："+m.Data.Read+"］")
+		} else {
+			names := make([]string, len(m.Data.Files))
+			for i, f := range m.Data.Files {
+				names[i] = f.Name
+			}
+			marks = append(marks, "［文件："+strings.Join(names, "、")+"］")
+		}
+	}
+	if len(marks) == 0 {
+		return m.Text
+	}
+	return strings.TrimSpace(strings.Join(marks, "\n") + "\n" + m.Text)
 }
 
 func seen(description, text string) string {
