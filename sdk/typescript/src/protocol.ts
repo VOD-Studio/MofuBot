@@ -87,7 +87,7 @@ export interface Call {
 	identity?: string;
 	/** 为真时以 MofuBot 自己的账号执行，此时没有 identity */
 	own?: boolean;
-	/** 不为空时是有人在聊天室里提出这件事，此时没有 identity，必须请发这条消息的人本人确认 */
+	/** 不为空时是有人在聊天室里提出这件事，此时没有 identity，由网站核对发这条消息的人 */
 	asker?: ChatAsker;
 	/** MofuBot 为这次发布画的图，data URL */
 	images?: string[];
@@ -107,6 +107,8 @@ export interface Confirmation {
 	details?: { label: string; value: string }[];
 	danger?: boolean;
 	expires_at: string;
+	/** 由谁决定，例如“对方站长”。只用于聊天室，省略表示提出要求的人本人 */
+	approver?: string;
 }
 
 /** 转发来的一条消息，name 是原来的发言者 */
@@ -171,6 +173,11 @@ export interface ChatIncoming {
 		deleted?: boolean;
 		sent_at: string;
 	};
+	/**
+	 * 只在回应这条消息时能用的功能，最多 24 项，评论区不支持。调用时附带 `asker`，由 `onChatFunction` 处理。
+	 * risk 只能是 `write` 或 `confirm`。表示聊天消息的字符串参数写 `format: "chat-message"`，会换成消息 id 再交给网站。
+	 */
+	functions?: FunctionSpec[];
 }
 
 export interface ChatOutgoing {

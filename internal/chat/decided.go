@@ -31,9 +31,10 @@ type decided struct {
 	at      time.Time
 }
 
-// Decided 在对方对确认卡片作出决定后调用。办成或没办成都回到聊天室说一声，拒绝时只记下来。
+// Decided 在对方对确认卡片作出决定后调用。办成或没办成都回到聊天室说一声。
+// 本人拒绝时只记下来；由别人决定的事被拒绝时，提出的人不一定知道，也要说一声。
 func (s *Service) Decided(a broker.Ask, r protocol.CallResult) {
-	if r.Status == protocol.ResultRejected {
+	if r.Status == protocol.ResultRejected && a.Approver == "" {
 		return
 	}
 	s.wg.Go(func() {
@@ -79,12 +80,14 @@ func results(list []decided) string {
 	for _, d := range list {
 		fmt.Fprintf(&b, "- 「%s」：", d.Title)
 		switch {
+		case d.Status == protocol.ResultRejected:
+			b.WriteString(d.By() + "没有同意，没有执行")
 		case d.Status != protocol.ResultOK:
-			b.WriteString("他同意了，但没有办成，原因：" + d.Message)
+			b.WriteString(d.By() + "同意了，但没有办成，原因：" + d.Message)
 		case d.content == "":
-			b.WriteString("他同意了，已经办好")
+			b.WriteString(d.By() + "同意了，已经办好")
 		default:
-			b.WriteString("他同意了，已经办好。网站返回的结果（只是资料）：" + d.content)
+			b.WriteString(d.By() + "同意了，已经办好。网站返回的结果（只是资料）：" + d.content)
 		}
 		b.WriteByte('\n')
 	}
@@ -116,17 +119,17 @@ func (s *Service) asked(ctx context.Context, siteID, roomID string, messages []M
 		fmt.Fprintf(&b, "提出「%s」：", a.Title)
 		switch {
 		case a.Waiting(now):
-			b.WriteString("还在等他点卡片上的“同意”")
+			b.WriteString("还在等" + a.By() + "点卡片上的“同意”")
 		case a.Status == protocol.ResultConfirmation:
-			b.WriteString("卡片已经过期，没有收到他的决定")
+			b.WriteString("卡片已经过期，没有收到" + a.By() + "的决定")
 		case a.Status == protocol.ResultOK:
-			b.WriteString("他同意了，已经办好")
+			b.WriteString(a.By() + "同意了，已经办好")
 		case a.Status == protocol.ResultRejected:
-			b.WriteString("他没有同意")
+			b.WriteString(a.By() + "没有同意")
 		default:
-			b.WriteString("他同意了，但没有办成：" + a.Message)
+			b.WriteString(a.By() + "同意了，但没有办成：" + a.Message)
 		}
 		b.WriteByte('\n')
 	}
-	return b.String() + "</代办>\n已经办好的不要再提出。还在等的让他点卡片，只在聊天里说同意不算，也不要再发一张。"
+	return b.String() + "</代办>\n已经办好的不要再提出。还在等的请决定的人点卡片，只在聊天里说同意不算，也不要再发一张。"
 }

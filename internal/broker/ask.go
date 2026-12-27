@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -17,6 +18,8 @@ type Ask struct {
 	RoomID, MessageID           string
 	// Person 是提出要求的人。
 	Person string
+	// Approver 是由谁决定，为空时就是提出要求的人。
+	Approver string
 	// Status 为 ResultConfirmation 时还没有收到他的决定，Message 是没有办成的原因。
 	Status               protocol.ResultStatus
 	Message              string
@@ -28,12 +31,15 @@ func (a Ask) Waiting(now time.Time) bool {
 	return a.Status == protocol.ResultConfirmation && now.Before(a.ExpiresAt)
 }
 
-const askColumns = `id, site_id, function, title, arguments, room_id, message_id, person, status, message, created_at, expires_at`
+// By 是写给模型看的决定者。
+func (a Ask) By() string { return cmp.Or(a.Approver, "他") }
+
+const askColumns = `id, site_id, function, title, arguments, room_id, message_id, person, approver, status, message, created_at, expires_at`
 
 func scanAsk(row interface{ Scan(...any) error }) (a Ask, err error) {
 	var args, status string
 	var created, expires int64
-	err = row.Scan(&a.ID, &a.SiteID, &a.Function, &a.Title, &args, &a.RoomID, &a.MessageID, &a.Person, &status, &a.Message, &created, &expires)
+	err = row.Scan(&a.ID, &a.SiteID, &a.Function, &a.Title, &args, &a.RoomID, &a.MessageID, &a.Person, &a.Approver, &status, &a.Message, &created, &expires)
 	a.Arguments, a.Status, a.CreatedAt, a.ExpiresAt = json.RawMessage(args), protocol.ResultStatus(status), time.Unix(created, 0), time.Unix(expires, 0)
 	return a, err
 }
@@ -60,7 +66,7 @@ func (b *Broker) Asks(ctx context.Context, siteID, roomID string, since time.Tim
 func (b *Broker) logAsk(id, siteID string, p *pending, c protocol.Confirmation) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := b.db.Write.ExecContext(ctx, `UPDATE call_log SET status = ?, expires_at = ? WHERE id = ?`, string(protocol.ResultConfirmation), c.ExpiresAt.Unix(), id); err != nil {
+	if _, err := b.db.Write.ExecContext(ctx, `UPDATE call_log SET status = ?, expires_at = ?, approver = ? WHERE id = ?`, string(protocol.ResultConfirmation), c.ExpiresAt.Unix(), c.Approver, id); err != nil {
 		return err
 	}
 	b.mu.Lock()

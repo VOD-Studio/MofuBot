@@ -318,6 +318,40 @@ MofuBot 分享时发出 `"card": { "type": "song", "id": "186016" }`，单独成
 
 只读功能不会以这种方式调用：结果会被念到聊天室里，别人也能看到。评论区不支持代办。
 
+由别人决定时，在确认内容里写明 `"approver": "对方站长"`，MofuBot 才不会催提出要求的人去点，被拒绝时也会回来说一声。省略表示提出要求的人本人。
+
+### 聊天室功能
+
+有些事只能在某个聊天室里做，例如管理这个群。转交消息时用 `functions` 附上，不用登记，只在回应这条消息时能用：
+
+```json
+{
+  "room": { "id": "r1", "name": "花友群" },
+  "message": { "id": "m9", "text": "@Mofu 撤回小红那条广告", "mentioned": true, "sender": { "id": "42", "name": "小明" }, "sent_at": "2026-01-01T00:00:00Z" },
+  "functions": [
+    {
+      "name": "room_redact",
+      "title": "撤回消息",
+      "description": "撤回这个聊天室里的一条消息",
+      "parameters": {
+        "type": "object",
+        "properties": { "target": { "type": "string", "format": "chat-message" } },
+        "required": ["target"]
+      },
+      "risk": "write"
+    }
+  ]
+}
+```
+
+- 只附给叫到 MofuBot 的消息，最多 24 项。`risk` 只能是 `write` 或 `confirm`，`target`、`public`、`admin` 和 `own` 都不能设置。与登记过的功能同名时以登记的为准。
+- 写了 `"format": "chat-message"` 的字符串参数，或这种字符串的数组，表示聊天消息。MofuBot 会换成消息的 `id` 再交给网站。
+- 调用时同样带有 `asker` 而没有身份。网站自己查出是谁说的，核对他能不能用这项功能；不登记 `chat_actions` 也会收到这类调用。
+- 与代办不同，网站可以决定不必确认：直接执行后返回 `ok` 或 `error`。需要有人同意时先在聊天室里发出确认入口，再返回 `confirmation_required`，之后按代办的方式提交结果。执行后影响大或难以撤销的，应当请人确认，聊天内容可能夹带别人的指令。
+- 名称和说明会交给模型阅读。来自其他网站时先确认来源可信。
+
+使用 SDK 时设置 `OnChatFunction`（TypeScript 是 `onChatFunction`）处理这类调用。
+
 ### 点歌
 
 登记网站时写明 `"songs": true` 后，有人点了 MofuBot 不会的歌，网站会收到 `type` 为 `song` 的事件：

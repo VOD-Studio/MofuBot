@@ -53,6 +53,10 @@ type Speech struct {
 	MessageID string
 	// Asker 指向提出要求的消息，为空时不能代办任何事情。
 	Asker *protocol.ChatAsker
+	// Functions 是网站随这条消息提供的功能，Asker 为空时不能使用。
+	Functions []protocol.Function
+	// Arguments 在提交之前换算这些功能的参数，例如把消息序号换成编号。
+	Arguments func(protocol.Function, json.RawMessage) (json.RawMessage, error)
 	// Admin 表示提出要求的人是网站管理员。
 	Admin bool
 	// Commit 在发布或请人确认之前调用，返回 false 时不再继续。在那之后不应再打断这次发言。
@@ -124,7 +128,7 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 		return Spoken{}, err
 	}
 	owner := "room:" + s.RoomID
-	r := &run{Assistant: a, turn: newTurn("", func() {}), req: Request{Site: s.Site, Owner: owner, Text: s.Text}, settings: config, persona: p, own: s.Own, asker: s.Asker, askerAdmin: s.Admin, commit: s.Commit, once: s.Once, called: s.Called, watch: s.Watch}
+	r := &run{Assistant: a, turn: newTurn("", func() {}), req: Request{Site: s.Site, Owner: owner, Text: s.Text}, settings: config, persona: p, own: s.Own, asker: s.Asker, offered: s.Functions, arguments: s.Arguments, askerAdmin: s.Admin, commit: s.Commit, once: s.Once, called: s.Called, watch: s.Watch}
 	r.scope = Scope{SiteID: s.Site.ID, Owner: owner, Admin: s.Admin, Persona: p, Text: s.Text,
 		SetSticker: r.setSticker, Room: true, RoomID: s.RoomID, MessageID: s.MessageID, Speaker: s.Speaker}
 	if !s.NoPictures {

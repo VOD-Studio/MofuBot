@@ -4,6 +4,7 @@ package assistant
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -326,7 +327,10 @@ type run struct {
 	once      bool
 	published []Publication
 	// asker 指向聊天室里提出要求的消息，proposed 是这次已经请对方确认的次数。
-	asker      *protocol.ChatAsker
+	asker *protocol.ChatAsker
+	// offered 是随这条消息提供的功能，arguments 换算它们的参数。
+	offered    []protocol.Function
+	arguments  func(protocol.Function, json.RawMessage) (json.RawMessage, error)
 	askerAdmin bool
 	proposed   int
 }

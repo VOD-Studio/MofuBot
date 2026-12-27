@@ -148,6 +148,8 @@ type live struct {
 	// calls 是还没有回应的点名消息，每次只回应最早那个人的。answering 是正在回应的人，主动接话时为空。
 	calls     []call
 	answering string
+	// offers 是网站随最近几条点名消息提供的功能，旧的在前。
+	offers []offer
 	// decided 是有了结果、还没有告诉对方的代办。
 	decided []decided
 	// looks 是最近几次考虑的结果，旧的在前。
@@ -260,7 +262,7 @@ func validate(in protocol.ChatIncoming) error {
 			return fmt.Errorf("%w: 语音必须是 data URL，支持 wav、mp3、ogg、m4a 和 webm，最大 10 MB", ErrInvalid)
 		}
 	}
-	return nil
+	return checkFunctions(in.Functions)
 }
 
 func decodeVoice(address string) (llm.Sound, bool) {
@@ -370,6 +372,10 @@ func (s *Service) Receive(ctx context.Context, current *site.Site, in protocol.C
 	}
 	if level == called {
 		l.enqueue(call{m.ID, m.Sender.ID})
+		if len(in.Functions) > 0 {
+			l.offers = append(l.offers, offer{m.ID, in.Functions})
+			l.offers = slices.Clone(l.offers[max(len(l.offers)-keepOffers, 0):])
+		}
 		if l.thinking != nil && l.restarts < maxRestarts && (l.answering == "" || l.answering == m.Sender.ID) {
 			// 对方还在补充，把新消息一起考虑进去。别人叫它时排在后面，不打断这一次。
 			l.restarts++
@@ -824,8 +830,13 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	if about := s.about(ctx, current.ID, *room, reach.Platform != "", messages[target-1]); about != "" {
 		situation = about + "\n" + situation
 	}
-	if level == called && !report && actions && !room.Comments {
-		asker = &protocol.ChatAsker{RoomID: roomID, MessageID: messages[target-1].ID}
+	var functions []protocol.Function
+	if level == called && !report && !room.Comments {
+		functions = l.offered(messages[target-1].ID)
+		if actions || len(functions) > 0 {
+			asker = &protocol.ChatAsker{RoomID: roomID, MessageID: messages[target-1].ID}
+		}
+		situation += offered(functions)
 	}
 	messageID := ""
 	if level == called && !report {
@@ -844,7 +855,7 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 			return p.Group
 		},
 		Images: images, NoPictures: room.Comments || !reach.Pictures, Voice: reach.Voice && !room.Comments, Cards: !room.Comments && reach.Platform == "",
-		Own: func(protocol.Function) bool { return admin }, Asker: asker, Admin: admin, Commit: func() bool { return l.commit(ctx) }})
+		Own: func(protocol.Function) bool { return admin }, Asker: asker, Functions: numbered(functions), Arguments: resolver(functions, messages, target), Admin: admin, Commit: func() bool { return l.commit(ctx) }})
 	idle()
 	if err != nil {
 		return passed, err
