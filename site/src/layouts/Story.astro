@@ -1,0 +1,67 @@
+---
+import "@fontsource-variable/manrope";
+import "../styles/story.css";
+import logo from "../../../logo/logo-horizontal.svg?url";
+import logoDark from "../../../logo/logo-horizontal-dark.svg?url";
+import Head from "../components/Head.astro";
+import { REPO } from "../lib/project.ts";
+import { NAV, url, version } from "../lib/site.ts";
+
+/** 新外观的外壳，首页和插件页在用。顶栏的深浅跟着页面里的 data-tone 变，data-clear 的地方顶栏没有底色。 */
+interface Props {
+	title: string;
+	/** 分享时的标题 */
+	share?: string;
+	description: string;
+	active?: string;
+}
+const { title, share, description, active } = Astro.props;
+const LINKS = [
+	[url("docs/"), "文档"],
+	[url("plugins"), "插件"],
+	[url("changelog"), "更新日志"],
+	[REPO, "源码"],
+	[`${REPO}/issues`, "反馈"],
+];
+---
+
+<!doctype html>
+<html lang="zh-CN" data-base={url()}>
+	<head>
+		<Head {title} {share} {description} font="smiley" />
+	</head>
+	<body>
+		<a class="skip" href="#main">跳到正文</a>
+		<header class="nav" data-tone="light">
+			<div class="wrap">
+				<a class="logo" href={url()} aria-label="MofuBot 首页">
+					<img src={logo} alt="" width="138" height="52" />
+					<img src={logoDark} alt="" width="138" height="52" />
+				</a>
+				<nav aria-label="主导航">
+					{NAV.map(([href, name]) => <a href={url(href)} aria-current={href === active ? "page" : undefined}>{name}</a>)}
+					<a href={REPO}>GitHub</a>
+				</nav>
+				<a class="start" href={url("docs/operations")}>开始部署</a>
+				<details class="menu">
+					<summary>菜单</summary>
+					<nav aria-label="主导航">
+						{NAV.map(([href, name]) => <a href={url(href)} aria-current={href === active ? "page" : undefined}>{name}</a>)}
+						<a href={REPO}>GitHub</a>
+						<a href={url("docs/operations")}>开始部署</a>
+					</nav>
+				</details>
+			</div>
+		</header>
+		<main id="main"><slot /></main>
+		<footer class="foot">
+			<div class="wrap">
+				{LINKS.map(([href, name]) => <a {href}>{name}</a>)}
+				<span>MIT 许可证，当前版本 {version}</span>
+			</div>
+		</footer>
+		<script>
+			import "../scripts/story.ts";
+		</script>
+	</body>
+</html>

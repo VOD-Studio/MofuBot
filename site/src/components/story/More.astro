@@ -1,0 +1,11 @@
+---
+import { url } from "../../lib/site.ts";
+import Icon from "./Icon.astro";
+
+interface Props {
+	/** 站内地址 */
+	href: string;
+}
+---
+
+<a class="more" href={url(Astro.props.href)}><slot /><Icon /></a>

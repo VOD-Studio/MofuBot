@@ -4,8 +4,8 @@ import { url, version } from "../lib/site.ts";
 import Pic from "./Pic.astro";
 
 const LINKS = [
-	[url("docs/index.html"), "文档"],
-	[url("changelog.html"), "更新日志"],
+	[url("docs/"), "文档"],
+	[url("changelog"), "更新日志"],
 	[REPO, "源码"],
 	[`${REPO}/issues`, "反馈"],
 	[`${REPO}/blob/main/SECURITY.md`, "安全问题"],
@@ -13,7 +13,6 @@ const LINKS = [
 ---
 
 <footer class="foot">
-	<div class="wrap foot-top"><slot /></div>
 	<div class="roof">
 		<div>
 			<Pic name="roofs" width={2520} />

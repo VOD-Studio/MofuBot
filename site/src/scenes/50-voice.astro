@@ -1,0 +1,48 @@
+---
+import Pic from "../components/Pic.astro";
+import Seg from "../components/story/Seg.astro";
+import type { Scene } from "../lib/scenes.ts";
+
+export const scene: Scene = {
+	time: "19:00",
+	name: "唱歌画画",
+	title: "能说，能画，也能唱",
+	text: "接上对应的模型，就能发语音、画图和唱歌。每个机器人有自己的声音，每天的次数由你定。",
+	href: "features#voice",
+	more: "语音、画图与唱歌",
+	image: "day-5",
+	side: "left",
+	tone: "dark",
+	background: "#a8485c",
+	scripted: true,
+};
+const SHOW = [
+	{ ask: "说句晚安", answer: "早点睡，明天的事明天说。" },
+	{ ask: "画一盆植物", answer: "叶子我画成了爱心。", picture: "o-plant" },
+	{ ask: "写首歌", answer: "《周一别来》，我现编的，不是原曲。" },
+];
+const BARS = Array.from({ length: 20 }, (_, i) => ({ height: 40 + ((i * 37) % 60), delay: -((i * 7) % 10) / 10 }));
+---
+
+<div data-switch>
+	<Seg label="让她来一个" items={SHOW.map((s) => s.ask)} dark />
+	{
+		SHOW.map((s, i) => (
+			<div class="chat" data-pane={i} hidden={i > 0}>
+				<p class="bubble me">{s.ask}</p>
+				<div class="bubble">
+					{s.picture ? (
+						<Pic name={s.picture} alt="画出来的盆栽" width={130} height={130} />
+					) : (
+						<span class="wave" aria-hidden="true">
+							{BARS.map(({ height, delay }) => (
+								<i style={`height:${height}%;animation-delay:${delay}s`} />
+							))}
+						</span>
+					)}
+					{s.answer}
+				</div>
+			</div>
+		))
+	}
+</div>

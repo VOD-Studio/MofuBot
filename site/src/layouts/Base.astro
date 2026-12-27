@@ -2,13 +2,12 @@
 import "@fontsource-variable/fredoka";
 import "@fontsource-variable/nunito";
 import "../styles/site.css";
-import icon from "../../../logo/icon.svg?url";
 import logo from "../../../logo/logo-horizontal.svg?url";
 import logoDark from "../../../logo/logo-horizontal-dark.svg?url";
 import Footer from "../components/Footer.astro";
-import { SLOT } from "../lib/font.ts";
+import Head from "../components/Head.astro";
 import { REPO } from "../lib/project.ts";
-import { url } from "../lib/site.ts";
+import { NAV, url } from "../lib/site.ts";
 
 interface Props {
 	title: string;
@@ -18,35 +17,18 @@ interface Props {
 	class?: string;
 }
 const { title, description, active, class: className } = Astro.props;
-const home = active === "index.html";
-const NAV = [
-	["features.html", "功能"],
-	["plugins.html", "插件"],
-	["docs/index.html", "文档"],
-	["changelog.html", "更新日志"],
-	["about.html", "关于"],
-] as const;
 ---
 
 <!doctype html>
 <html lang="zh-CN" data-base={url()}>
 	<head>
-		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>{home ? title : `${title} · MofuBot`}</title>
-		<meta name="description" content={description} />
-		<meta property="og:title" content={title} />
-		<meta property="og:description" content={description} />
-		<meta property="og:image" content={new URL(url("img/og.jpg"), Astro.site).href} />
-		<meta name="twitter:card" content="summary_large_image" />
-		<link rel="icon" href={icon} />
-		<style is:inline set:html={SLOT} />
+		<Head title={`${title} · MofuBot`} share={title} {description} font="kuaile" />
 	</head>
 	<body class={className}>
 		<a class="skip" href="#main">跳到正文</a>
 		<div class="bar">
 			<div class="wrap">
-				<a class="logo" href={url("index.html")} aria-label="MofuBot 首页">
+				<a class="logo" href={url()} aria-label="MofuBot 首页">
 					<picture>
 						<source srcset={logoDark} media="(prefers-color-scheme: dark)" />
 						<img src={logo} alt="MofuBot" width="150" height="56" />
@@ -60,7 +42,7 @@ const NAV = [
 			</div>
 		</div>
 		<main id="main"><slot /></main>
-		<Footer><slot name="footer" /></Footer>
+		<Footer />
 		<script>
 			import "../scripts/site.ts";
 		</script>

@@ -1,0 +1,37 @@
+---
+import Seg from "../components/story/Seg.astro";
+import type { Scene } from "../lib/scenes.ts";
+
+export const scene: Scene = {
+	time: "22:00",
+	name: "记忆",
+	title: "记得住，也能让她忘掉",
+	text: "重要的事会记成长期记忆，每晚写一篇日记。本人随时可以查看、删除或关掉。",
+	href: "features#memory",
+	more: "性格、心情与记忆",
+	image: "day-6",
+	side: "right",
+	tone: "dark",
+	background: "#241f4c",
+	scripted: true,
+};
+const MOOD = [
+	["被夸了", "得意", "有人说我找得快。我装作没什么，其实天线翘了一下午。店里新上了三盆龟背竹，养护说明我看了两遍。"],
+	["平平常常", "平静", "把新文章读完了，讲的是怎么给多肉换盆。原来根要先晾两天，我记住了。"],
+	["没人理", "低落", "说了三句话，都没人接。算了，去看书。旧文章里有一篇写雨天的，比我现在的心情好一点。"],
+];
+---
+
+<div data-switch>
+	<Seg label="今天过得怎么样" items={MOOD.map(([tab = ""]) => tab)} dark />
+	{
+		MOOD.map(([, mood, text], i) => (
+			<div class="chat" data-pane={i} hidden={i > 0}>
+				<div class="diary">
+					<b>今天的心情：{mood}</b>
+					{text}
+				</div>
+			</div>
+		))
+	}
+</div>

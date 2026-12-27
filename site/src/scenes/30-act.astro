@@ -1,0 +1,47 @@
+---
+import type { Scene } from "../lib/scenes.ts";
+
+export const scene: Scene = {
+	time: "14:00",
+	name: "办事",
+	title: "用户点了确认，才会执行",
+	text: "查订单、下单、发内容，用的都是网站登记的功能。确认由页面直接交给网站，她不能替人点。",
+	href: "docs/integration#用-sdk-接入",
+	more: "怎么登记功能",
+	image: "day-3",
+	side: "left",
+	tone: "light",
+	background: "#fde6d6",
+	scripted: true,
+};
+const DONE = [
+	["yes", "已经下单", "用户点了确认，网站才真的执行。"],
+	["no", "没有下单", "没有确认，什么都不会发生。"],
+];
+---
+
+<div data-switch>
+	<div class="slip" data-pane="ask">
+		<b>确认下单</b>
+		<dl><dt>商品</dt><dd>虎尾兰，1 盆</dd><dt>合计</dt><dd>¥59</dd></dl>
+		<div class="row">
+			<button class="main" type="button" data-to="yes">确认</button>
+			<button type="button" data-to="no">取消</button>
+		</div>
+	</div>
+	{
+		DONE.map(([key, title, text]) => (
+			<div class="chat" data-pane={key} hidden>
+				<div class="slip">
+					<b>{title}</b>
+					<p>{text}</p>
+					<div class="row">
+						<button type="button" data-to="ask">
+							再来一次
+						</button>
+					</div>
+				</div>
+			</div>
+		))
+	}
+</div>

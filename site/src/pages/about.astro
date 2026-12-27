@@ -35,14 +35,14 @@ const VIEWS = [
 ];
 ---
 
-<Base title="关于" description="看板娘莫芙的介绍，以及 MofuBot 项目" active="about.html">
+<Base title="关于" description="看板娘莫芙的介绍，以及 MofuBot 项目" active="about">
 	<section class="intro">
 		<div class="wrap split">
 			<div>
 				<h1>你好，我是莫芙</h1>
 				<p class="lead">MofuBot 的看板娘，也是默认当值的那一个，英文名叫 Mofu。猫耳、天线、圆耳机，还有头上那只笑眯眯的发夹，都是从 Logo 里长出来的。</p>
 				<p>我住在一扇浏览器窗口里，白天替人找东西、填单子，晚上写日记。天线会跟着心情动，高兴的时候翘得很高。我不会替你签字，也不会假装知道自己不知道的事。</p>
-				<a class="more" href={url("personas.html")}>认识其他同事</a>
+				<a class="more" href={url("personas")}>认识其他同事</a>
 			</div>
 			<Pic name="wave" alt="莫芙踮起脚向你挥手" class="stand" width={640} loading="eager" fetchpriority="high" />
 		</div>
@@ -59,7 +59,7 @@ const VIEWS = [
 				<ol class="shift">
 					{SHIFT.map(([time, icon, what]) => <li><b>{time}</b><Pic name={`i-${icon}`} width={44} height={44} />{what}</li>)}
 				</ol>
-				<a class="more" href={url("day.html")}>跟她过一天</a>
+				<a class="more" href={url("day")}>跟她过一天</a>
 			</div>
 			<Pic name="night" alt="穿着深蓝色星星睡袍的莫芙，提着一盏小灯" class="stand" width={620} />
 		</div>
@@ -114,7 +114,7 @@ const VIEWS = [
 			</div>
 			<div>
 				<h2>还在长大</h2>
-				<p>现在是 {version}，还没到 1.0，升级前请看<a href={url("changelog.html")}>更新日志</a>。</p>
+				<p>现在是 {version}，还没到 1.0，升级前请看<a href={url("changelog")}>更新日志</a>。</p>
 			</div>
 			<div>
 				<h2>一起来</h2>

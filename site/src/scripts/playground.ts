@@ -1,6 +1,7 @@
 /** 接入页的窗口是产品里的原件，这里只把它的请求换成写好的回答，不会发出网络请求。 */
 import widgetScript from "../../../web/dist/widget.js?url";
 import { $, press, url, within } from "./dom.ts";
+import { onPage } from "./page.ts";
 
 const BASE = "https://demo.invalid";
 const real = window.fetch.bind(window);
@@ -93,35 +94,44 @@ window.fetch = async (input, init) => {
 	return json({});
 };
 
-const widget = $<HTMLElement & { endpoint: string; theme: string; confirm: (id: string, approve: boolean) => void }>("play");
-widget.endpoint = BASE;
-widget.confirm = (_id, approve) => decide?.(approve);
-/** 代码按颜色拆成了许多小段，只改写着这个值的那一段，其余的颜色才不会丢。 */
-const rewrite = (pattern: RegExp, value: string) => {
-	const texts = document.createTreeWalker($("play-code"), NodeFilter.SHOW_TEXT);
-	while (texts.nextNode()) {
-		const node = texts.currentNode as Text;
-		if (pattern.test(node.data)) node.data = node.data.replace(pattern, value);
-	}
-};
-const paint = (color: string) => {
-	widget.style.setProperty("--mofubot-accent", color);
-	rewrite(/#[0-9a-f]{6}/i, color);
-	$<HTMLInputElement>("color").value = color;
-	for (const b of document.querySelectorAll<HTMLElement>("[data-color]"))
-		b.setAttribute("aria-pressed", String(b.dataset.color === color));
-};
-$("colors").addEventListener("click", (event) => {
-	const button = within(event, "[data-color]");
-	if (button?.dataset.color) paint(button.dataset.color);
-});
-$("color").addEventListener("input", () => paint($<HTMLInputElement>("color").value));
-$("themes").addEventListener("click", (event) => {
-	const button = within(event, "button");
-	if (!button) return;
-	press($("themes").children, button);
-	widget.theme = button.dataset.themeIs ?? "auto";
-	rewrite(/"inline"( theme="\w+")?/, `"inline"${widget.theme === "auto" ? "" : ` theme="${widget.theme}"`}`);
+type Widget = HTMLElement & { endpoint: string; theme: string; confirm: (id: string, approve: boolean) => void };
+
+onPage("#play", (box) => {
+	// 窗口一接进页面就会连接，所以先写好地址再放进去
+	const widget = Object.assign(document.createElement("mofubot-widget") as Widget, {
+		endpoint: BASE,
+		confirm: (_id: string, approve: boolean) => decide?.(approve),
+	});
+	widget.setAttribute("site", "demo");
+	widget.setAttribute("mode", "inline");
+	box.append(widget);
+	/** 代码按颜色拆成了许多小段，只改写着这个值的那一段，其余的颜色才不会丢。 */
+	const rewrite = (pattern: RegExp, value: string) => {
+		const texts = document.createTreeWalker($("play-code"), NodeFilter.SHOW_TEXT);
+		while (texts.nextNode()) {
+			const node = texts.currentNode as Text;
+			if (pattern.test(node.data)) node.data = node.data.replace(pattern, value);
+		}
+	};
+	const paint = (color: string) => {
+		widget.style.setProperty("--mofubot-accent", color);
+		rewrite(/#[0-9a-f]{6}/i, color);
+		$<HTMLInputElement>("color").value = color;
+		for (const b of document.querySelectorAll<HTMLElement>("[data-color]"))
+			b.setAttribute("aria-pressed", String(b.dataset.color === color));
+	};
+	$("colors").addEventListener("click", (event) => {
+		const button = within(event, "[data-color]");
+		if (button?.dataset.color) paint(button.dataset.color);
+	});
+	$("color").addEventListener("input", () => paint($<HTMLInputElement>("color").value));
+	$("themes").addEventListener("click", (event) => {
+		const button = within(event, "button");
+		if (!button) return;
+		press($("themes").children, button);
+		widget.theme = button.dataset.themeIs ?? "auto";
+		rewrite(/"inline"( theme="\w+")?/, `"inline"${widget.theme === "auto" ? "" : ` theme="${widget.theme}"`}`);
+	});
 });
 
 // 先把请求换掉，再加载窗口

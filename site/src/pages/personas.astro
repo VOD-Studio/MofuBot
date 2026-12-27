@@ -11,7 +11,7 @@ const avatars = Object.fromEntries(Object.entries(files).map(([path, image]) => 
 const list = presets(Object.keys(avatars));
 ---
 
-<Base title="人设" description={`内置 ${list.length} 个人设，随时换人当值，也可以自己写或导入`} active="personas.html">
+<Base title="人设" description={`内置 ${list.length} 个人设，随时换人当值，也可以自己写或导入`} active="personas">
 	<PageHead
 		image="head-personas"
 		side="left"
@@ -50,7 +50,7 @@ const list = presets(Object.keys(avatars));
 					<h2>先试聊，再上岗</h2>
 					<p>没保存也能试聊，内容不会留下，也不会发到网站。</p>
 				</div>
-				<a class="more" href={url("docs/personas.html")}>人设的全部设置</a>
+				<a class="more" href={url("docs/personas")}>人设的全部设置</a>
 			</div>
 		</div>
 	</section>

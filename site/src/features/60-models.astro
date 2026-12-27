@@ -1,0 +1,21 @@
+---
+import Feature from "../components/Feature.astro";
+import Pic from "../components/Pic.astro";
+
+export const feature = { id: "models", icon: "server", title: "模型随便换" };
+---
+
+<Feature
+	{...feature}
+	{...Astro.props}
+	text="支持 OpenAI、Anthropic、Gemini 协议。粘贴密钥后，她会列出能用的模型，逐类试过再分配，哪个失败就换下一个。"
+	points={[
+		"对话、看图、画图、说话可以各用各的模型",
+		"每次调用估算费用，按天、按模型、按用途都能看",
+		"服务商下线了某个模型，会提前标出来",
+	]}
+	href="docs/models"
+	more="模型怎么选"
+>
+	<Pic name="models" alt="莫芙把一盘彩色卡带插进复古机器，换上另一个模型" class="shot" width={1100} />
+</Feature>

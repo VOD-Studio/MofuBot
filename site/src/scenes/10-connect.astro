@@ -1,0 +1,26 @@
+---
+import Seg from "../components/story/Seg.astro";
+import { FRAMES } from "../lib/frames.ts";
+import type { Scene } from "../lib/scenes.ts";
+
+export const scene: Scene = {
+	time: "08:00",
+	name: "接入",
+	title: "放一行代码，聊天窗口就在了",
+	text: "网站主动连接 MofuBot，不用对外开放新接口。用什么框架写的都行。",
+	href: "connect",
+	more: "看怎么接入",
+	image: "day-1",
+	alt: "早上八点，莫芙坐在店里的柜台后面捧着杯子，云朵灯已经插上了电",
+	side: "left",
+	tone: "light",
+	background: "#f9e2d0",
+};
+---
+
+<div data-switch>
+	<Seg label="选择框架" items={FRAMES.map((f) => f.name)} />
+	<div class="code">
+		{FRAMES.map((f, i) => <pre data-pane={i} hidden={i > 0}><code>{f.code}</code></pre>)}
+	</div>
+</div>

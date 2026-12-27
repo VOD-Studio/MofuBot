@@ -1,0 +1,21 @@
+---
+import Feature from "../components/Feature.astro";
+import Pic from "../components/Pic.astro";
+
+export const feature = { id: "act", icon: "slip", title: "替用户办事" };
+---
+
+<Feature
+	{...feature}
+	{...Astro.props}
+	text="网站登记愿意开放的功能，她按用户的话去调用。权限由网站在执行时校验，她只持有公钥，不能伪造用户。"
+	points={[
+		"会修改数据的功能，先请本人确认",
+		"确认由页面直接提交给网站，说“同意”不算数",
+		"读过外部网页之后，要改数据的操作也必须再确认一次",
+	]}
+	href="docs/integration#用-sdk-接入"
+	more="登记一个功能"
+>
+	<Pic name="chat" alt="聊天窗口里，下单前先请用户确认商品、数量和金额" class="shot phone" width={750} />
+</Feature>

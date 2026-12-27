@@ -1,89 +1,123 @@
 ---
-import PageHead from "../components/PageHead.astro";
-import Pic from "../components/Pic.astro";
-import Snippet from "../components/Snippet.astro";
-import Base from "../layouts/Base.astro";
-import { read, url } from "../lib/site.ts";
+import Icon from "../components/story/Icon.astro";
+import Seg from "../components/story/Seg.astro";
+import Story from "../layouts/Story.astro";
+import { kinds, origin, plugins } from "../lib/plugins.ts";
+import { url } from "../lib/site.ts";
+import "../styles/plugins.css";
 
-const CAN = [
-	["o-puzzle", "工具", "交给模型决定什么时候用，例如查天气、掷骰子。"],
-	["i-chat", "命令", "用户输入 /名称 直接执行，不经过模型。"],
-	["o-tape", "钩子", "在回答前后插一手：改写问题、补充背景、事后记录。"],
-	["o-box", "模型来源", "接入还不支持的模型服务，流式输出和工具调用都行。"],
-] as const;
-const BUNDLED = [
-	["examples/plugin-toolbox", "/选择 茶 咖啡"],
-	["plugins/checkin", "/签到"],
-	["plugins/poll", "/投票 周末去哪 公园 海边"],
-	["plugins/raffle", "/抽奖 纪念卡"],
-	["plugins/discover", "/随便看看"],
-	["plugins/quiz", "/答题"],
-	["plugins/cards", "/卡片 周末见"],
-	["plugins/meme", "/新梗"],
-].map(([dir, use]) => ({
-	name: (JSON.parse(read(`${dir}/plugin.json`)) as { locales: { zh: { name: string } } }).locales.zh.name,
-	use,
-}));
 const SAMPLE = `(&plugin.Plugin{
-	Tools: []plugin.Tool{{
-		ToolInfo: plugin.ToolInfo{Name: "ping", Title: "问候", ReadOnly: true},
-		Run: func(context.Context, json.RawMessage, plugin.Scope) (plugin.Result, error) {
-			return plugin.Result{Text: "pong"}, nil
-		},
-	}},
+  Tools: []plugin.Tool{{
+    ToolInfo: plugin.ToolInfo{Name: "ping", Title: "问候", ReadOnly: true},
+    Run: func(context.Context, json.RawMessage, plugin.Scope) (plugin.Result, error) {
+      return plugin.Result{Text: "pong"}, nil
+    },
+  }},
 }).Serve()`;
+const words = (p: (typeof plugins)[number]) => [p.name, p.id, p.description, ...p.commands].join(" ").toLowerCase();
 ---
 
-<Base title="插件" description="用插件增加工具、命令、钩子和模型来源" active="plugins.html">
-	<PageHead image="head-plugins" side="right" title="少哪一块，补哪一块" lead="插件是独立的小程序，用什么语言写都行。" />
-	<section class="wrap section">
-		<h2>插件能加什么</h2>
-		<div class="cards">
-			{
-				CAN.map(([icon, title, text]) => (
-					<div class="card">
-						<Pic name={icon} width={76} height={76} />
-						<div>
-							<h3>{title}</h3>
-							<p>{text}</p>
-						</div>
+<Story title="插件 · MofuBot" share="插件" description="MofuBot 的插件：天气、订阅、签到、投票……在后台挑选安装，也可以自己写" active="plugins">
+	<div class="market" id="market" data-tone="light">
+		<div class="wrap">
+			<div class="top">
+				<h1>插件</h1>
+				<p>在后台的插件市场里挑，装好先设谁可以用再打开。官方扩展单独更新，不用升级 MofuBot。</p>
+			</div>
+			<div class="tools">
+				<Seg label="分类" items={["全部", ...kinds]} extra={(i) => ({ "data-kind": kinds[i - 1] ?? "" })} />
+				<label class="find">
+					<Icon d="M21 21l-4.34-4.34 M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0" />
+					<input id="find" type="search" aria-label="搜索插件" placeholder="搜名字、用途或命令" autocomplete="off" />
+				</label>
+			</div>
+			<div class="shelves">
+				<div>
+					<div class="grid" id="grid">
+						{
+							plugins.map((p, i) => (
+								<button
+									type="button"
+									class="item"
+									data-id={p.id}
+									data-kind={p.kind}
+									data-words={words(p)}
+									aria-pressed={i === 0 ? "true" : "false"}
+								>
+									<Icon d={p.icon} size={28} weight={1.8} />
+									<span class="from">{origin(p)}</span>
+									<b>{p.name}</b>
+									<span class="about">{p.description}</span>
+								</button>
+							))
+						}
 					</div>
-				))
-			}
-		</div>
-	</section>
-	<section class="tintband">
-		<div class="wrap split">
-			<Pic name="toolbox" alt="莫芙抱着打开的工具箱" class="stand" width={640} />
-			<div>
-				<h2>镜像里自带的插件</h2>
-				<p>在后台「能力 → 插件 → 插件市场」安装，启用后就能发命令。</p>
-				<div class="own">
-					<ul>{BUNDLED.map((p) => <li><b>{p.name}</b>　<code>{p.use}</code></li>)}</ul>
+					<div class="none" id="none" role="status" hidden>
+						<b>没有找到</b>
+						<p>换个词试试，或者自己写一个。</p>
+						<button class="btn" type="button" id="clear">清空搜索</button>
+					</div>
 				</div>
-				<a class="more" href={url("docs/plugins.html")}>看全部用法</a>
+				<aside class="detail" id="detail" aria-label="插件详情">
+					<button class="close" type="button" id="close">关闭</button>
+					{
+						plugins.map((p, i) => (
+							<div data-detail={p.id} hidden={i > 0}>
+								<h2>{p.name}</h2>
+								<p class="from">
+									{origin(p)}，{p.version ?? "跟着 MofuBot 更新"}
+								</p>
+								<p class="about">{p.description}</p>
+								{p.commands.length > 0 && (
+									<div>
+										<h3>命令</h3>
+										{p.commands.map((command) => (
+											<button class="command" type="button" data-copy={command}>
+												<span>{command}</span>
+												<small>复制</small>
+											</button>
+										))}
+									</div>
+								)}
+								{p.data && (
+									<div>
+										<h3>{p.data[0]}</h3>
+										<p class="source">{p.data[1]}</p>
+									</div>
+								)}
+								<div>
+									<h3>安装</h3>
+									<ol>
+										<li>打开后台“能力 → 插件 → 市场”</li>
+										{p.official && <li>在“插件目录”点“管理”，填入官方目录后保存</li>}
+										<li>安装，设好谁可以用再启用</li>
+									</ol>
+								</div>
+								{p.homepage && (
+									<a class="more" href={p.homepage}>
+										查看源码
+										<Icon />
+									</a>
+								)}
+							</div>
+						))
+					}
+				</aside>
 			</div>
 		</div>
-	</section>
-	<section class="wrap section split">
-		<div>
-			<h2>再逛逛官方扩展库</h2>
-			<p>想查天气、读 RSS、看今天播什么番？在插件市场点「填入官方目录」，保存后按需安装。更新插件不用升级 MofuBot。</p>
-			<p><a class="more" href="https://github.com/VOD-Studio/MofuBot-Plugins">查看官方扩展和数据来源</a></p>
-		</div>
-		<Snippet code="https://vod-studio.github.io/MofuBot-Plugins/index.json" lang="text" title="官方插件目录" />
-	</section>
-	<section class="wrap section peeking">
-		<Pic name="peek" class="peek" width={640} />
-		<h2>写一个插件</h2>
-		<p class="lead">一个 plugin.json 加一个可执行文件，打成 zip 就能上传。用 Go 写只要这几行：</p>
-		<Snippet code={SAMPLE} lang="go" />
-		<aside class="note">
-			<Pic name="stop" width={72} />
+	</div>
+	<section class="write" data-tone="dark">
+		<div class="wrap">
 			<div>
-				<p><b>只安装你信任的插件。</b>插件和 MofuBot 用同一个系统用户运行，不是安全沙箱，因此只有后台管理员可以安装。</p>
+				<h2>少哪个，<br />写哪个</h2>
+				<p>一个 plugin.json 加一个可执行文件，打成 zip 就能装。用什么语言都行，放进目录别人也能装。</p>
+				<p class="warn">插件和 MofuBot 用同一个系统用户运行，不是安全沙箱，只安装你信任的。</p>
+				<a class="btn" href={url("docs/plugin-sdk")}>编写插件的说明<Icon /></a>
 			</div>
-		</aside>
-		<a class="more" href={url("docs/plugin-sdk.html")}>编写插件的完整说明</a>
+			<div class="code"><pre><code>{SAMPLE}</code></pre></div>
+		</div>
 	</section>
-</Base>
+	<script>
+		import "../scripts/plugins.ts";
+	</script>
+</Story>

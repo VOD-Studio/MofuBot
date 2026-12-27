@@ -10,7 +10,7 @@ const { Content, headings } = await render(entry);
 const versions = headings.filter((h) => h.depth === 2);
 ---
 
-<Base title="更新日志" description="MofuBot 每个版本的变化" active="changelog.html" class="log">
+<Base title="更新日志" description="MofuBot 每个版本的变化" active="changelog" class="log">
 	<PageHead image="head-changelog" side="right" title="更新日志" lead={`现在是 ${version}。只记使用者能感受到的变化。`} />
 	<div class="wrap log-grid">
 		<nav class="toc" aria-label="版本">{versions.map((h) => <a href={`#${h.slug}`}>{h.text.replace(/（.*/, "")}</a>)}</nav>

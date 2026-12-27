@@ -1,0 +1,28 @@
+---
+import type { Scene } from "../../lib/scenes.ts";
+import More from "./More.astro";
+
+/** 一幕里的文字，默认插槽放演示。几行依次出现，start 是第一行出现的进度。 */
+interface Props {
+	n: number;
+	scene: Scene;
+	start: number;
+}
+const { n, scene, start } = Astro.props;
+const at = (after: number) => `--d:${Number((start + after).toFixed(2))}`;
+---
+
+<div class="act">
+	<div class="wrap">
+		<div>
+			<p class="clock line" style={at(0)}>{scene.time}</p>
+			<h2 class="line" id={`scene-${n}`} style={at(0.1)}>{scene.title}</h2>
+			<p class="text line" style={at(0.18)}>{scene.text}</p>
+			<div class="demo line" style={at(0.28)}><slot /></div>
+			<p class="after line" style={at(0.38)}>
+				<More href={scene.href}>{scene.more}</More>
+				{scene.scripted && <small>演示内容，没有连接模型</small>}
+			</p>
+		</div>
+	</div>
+</div>

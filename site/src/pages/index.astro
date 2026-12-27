@@ -1,141 +1,217 @@
 ---
 import Pic from "../components/Pic.astro";
-import Snippet from "../components/Snippet.astro";
-import Base from "../layouts/Base.astro";
+import Act from "../components/story/Act.astro";
+import Icon from "../components/story/Icon.astro";
+import More from "../components/story/More.astro";
+import Seg from "../components/story/Seg.astro";
+import Story from "../layouts/Story.astro";
+import { origin, plugins } from "../lib/plugins.ts";
+import { DOCKER } from "../lib/project.ts";
+import { scenes } from "../lib/scenes.ts";
 import { url } from "../lib/site.ts";
+import "../styles/home.css";
 
-const DOCKER = "docker run -d --name mofubot -p 8787:8787 \\\n  -v mofubot:/data \\\n  ghcr.io/vod-studio/mofubot:latest";
-const PLACES = ["网站", "QQ", "Telegram", "微信", "对外接口"];
-const START = [
-	{ href: "docs/operations.html", title: "部署", text: "用容器运行，配好模型就能说话" },
-	{ href: "connect.html", title: "接入网站", text: "一行代码放上聊天窗口，再推送内容" },
-	{ href: "docs/plugin-sdk.html", title: "写插件", text: "加工具、命令和模型来源" },
+const [first, ...rest] = scenes;
+if (!first) throw new Error("src/scenes 里没有内容");
+
+/** 后台截图上要放大的几处：中心点按 1920×1200 的原图算，再加倍数 */
+const VIEWS = [
+	{ name: "整页", x: 960, y: 585, zoom: 1 },
+	{ name: "机器人", x: 830, y: 275, zoom: 1.9 },
+	{ name: "去了哪里", x: 830, y: 640, zoom: 1.8 },
+	{ name: "花费", x: 1608, y: 570, zoom: 2 },
+	{ name: "刚才说的", x: 830, y: 990, zoom: 1.75 },
 ];
+/** 把这一处移到正中，又不露出图外面 */
+const move = (at: number, size: number, zoom: number) =>
+	`${Math.min(0, Math.max(100 - 100 * zoom, 50 - (zoom * at * 100) / size)).toFixed(2)}%`;
+const view = ({ x, y, zoom }: (typeof VIEWS)[number]) =>
+	`transform:translate(${move(x, 1920, zoom)},${move(y, 1200, zoom)}) scale(${zoom})`;
+
+/** 一行四个，只放得下整行 */
+const shown = plugins.slice(0, Math.min(16, plugins.length - (plugins.length % 4)));
+const START = [
+	{ href: "docs/operations", title: "部署", text: "用容器运行，配好模型就能说话" },
+	{ href: "connect", title: "接入网站", text: "一行代码放上聊天窗口，再推送内容、登记功能" },
+	{ href: "docs/plugin-sdk", title: "写插件", text: "加工具、命令、钩子和模型来源，什么语言都行" },
+];
+const COVER = "(max-width: 860px) 110vh, max(100vw, 178vh)";
 ---
 
-<Base
+<Story
 	title="MofuBot：住进你网站里的智能助手"
-	description="懂网站的内容，能替用户办事，也会在群里聊天、发表情。开源，部署在你自己的服务器上。"
-	active="index.html"
-	class="home"
+	description="开源的网站智能助手。读得懂站内内容，能替用户办事，也会在群里聊天。部署在你自己的服务器上。"
+	active=""
 >
-	<section class="hero">
-		<Pic name="sky" class="sky" width={1920} sizes="max(100vw, 160svh)" loading="eager" fetchpriority="high" />
-		<Pic name="cloud-1" class="cloud c1" data-drift="-26" width={600} sizes="230px" loading="eager" />
-		<div class="wrap">
-			<div>
-				<h1>让她住进<br />你的网站</h1>
-				<p class="hero-lead">懂网站的内容，能替用户办事，也会在群里聊天、发表情。</p>
-				<Snippet code={DOCKER} lang="sh" title="一条命令就能跑起来" />
-				<div class="row">
-					<a class="btn" href={url("docs/operations.html")}>开始部署</a>
-					<a class="btn pale" href={url("connect.html")}>接入网站</a>
-				</div>
-			</div>
-			<div class="stage" data-drift="10">
-				<div class="win-in"></div>
-				<Pic name="window" class="win" width={1500} sizes="(max-width: 900px) 100vw, 48vw" loading="eager" />
-				<div class="hero-chat">
-					<p class="say">你好呀，想找点什么？</p>
-					<p class="say me">家里有猫，养什么好？</p>
-					<p class="say">一叶兰，对猫没有毒性。</p>
-				</div>
-				<Pic
-					name="hero-girl"
-					class="girl"
-					data-drift="-8"
-					alt="看板娘莫芙坐在窗框上，向你伸出手。她有奶油白的长发、猫耳和一根顶着珊瑚橙小球的天线"
-					width={900}
-					sizes="(max-width: 900px) 56vw, 27vw"
-					loading="eager"
-					fetchpriority="high"
-				/>
-			</div>
-		</div>
-		<Pic name="cloud-4" class="cloud front c4" data-drift="34" width={600} sizes="(max-width: 900px) 260px, 520px" loading="eager" />
-		<Pic name="cloud-5" class="cloud front c6" data-drift="28" width={600} sizes="(max-width: 900px) 260px, 520px" loading="eager" />
-	</section>
-
-	<div class="wrap cans">
-		<article class="can">
-			<div class="can-pic left">
-				<Pic name="day-2" width={1920} sizes="(max-width: 900px) 100vw, 660px" />
-				<div class="can-demo">
-					<p class="say me">多久浇一次水？</p>
-					<p class="say">两三周一次，土干透了再浇。<small>出处：虎尾兰养护</small></p>
-				</div>
-			</div>
-			<div>
-				<h2>先找到出处，再回答</h2>
-				<p>只根据网站推送的公开内容回答，并附上来源。没有的内容，她会直说不知道。</p>
-				<a class="more" href={url("docs/integration.html")}>怎么让她读到内容</a>
-			</div>
-		</article>
-		<article class="can flip">
-			<div class="can-pic right">
-				<Pic name="day-3" width={1920} sizes="(max-width: 900px) 100vw, 660px" />
-				<div class="can-demo">
-					<div class="say order">
-						<b>确认下单</b>
-						<span>虎尾兰，1 盆</span><span>¥59</span>
+	<div id="story">
+		<section
+			class:list={["scene", "hero", first.side]}
+			data-scene
+			data-tone={first.tone}
+			data-clear
+			aria-label="开头"
+			style={`--bg:#a9d8ff;--room:${first.background}`}
+		>
+			<div class="pin">
+				<div class="view">
+					<Pic name="sky" class="sky" width={1920} sizes={COVER} loading="eager" fetchpriority="high" />
+					<Pic name="cloud-1" class="cloud far" width={600} sizes="17vw" loading="eager" />
+					<div class="frame">
+						<div class="inside">
+							<div class="talk">
+								<p class="bubble">你好呀，想找点什么？</p>
+								<p class="bubble me">家里有猫，养什么好？</p>
+								<p class="bubble">一叶兰，对猫没有毒性。</p>
+							</div>
+							<div class="room">
+								<Pic name={first.image} alt={first.alt} width={1920} sizes={COVER} loading="eager" fetchpriority="low" />
+							</div>
+						</div>
+						<Pic name="window" class="window" width={1500} sizes="(max-width: 860px) 112vw, 61vw" loading="eager" />
+						<div class="girl">
+							<Pic
+								name="hero-girl"
+								alt="看板娘莫芙坐在窗框上，向你伸出手"
+								width={900}
+								sizes="(max-width: 860px) 58vw, 32vw"
+								loading="eager"
+								fetchpriority="high"
+							/>
+						</div>
 					</div>
+					<Pic name="cloud-4" class="cloud near-left" width={600} sizes="40vw" loading="eager" />
+					<Pic name="cloud-5" class="cloud near-right" width={600} sizes="44vw" loading="eager" />
+					<div class="fade"></div>
+					<div class="intro">
+						<div class="wrap">
+							<div>
+								<h1>让她住进<br />你的网站</h1>
+								<p>开源的网站智能助手。读得懂站内内容，能替用户办事，也会在群里聊天。</p>
+								<div class="row">
+									<a class="btn" href={url("docs/operations")}>开始部署<Icon /></a>
+									<a class="btn pale" href={url("connect")}>接入网站</a>
+								</div>
+							</div>
+						</div>
+					</div>
+					<p class="hint">往下滚，进店看看<i></i></p>
 				</div>
+				<div class="art still"><Pic name={first.image} width={1920} sizes={COVER} /></div>
+				<Act n={1} scene={first} start={0}><first.Demo /></Act>
 			</div>
-			<div>
-				<h2>重要的事，本人点头才算</h2>
-				<p>查订单、下单、发内容，用的都是网站登记的功能。确认由页面直接交给网站，她不能替你点。</p>
-				<a class="more" href={url("docs/integration.html#用-sdk-接入")}>怎么登记功能</a>
-			</div>
-		</article>
-		<article class="can">
-			<div class="can-pic left">
-				<Pic name="day-4" width={1920} sizes="(max-width: 900px) 100vw, 660px" />
-				<div class="can-demo">
-					<p class="say">我那盆又黄了</p>
-					<p class="say her">先看盆底有没有积水。有就倒掉，别急着换盆。</p>
-				</div>
-			</div>
-			<div>
-				<h2>知道什么时候该开口</h2>
-				<p>在群里不用每次都 @ 她。她在旁边看着，自己判断该接话、再等等，还是不说。</p>
-				<a class="more" href={url("features.html#rooms")}>群聊的更多本事</a>
-			</div>
-		</article>
+		</section>
+		{
+			rest.map(({ Demo, ...scene }, i) => (
+				<section
+					class:list={["scene", scene.side, { tight: scene.tight }]}
+					data-scene
+					data-tone={scene.tone}
+					data-clear
+					aria-labelledby={`scene-${i + 2}`}
+					style={`--bg:${scene.background};z-index:${i + 2}`}
+				>
+					<div class="pin">
+						<div class="art">
+							<Pic name={scene.image} alt={scene.alt} width={1920} sizes={COVER} />
+						</div>
+						<Act n={i + 2} {scene} start={-0.12}>
+							<Demo />
+						</Act>
+					</div>
+				</section>
+			))
+		}
+		<nav class="rail" aria-label="她的一天">
+			<span class="slider" aria-hidden="true"></span>
+			{scenes.map(({ time, name }) => <button type="button" aria-label={`${time} ${name}`}><b>{time}</b><span>{name}</span></button>)}
+		</nav>
 	</div>
 
-	<section class="desk">
-		<div class="wrap">
-			<h2>都在一个后台里管</h2>
-			<p class="lead">机器人、渠道、对话和模型各有一页，她最近说了什么、花了多少，打开就能看到。</p>
-			<div class="desk-shot">
-				<Pic
-					name="overview"
-					alt="MofuBot 后台的概览页：当值的机器人、接入的三个地方、待处理的事和这几天的花费"
-					width={1920}
-					sizes="(max-width: 1240px) 94vw, 1150px"
-				/>
+	<section class="console" id="console" data-tone="dark">
+		<div class="wrap" data-switch>
+			<h2 class="big">都在一个后台里管</h2>
+			<p class="lead">机器人、渠道、对话和花费，打开就能看到。不用改配置文件。</p>
+			<Seg label="看后台的哪一块" items={VIEWS.map((v) => v.name)} dark extra={(i) => ({ "data-view": VIEWS[i] ? view(VIEWS[i]) : "" })} />
+			<div class="screen" data-rise>
+				<div><Pic name="overview" alt="MofuBot 后台的概览页" width={1920} sizes="(max-width: 1330px) 94vw, 1240px" /></div>
 			</div>
 		</div>
 	</section>
 
-	<section class="wrap section">
-		<h2>网站以外，她也去</h2>
-		<p class="lead">同一个她，换个地方说话。还没支持的平台，可以用对外接口或插件接上。</p>
-		<ul class="places">
-			{PLACES.map((name) => <li>{name}</li>)}
-		</ul>
-		<h2 class="next">从哪里开始</h2>
-		<div class="go">
-			{START.map(({ href, title, text }) => <a href={url(href)}><b>{title}</b><span>{text}</span></a>)}
+	<section class="shelf" data-tone="light">
+		<div class="wrap">
+			<h2 class="big">缺什么，装什么</h2>
+			<p class="lead">在后台的插件市场里挑，装好就能用命令，也可以让她自己决定什么时候用。</p>
+			<div class="pick" data-switch data-hover>
+				<div class="grid" role="group" aria-label="选一个插件">
+					<span class="slider" aria-hidden="true"></span>
+					{
+						shown.map((p, i) => (
+							<button type="button" data-to={p.id} aria-pressed={i === 0 ? "true" : "false"}>
+								<Icon d={p.icon} size={24} weight={1.9} />
+								{p.name}
+							</button>
+						))
+					}
+				</div>
+				<div class="card">
+					{
+						shown.map((p, i) => (
+							<div class="chat" data-pane={p.id} hidden={i > 0}>
+								<div>
+									<h3>{p.name}</h3>
+									<p class="from">
+										<span>{origin(p)}</span>
+										{p.data && <span>{p.data[0]}</span>}
+									</p>
+								</div>
+								<p class="about">{p.description}</p>
+								{p.commands.length > 0 && (
+									<div class="commands">
+										{p.commands.map((command) => (
+											<code>{command}</code>
+										))}
+									</div>
+								)}
+							</div>
+						))
+					}
+				</div>
+			</div>
+			<More href="plugins">看全部插件</More>
 		</div>
 	</section>
 
-	<Fragment slot="footer">
-		<h2>明天，让她来你这里上班</h2>
-		<p>开源，免费，部署在你自己的服务器上。</p>
-		<a class="btn" href={url("docs/operations.html")}>开始部署</a>
-	</Fragment>
+	<section class="begin" data-tone="light">
+		<div class="wrap">
+			<h2 class="big">从哪里开始</h2>
+			<div class="rows">
+				{START.map(({ href, title, text }) => <a href={url(href)}><b>{title}</b><span>{text}</span><Icon size={28} /></a>)}
+			</div>
+		</div>
+	</section>
+
+	<section class="end" data-tone="dark" data-clear data-rise>
+		<Pic
+			name="end"
+			narrow="end-phone"
+			alt="深夜的小镇屋顶，莫芙靠着烟囱、盖着毯子睡着了"
+			width={1920}
+			sizes="max(100vw, 178vh)"
+		/>
+		<div class="wrap">
+			<div>
+				<h2>今晚就能<br />让她上班</h2>
+				<p>一个容器，数据留在你自己的服务器上。</p>
+				<div class="code"><pre><code>{DOCKER}</code></pre></div>
+				<div class="row">
+					<button class="btn" type="button" data-copy={DOCKER}>复制命令</button>
+					<More href="docs/operations">部署说明</More>
+				</div>
+			</div>
+		</div>
+	</section>
 	<script>
 		import "../scripts/home.ts";
 	</script>
-</Base>
+</Story>

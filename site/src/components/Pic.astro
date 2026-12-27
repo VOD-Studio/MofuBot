@@ -1,5 +1,5 @@
 ---
-import { Image } from "astro:assets";
+import { getImage, Image } from "astro:assets";
 import type { ImageMetadata } from "astro";
 import type { HTMLAttributes } from "astro/types";
 import { url } from "../lib/site.ts";
@@ -16,20 +16,31 @@ interface Props extends Omit<HTMLAttributes<"img">, "src"> {
 	height?: number;
 	/** 显示的宽度，用来挑选下载哪一张。省略时，屏幕放得下就按 width 算 */
 	sizes?: string;
+	/** 窄屏上换成另一张大图，用在一张图两种构图的地方 */
+	narrow?: string;
 }
-const { name, alt = "", loading = "lazy", sizes, width, height, ...rest } = Astro.props;
+const { name, alt = "", loading = "lazy", sizes, width, height, narrow, ...rest } = Astro.props;
 const files = import.meta.glob<ImageMetadata>("../img/*.webp", { eager: true, import: "default" });
 const file = files[`../img/${name}.webp`];
+const portrait = narrow && files[`../img/${narrow}.webp`];
+if (narrow && !portrait) throw new Error(`src/img 里没有 ${narrow}.webp`);
+const widths = (image: ImageMetadata) => [480, 960, 1440, 1920].filter((w) => w < image.width).concat(image.width);
+const small =
+	portrait &&
+	(await getImage({ src: portrait, format: "avif", quality: 55, widths: widths(portrait), sizes: "max(100vw, 57vh)" }));
+const Wrap = small ? "picture" : Fragment;
 const shown = sizes ?? `(max-width: ${width}px) 100vw, ${width}px`;
 ---
 
 {
 	file ? (
+		<Wrap>
+			{small && <source media="(max-width: 860px)" type="image/avif" srcset={small.srcSet.attribute} sizes={small.attributes.sizes} />}
 		<Image
 			src={file}
 			format="avif"
 			quality={55}
-			widths={[480, 960, 1440, 1920].filter((w) => w < file.width).concat(file.width)}
+			widths={widths(file)}
 			sizes={loading === "lazy" ? `auto, ${shown}` : shown}
 			{alt}
 			{loading}
@@ -37,6 +48,7 @@ const shown = sizes ?? `(max-width: ${width}px) 100vw, ${width}px`;
 			height={Math.round((width * file.height) / file.width)}
 			{...rest}
 		/>
+		</Wrap>
 	) : (
 		<img src={url(`img/${name}.webp`)} {alt} {loading} {width} {height} {...rest} />
 	)
