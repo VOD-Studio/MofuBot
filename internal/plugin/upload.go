@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -50,10 +51,15 @@ func (m *Manager) Upload(ctx context.Context, instance string, v plugin.Viewer, 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return plugin.Upload{}, err
 	}
-	m.sweep(dir)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return plugin.Upload{}, err
+	}
+	defer root.Close()
+	sweep(root)
 	out := plugin.Upload{ID: store.NewID("file"), Name: plainName(name)}
-	out.Path = filepath.Join(dir, out.ID+plainExt(out.Name))
-	f, err := os.OpenFile(out.Path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- 文件名由编号组成
+	file := out.ID + plainExt(out.Name)
+	f, err := root.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return plugin.Upload{}, err
 	}
@@ -62,8 +68,9 @@ func (m *Manager) Upload(ctx context.Context, instance string, v plugin.Viewer, 
 		err = refusal(fmt.Sprintf("文件最大 %d MB", MaxUpload>>20))
 	}
 	if err != nil {
-		return plugin.Upload{}, errors.Join(err, os.Remove(out.Path))
+		return plugin.Upload{}, errors.Join(err, root.Remove(file))
 	}
+	out.Path = filepath.Join(dir, file)
 	m.mu.Lock()
 	s.files = append(s.files, out)
 	m.mu.Unlock()
@@ -85,11 +92,11 @@ func (s *screen) uploaded(form map[string]any) (out []plugin.Upload) {
 }
 
 // sweep 删掉一天前传的。
-func (m *Manager) sweep(dir string) {
-	entries, _ := os.ReadDir(dir)
+func sweep(root *os.Root) {
+	entries, _ := fs.ReadDir(root.FS(), ".")
 	for _, e := range entries {
 		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > keepUpload {
-			_ = os.Remove(filepath.Join(dir, e.Name()))
+			_ = root.Remove(e.Name())
 		}
 	}
 }
