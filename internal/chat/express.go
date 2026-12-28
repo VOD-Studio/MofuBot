@@ -108,23 +108,11 @@ func (t transcript) express(text string, split bool) []segment {
 			out = append(out, segment{text: t.mention(part)})
 		}
 	}
-	if fresh := slices.DeleteFunc(slices.Clone(out), func(v segment) bool { return t.repeated(v.text) }); len(fresh) > 0 {
-		out = fresh
-	}
+	// 在组织回复时避免套话。这里不能按旧消息删段，否则更正通知、逐字复述都会丢项。
 	if len(out) > 0 {
 		out[0].replyTo = replyTo
 	}
 	return out
-}
-
-// repeatedAfter 以上的话原样再说一遍才算重复，“好的”这样的短句不算。
-const repeatedAfter = 6
-
-// repeated 判断是不是它在这段聊天里说过的原话。
-func (t transcript) repeated(text string) bool {
-	return utf8.RuneCountInString(text) >= repeatedAfter && slices.ContainsFunc(t.messages, func(m Message) bool {
-		return m.Sender.Self && strings.Contains(m.Text, text)
-	})
 }
 
 // mention 把“@名字”换成协议中的写法，只识别聊天记录里出现过的人。
