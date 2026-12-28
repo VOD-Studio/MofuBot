@@ -175,6 +175,122 @@ func splitText(text string) []string {
 	return paragraphs
 }
 
+// capChatSegments 把超出单条安全上限的段拆成多段，跨段时自动闭合再重开围栏代码块，避免被站点长度上限拒收。
+func capChatSegments(segments []segment, limit int) []segment {
+	if limit <= 0 || len(segments) == 0 {
+		return segments
+	}
+	var out []segment
+	for _, seg := range segments {
+		if utf8.RuneCountInString(seg.text) <= limit {
+			out = append(out, seg)
+			continue
+		}
+		for i, chunk := range splitLongChat(seg.text, limit) {
+			replyTo := ""
+			if i == 0 {
+				replyTo = seg.replyTo
+			}
+			out = append(out, segment{text: chunk, replyTo: replyTo})
+		}
+	}
+	return out
+}
+
+// splitLongChat 按 limit 个字符切分长文本，尽量在换行处断开，并在跨段时维持 ``` 代码块完整。
+func splitLongChat(text string, limit int) []string {
+	if limit <= 0 || utf8.RuneCountInString(text) <= limit {
+		return []string{text}
+	}
+	const fenceClose = "\n```"
+	var out []string
+	var cur strings.Builder
+	curRunes := 0
+	openFence := "" // 非空表示当前处于未闭合代码块内，记录围栏起始行（如 "```html"）
+
+	flush := func() {
+		chunk := strings.TrimSpace(cur.String())
+		if chunk == "" {
+			cur.Reset()
+			curRunes = 0
+			return
+		}
+		if openFence != "" {
+			chunk += fenceClose
+		}
+		out = append(out, chunk)
+		cur.Reset()
+		curRunes = 0
+		if openFence != "" {
+			cur.WriteString(openFence)
+			curRunes = utf8.RuneCountInString(openFence)
+		}
+	}
+
+	reserve := func() int {
+		if openFence != "" {
+			return len(fenceClose)
+		}
+		return 0
+	}
+
+	lines := strings.Split(text, "\n")
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		isFence := strings.HasPrefix(trimmed, "```")
+		lineRunes := utf8.RuneCountInString(line)
+
+		// 单行本身就超限时硬切，保证每片严格 <= limit。
+		maxLine := max(limit-reserve()-16, 64)
+		if lineRunes > maxLine {
+			if curRunes > 0 && !(openFence != "" && curRunes == utf8.RuneCountInString(openFence)) {
+				flush()
+			}
+			rs := []rune(line)
+			for len(rs) > 0 {
+				avail := max(limit-curRunes-reserve()-1, 32)
+				take := min(len(rs), avail)
+				if curRunes > 0 {
+					cur.WriteByte('\n')
+					curRunes++
+				}
+				cur.WriteString(string(rs[:take]))
+				curRunes += take
+				rs = rs[take:]
+				if len(rs) > 0 {
+					flush()
+				}
+			}
+			continue
+		}
+
+		need := lineRunes
+		if curRunes > 0 {
+			need++ // '\n'
+		}
+		if curRunes > 0 && curRunes+need+reserve() > limit {
+			flush()
+		}
+		if curRunes > 0 {
+			cur.WriteByte('\n')
+			curRunes++
+		}
+		cur.WriteString(line)
+		curRunes += lineRunes
+		if isFence {
+			if openFence == "" {
+				openFence = trimmed
+			} else {
+				openFence = ""
+			}
+		}
+	}
+	if chunk := strings.TrimSpace(cur.String()); chunk != "" && chunk != openFence {
+		out = append(out, chunk)
+	}
+	return out
+}
+
 const minSentence = 5
 
 func sentences(text string) []string {

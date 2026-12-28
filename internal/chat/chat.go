@@ -1039,25 +1039,47 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 		situation = about + "\n" + situation
 	}
 	var functions []protocol.Function
+	askerMessageID := messages[target-1].ID
 	if level == called && !report && !room.Comments {
 		if !config.Chat.AdminsOnly || messages[target-1].Sender.Admin {
-			functions = l.offered(messages[target-1].ID)
+			functions = l.offered(askerMessageID)
+			if len(functions) == 0 && len(why.calls) > 1 {
+				for _, idx := range slices.Backward(why.calls) {
+					if fns := l.offered(messages[idx-1].ID); len(fns) > 0 {
+						functions = fns
+						askerMessageID = messages[idx-1].ID
+						break
+					}
+				}
+			}
 		}
 		if actions || len(functions) > 0 {
-			asker = &protocol.ChatAsker{RoomID: roomID, MessageID: messages[target-1].ID}
+			asker = &protocol.ChatAsker{RoomID: roomID, MessageID: askerMessageID}
 		}
 		situation += offered(functions)
 	}
 	messageID := ""
 	if level == called && !report {
-		messageID = messages[target-1].ID
+		messageID = askerMessageID
 	}
 	var watch func([]protocol.Step, string)
 	if d != nil {
 		clean := cleaner(config.Chat, t)
 		watch = func(steps []protocol.Step, text string) { d.update(config, clean, steps, text) }
 	}
-	said, err := s.Assistant.Speak(ctx, assistant.Speech{Site: current, RoomID: roomID, MessageID: messageID, Watch: watch, Persona: &p, Mood: moodKey, Speaker: s.speaker(ctx, roomID, messages[target-1].Sender.ID, messages[target-1].Sender.Name), Rules: rules(*room, config, actions) + emojiRules(emojis), Situation: situation + s.elsewhere(ctx, current.ID, *room, config) + s.recall(ctx, current.ID, *room, config, messages, target) + s.lookBack(ctx, current.ID, *room, config, messages, target) + s.learned(ctx, current.ID, *room, config.Chat, messages) + memeIdeas(*room, messages), Text: request(messages, why.calls, target), Called: level == called && !report,
+	// 将补充背景（别的群、长期记忆、旧消息、词典、梗）放在当前对话与点名要求之前，避免稀释对触发句的注意力。
+	background := strings.TrimSpace(strings.Join([]string{
+		strings.TrimSpace(s.elsewhere(ctx, current.ID, *room, config)),
+		strings.TrimSpace(s.recall(ctx, current.ID, *room, config, messages, target)),
+		strings.TrimSpace(s.lookBack(ctx, current.ID, *room, config, messages, target)),
+		strings.TrimSpace(s.learned(ctx, current.ID, *room, config.Chat, messages)),
+		strings.TrimSpace(memeIdeas(*room, messages)),
+	}, "\n"))
+	fullSituation := situation
+	if background != "" {
+		fullSituation = background + "\n\n" + situation
+	}
+	said, err := s.Assistant.Speak(ctx, assistant.Speech{Site: current, RoomID: roomID, MessageID: messageID, Watch: watch, Persona: &p, Mood: moodKey, Speaker: s.speaker(ctx, roomID, messages[target-1].Sender.ID, messages[target-1].Sender.Name), Rules: rules(*room, config, actions) + emojiRules(emojis), Situation: fullSituation, Text: request(messages, why.calls, target), Called: level == called && !report,
 		Direct: room.Direct, Comments: room.Comments, Scene: scene, TurnEmotion: turnEmotion,
 		VoiceBias: beh.VoiceBias, VoiceCues: beh.VoiceCues, BehaviorNotes: behaviorNotes, LengthHint: beh.LengthHint,
 		Note: func(p persona.Persona) string {
@@ -1219,7 +1241,7 @@ func (s *Service) deliver(ctx context.Context, siteID string, room Room, config 
 		said.Text = strings.ReplaceAll(said.Text, voiceOnly, "")
 	}
 	shown, whole := d.shown()
-	segments := t.express(said.Text, config.Split && !whole)
+	segments := capChatSegments(t.express(said.Text, config.Split && !whole), maxChatPiece)
 	if len(segments) == 0 && (said.Voice == nil && said.Sticker == "" && len(said.Pictures) == 0 && len(said.Files) == 0 && len(said.Cards) == 0 || strings.Contains(said.Text, silence)) {
 		return passed, nil
 	}
