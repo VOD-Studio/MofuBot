@@ -63,7 +63,7 @@ export function PersonaStickerGroups({ value, onChange }: { value: string[]; onC
 								onClick={() => toggle(opt.id)}
 								className={cn(
 									"min-h-9 rounded-2xl px-3.5 py-1.5 text-sm transition-colors",
-									picked ? "bg-sky-deep text-plum" : "bg-off text-mut hover:bg-sky/50",
+									picked ? "bg-sky-deep text-[#43355f]" : "bg-off text-mut hover:bg-sky/50",
 								)}
 							>
 								{opt.title}

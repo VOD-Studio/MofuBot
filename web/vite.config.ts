@@ -1,6 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
 import { translate } from "./messages.ts";
+import { rounded } from "./rounded.ts";
 import { ICONS } from "./src/admin/shared/ui/icons.ts";
 
 /** 字体包同时带有 woff2 和 woff，浏览器都支持前者，去掉后者可以让产物小一半 */
@@ -44,6 +45,16 @@ const fonted: Plugin = {
 	},
 };
 
+/** 后台、应用和 kit 的圆角都跟着 --round 变 */
+const scaled: Plugin = {
+	name: "scaled",
+	enforce: "post",
+	generateBundle(_, bundle) {
+		for (const file of Object.values(bundle))
+			if (file.type === "asset" && file.fileName.endsWith(".css")) file.source = rounded(String(file.source));
+	},
+};
+
 /** 插件用到的图标各写成一个文件，聊天窗口按名称去取，不用把整套图标带在脚本里 */
 const stickers: Plugin = {
 	name: "stickers",
@@ -81,7 +92,7 @@ const WIDGETS: Record<string, { outDir: string; entry: string; file: string }> =
 export default defineConfig(({ mode }) => ({
 	// 聊天窗口要嵌进别人的网页，用体积小的 Preact；后台用 React 和 shadcn/ui。
 	esbuild: { jsx: "automatic", jsxImportSource: WIDGETS[mode] ? "preact" : "react" },
-	plugins: WIDGETS[mode] ? [] : [localized, woff2Only, early, fonted, stickers, tailwindcss()],
+	plugins: WIDGETS[mode] ? [] : [localized, woff2Only, early, fonted, scaled, stickers, tailwindcss()],
 	base: "./",
 	publicDir: WIDGETS[mode] ? false : "public",
 	build: WIDGETS[mode]
