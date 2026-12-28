@@ -1695,7 +1695,8 @@
 		"诊断": "Diagnostics",
 		"重启 {0} 次": "{0} {0|restart|restarts}",
 		"最近错误": "Recent errors",
-		"持久化保存在插件数据目录中，重启后仍可排查。": "Persisted in the plugin data directory so errors remain visible after restarts."
+		"持久化保存在插件数据目录中，重启后仍可排查。": "Persisted in the plugin data directory so errors remain visible after restarts.",
+		"睡觉时不理会群里普通 @": "Ignore non-admin group @ mentions while sleeping"
 	},
 	"server": {
 		"占用的内存超过了 {0} MB，已经停下": "It used more than {0} MB of memory and was stopped",

@@ -55,6 +55,8 @@ export interface ChatSettings {
 	learn_exclude: string[];
 	/** 只有网站管理员能叫它做网站随消息提供的事 */
 	admins_only: boolean;
+	/** 角色睡觉等软沉默期间不理会群里普通用户的 @ 提及 */
+	sleep_dnd?: boolean;
 }
 export interface ChatRoom {
 	id: string;

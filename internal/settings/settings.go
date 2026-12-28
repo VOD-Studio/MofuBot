@@ -118,6 +118,8 @@ type Chat struct {
 	LearnExclude []string `json:"learn_exclude"`
 	// AdminsOnly 为真时，群里只有网站管理员能叫它做网站随消息提供的事，例如移出成员。其他人能不能叫由网站核对。
 	AdminsOnly bool `json:"admins_only"`
+	// SleepDND 为真时，角色处于插件报告的软沉默（例如睡觉）期间不回应群里普通用户的 @ 提及；私聊与管理员始终不受影响。
+	SleepDND bool `json:"sleep_dnd,omitempty"`
 }
 
 // Blocked 判断文本是否含有屏蔽词，不区分大小写。

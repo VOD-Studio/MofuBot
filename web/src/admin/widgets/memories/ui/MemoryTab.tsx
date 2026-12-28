@@ -44,6 +44,11 @@ export function MemoryTab({ base, places }: { base: string; places: string[] }) 
 						<Check label="长话分成几条说" value={value.split} onChange={(split) => patch({ split })} />
 						<Check label="像打字一样停顿" value={value.typing} onChange={(typing) => patch({ typing })} />
 						<Check label="各个群共用说法" value={value.share_learned} onChange={(share_learned) => patch({ share_learned })} />
+						<Check
+							label="睡觉时不理会群里普通 @"
+							value={Boolean(value.sleep_dnd)}
+							onChange={(sleep_dnd) => patch({ sleep_dnd })}
+						/>
 					</div>
 					<Percent label="主动聊天" value={value.frequency} onChange={(frequency) => patch({ frequency })} />
 					<Percent label="打错字" step={0.01} value={value.typo_chance} onChange={(typo_chance) => patch({ typo_chance })} />

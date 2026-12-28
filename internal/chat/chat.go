@@ -913,6 +913,25 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	}
 	// report 表示只是来告诉对方代办的结果，这时没有新的要求，不能再提出操作。
 	report := !why.called && len(why.decided) > 0
+	if level == called && !report && !room.Comments && !room.Direct && config.Chat.SleepDND && beh.Silence != nil && beh.Silence.Mode == "soft" {
+		calledByAdmin := false
+		if msgs, err := s.recent(ctx, current.ID, roomID, contextMessages); err == nil {
+			for _, m := range msgs {
+				if slices.Contains(calls, m.ID) && m.Sender.Admin {
+					calledByAdmin = true
+					break
+				}
+			}
+		}
+		if !calledByAdmin {
+			whyWake := "正在休息"
+			if beh.Silence.Reason != "" {
+				whyWake = beh.Silence.Reason
+			}
+			l.look(Look{At: now, Spoke: false, Why: clip("睡眠免打扰："+whyWake, 40), Source: beh.Silence.Source, Reasons: beh.Reasons})
+			return passed, nil
+		}
+	}
 	if level == called && report {
 		calls = []string{why.decided[len(why.decided)-1].MessageID}
 	}
