@@ -20,6 +20,7 @@ var (
 		plugin.FeatureState, plugin.FeatureBehavior, plugin.FeatureVoice,
 		plugin.FeatureEvents, plugin.FeatureSchedule, plugin.FeatureNotify, plugin.FeatureServices,
 		plugin.FeatureBackground, plugin.FeatureHealth,
+		plugin.FeatureChat, plugin.FeatureModeration,
 	}
 	// basics 是没有写权限的插件能用的，它们在有权限声明之前就可以用。
 	basics = []string{plugin.PermissionModels, plugin.PermissionSearch, plugin.PermissionRender}
@@ -29,6 +30,7 @@ var (
 		plugin.PermissionVoiceDirect,
 		plugin.PermissionEventsLifecycle, plugin.PermissionEventsChat,
 		plugin.PermissionSchedule, plugin.PermissionNotify, plugin.PermissionServiceCall,
+		plugin.PermissionChatRead, plugin.PermissionChatSend, plugin.PermissionChatModerate,
 	}, basics...)
 	// needs 是各个方法需要的权限。
 	needs = map[string]string{
@@ -49,6 +51,14 @@ var (
 		plugin.MethodHostNotifyUnsubscribe: plugin.PermissionNotify,
 		plugin.MethodHostNotifyPublish:     plugin.PermissionNotify,
 		plugin.MethodHostNotifyOptOut:      plugin.PermissionNotify,
+		plugin.MethodHostChatRooms:         plugin.PermissionChatRead,
+		plugin.MethodHostChatPeople:        plugin.PermissionChatRead,
+		plugin.MethodHostChatMessages:      plugin.PermissionChatRead,
+		plugin.MethodHostChatMedia:         plugin.PermissionChatRead,
+		plugin.MethodHostChatSend:          plugin.PermissionChatSend,
+		plugin.MethodHostChatEdit:          plugin.PermissionChatSend,
+		plugin.MethodHostChatDelete:        plugin.PermissionChatSend,
+		plugin.MethodHostChatModerate:      plugin.PermissionChatModerate,
 	}
 )
 
@@ -156,6 +166,9 @@ func (m *Manager) beginCall(id string, out plugin.Scope, moodKey string) (_ plug
 func (m *Manager) beginExtended(id string, out plugin.Scope, moodKey string, meta callMeta) (_ plugin.Scope, end func()) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if i := m.items[id]; i == nil || !slices.Contains(granted(i.manifest, i.settings.Granted), plugin.PermissionChatRead) {
+		out.Message = nil
+	}
 	m.next++
 	// 编号带上插件的标识，别的插件拿去也用不了。
 	key := fmt.Sprintf("%s/%d", id, m.next)

@@ -151,6 +151,8 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		})
 	}
 	rooms.Outlet, painter.Outlet = platforms, platforms
+	rooms.Watcher, plugins.Rooms, plugins.History = plugins, platforms, rooms.History
+	platforms.Tap, platforms.Moved = plugins.Pressed, plugins.Moved
 	apps := &portal.Service{Sites: sites, Broker: calls, Platforms: platforms, Plugins: plugins, Address: cfg.PublicURL}
 	plugins.Link, platforms.Resume = apps.Link, apps.Resume
 	plugins.Delivery = &pluginDelivery{sites: sites, settings: siteSettings, rooms: rooms, bot: bot}
