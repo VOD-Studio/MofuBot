@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/VOD-Studio/mofubot/protocol"
+	"github.com/VOD-Studio/mofubot/sdk/plugin"
 
 	"github.com/VOD-Studio/mofubot/internal/outbound"
 )
@@ -48,10 +49,14 @@ type abilities struct {
 type host struct {
 	// ready 在连上之后调用。name 是平台上的账号，hint 提醒管理员还需要处理的事。
 	ready func(name, hint string)
-	// receive 转交一条消息。返回错误时消息没有保存，应稍后重新领取。
-	receive func(ctx context.Context, in protocol.ChatIncoming) error
+	// receive 转交一条消息。返回错误时消息没有保存，应稍后重新领取。full 是给插件看的完整内容，平台不提供时为空，编号都用平台自己的写法。
+	receive func(ctx context.Context, in protocol.ChatIncoming, full *plugin.ChatMessage) error
 	// press 在有人点了 button.Data 不为空的按钮后调用。handle 是他在平台上的用户名。
 	press func(ctx context.Context, room, person, handle, data string) error
+	// tap 在有人点了插件发出的按钮后调用，返回要告诉他的话。
+	tap func(ctx context.Context, room, message string, person plugin.ChatPerson, data string) plugin.PressResult
+	// moved 在群成员有变化时调用，change 里的编号用平台自己的写法。
+	moved func(ctx context.Context, room string, change plugin.MemberParams)
 	// state 是上次用 save 保存的内容，第一次为空。
 	state json.RawMessage
 	save  func(state any)
@@ -79,8 +84,57 @@ type outgoing struct {
 	protocol.ChatOutgoing
 	// names 是文字里被 @ 的人的名字。
 	names map[string]string
-	// buttons 显示在文字下面，平台不支持时由 say 写成文字。
-	buttons []button
+	// buttons 是文字下面的几行按钮，平台不支持时由 say 写成文字。
+	buttons [][]button
+	// rich 表示文字里有 plugin.ChatStyle.Markdown 的写法，noPreview 不显示网址的预览。
+	rich, noPreview bool
+}
+
+// piece 是文字里要特别显示的一段，kind 为空时就是普通文字。
+type piece struct{ kind, text, value string }
+
+// richText 依次匹配转义、@、链接、加粗和代码。
+var richText = regexp.MustCompile("\\\\([\\\\`*\\[\\]<])|<@([^<>\\s]+)>|\\[((?:\\\\.|[^\\]\\\\\n])+)\\]\\((https://[^\\s()]+)\\)|\\*\\*((?:\\\\.|[^*\\\\\n])+)\\*\\*|`((?:\\\\.|[^`\\\\\n])+)`")
+
+var unescape = regexp.MustCompile("\\\\([\\\\`*\\[\\]<])")
+
+// pieces 把文字拆成几段。没有名字的 @ 去掉。
+func (o outgoing) pieces() (out []piece) {
+	pattern := mentioned
+	if o.rich {
+		pattern = richText
+	}
+	at := 0
+	for _, m := range pattern.FindAllStringSubmatchIndex(o.Text, -1) {
+		group := func(i int) string {
+			if 2*i+1 >= len(m) || m[2*i] < 0 {
+				return ""
+			}
+			return o.Text[m[2*i]:m[2*i+1]]
+		}
+		clean := func(i int) string { return unescape.ReplaceAllString(group(i), "$1") }
+		out = append(out, piece{text: o.Text[at:m[0]]})
+		at = m[1]
+		person := group(1)
+		if o.rich {
+			person = group(2)
+		}
+		switch {
+		case person != "":
+			if name := o.names[person]; name != "" {
+				out = append(out, piece{kind: "text_mention", text: "@" + name, value: person})
+			}
+		case group(1) != "":
+			out = append(out, piece{text: group(1)})
+		case group(4) != "":
+			out = append(out, piece{kind: "text_link", text: clean(3), value: group(4)})
+		case group(5) != "":
+			out = append(out, piece{kind: "bold", text: clean(5)})
+		case group(6) != "":
+			out = append(out, piece{kind: "code", text: clean(6)})
+		}
+	}
+	return append(out, piece{text: o.Text[at:]})
 }
 
 // button 点了以后打开 URL，或把 Data 交回来，只填其中一项。
@@ -93,12 +147,14 @@ var mentioned = regexp.MustCompile(`<@([^<>\s]+)>`)
 
 // plain 把 @ 写成名字，用于不能真正 @ 人的平台。
 func (o outgoing) plain() string {
-	return mentioned.ReplaceAllStringFunc(o.Text, func(v string) string {
-		if name := o.names[v[2:len(v)-1]]; name != "" {
-			return "@" + name
+	var b strings.Builder
+	for _, p := range o.pieces() {
+		b.WriteString(p.text)
+		if p.kind == "text_link" {
+			b.WriteString("（" + p.value + "）")
 		}
-		return ""
-	})
+	}
+	return b.String()
 }
 
 // permanentError 表示需要管理员处理的问题，不必频繁重试。

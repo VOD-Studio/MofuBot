@@ -28,6 +28,9 @@ const KNOWN: Record<string, Pick<Power, "icon" | "tone" | "title">> = {
 	"events.chat": { icon: "mail", tone: "peach", title: "接收聊天室的消息与回复事件" },
 	schedule: { icon: "clock", tone: "lemon", title: "在后台按计划定时运行任务" },
 	notify: { icon: "bell", tone: "pink", title: "向已绑定或订阅的对象发主动提醒" },
+	"chat.read": { icon: "mail", tone: "peach", title: "看聊天室里的每条消息、附件和谁进了群" },
+	"chat.send": { icon: "forward", tone: "sky", title: "在聊天平台的群和私聊里发消息" },
+	"chat.moderate": { icon: "lock", tone: "pink", title: "在群里删消息、禁言、踢人和封禁" },
 	"service.call": { icon: "server", tone: "mint", title: "调用其他插件公开的服务" },
 };
 /** 没有写权限的插件能用的 */

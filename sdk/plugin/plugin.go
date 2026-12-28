@@ -60,6 +60,13 @@ type Plugin struct {
 	Decide func(ctx context.Context, p DecideParams) (BehaviorAdvice, error)
 	// Voice 在语音合成前返回供应商无关的演绎建议，需要声明 voice.direct 权限。
 	Voice func(ctx context.Context, p VoiceParams) (VoiceAdvice, error)
+	// Message 在 MofuBot 理会聊天室里的一条消息之前先看到它，改过的消息也会来。最长 2 秒，慢的事放进 Host.Background。
+	// 需要 chat.read 权限。
+	Message func(ctx context.Context, p MessageParams) (MessageResult, error)
+	// Member 收到群成员的变化，MofuBot 是群管理员时才有。需要 chat.read 权限。
+	Member func(ctx context.Context, p MemberParams) error
+	// Press 在有人点了 Host.ChatSend 发出的按钮后执行，按钮不会自己消失。需要 chat.send 权限。
+	Press func(ctx context.Context, p PressParams) (PressResult, error)
 	// Events 声明插件订阅的异步事件名或前缀（如 "character.woken"、"plugin.rhythm.*"）。
 	Events []string
 	// OnEvent 处理宿主投递的异步事件。
@@ -78,7 +85,7 @@ type Host struct{ conn *rpc.Conn }
 // Generate 用后台配置的模型完成一次调用。
 func (h *Host) Generate(ctx context.Context, p HostGenerateParams) (string, error) {
 	var out Result
-	err := h.conn.Call(ctx, MethodHostGenerate, p, &out)
+	err := h.chat(ctx, MethodHostGenerate, p, &out)
 	return out.Text, err
 }
 
@@ -148,6 +155,15 @@ func (p *Plugin) capabilities() Capabilities {
 	}
 	if p.Voice != nil {
 		c.Hooks = append(c.Hooks, HookVoice)
+	}
+	if p.Message != nil {
+		c.Hooks = append(c.Hooks, HookMessage)
+	}
+	if p.Member != nil {
+		c.Hooks = append(c.Hooks, HookMember)
+	}
+	if p.Press != nil {
+		c.Hooks = append(c.Hooks, HookPress)
 	}
 	if p.OnEvent != nil && len(p.Events) > 0 {
 		c.Events = append([]string{}, p.Events...)
@@ -253,6 +269,33 @@ func (p *Plugin) handle(ctx context.Context, h *Host, method string, raw json.Ra
 			return nil, err
 		}
 		return p.Voice(during(ctx, in.Scope), in)
+	case MethodMessage:
+		if p.Message == nil {
+			return nil, notFound("钩子", HookMessage)
+		}
+		in, err := decode[MessageParams](raw)
+		if err != nil {
+			return nil, err
+		}
+		return p.Message(during(ctx, in.Scope), in)
+	case MethodMember:
+		if p.Member == nil {
+			return nil, notFound("钩子", HookMember)
+		}
+		in, err := decode[MemberParams](raw)
+		if err != nil {
+			return nil, err
+		}
+		return struct{}{}, p.Member(during(ctx, in.Scope), in)
+	case MethodPress:
+		if p.Press == nil {
+			return nil, notFound("钩子", HookPress)
+		}
+		in, err := decode[PressParams](raw)
+		if err != nil {
+			return nil, err
+		}
+		return p.Press(during(ctx, in.Scope), in)
 	case MethodEventDeliver:
 		if p.OnEvent == nil {
 			return nil, notFound("方法", MethodEventDeliver)

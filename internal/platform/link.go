@@ -371,7 +371,11 @@ func (s *Service) say(ctx context.Context, r *running, in protocol.ChatIncoming,
 		}
 		buttons = nil
 	}
-	if _, err := r.adapter.send(ctx, outgoing{ChatOutgoing: protocol.ChatOutgoing{ID: store.NewID("chat"), RoomID: in.Room.ID, Text: text, ReplyTo: in.Message.ID}, buttons: buttons}); err != nil {
+	var rows [][]button
+	if len(buttons) > 0 {
+		rows = [][]button{buttons}
+	}
+	if _, err := r.adapter.send(ctx, outgoing{ChatOutgoing: protocol.ChatOutgoing{ID: store.NewID("chat"), RoomID: in.Room.ID, Text: text, ReplyTo: in.Message.ID}, buttons: rows}); err != nil {
 		slog.Warn("平台消息没有送出", "error", err)
 	}
 }

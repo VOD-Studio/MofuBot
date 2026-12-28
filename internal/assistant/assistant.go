@@ -26,6 +26,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/site"
 	"github.com/VOD-Studio/mofubot/internal/store"
 	"github.com/VOD-Studio/mofubot/protocol"
+	"github.com/VOD-Studio/mofubot/sdk/plugin"
 )
 
 const (
@@ -104,6 +105,8 @@ type Scope struct {
 	MoodKey string
 	// MessageID 是聊天室里正在回应的消息，没有明确回应谁时为空。
 	MessageID string
+	// Message 是聊天室里引起这次调用的消息，只交给有权限看的插件。
+	Message *plugin.ChatMessage
 	// Speaker 是聊天室里正在回应的人，窗口里为空，看 Owner 即可。
 	Speaker Speaker
 	// AddPicture 让回答附带一张生成的图片，当前场景不能发图时为空。

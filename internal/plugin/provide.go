@@ -72,6 +72,7 @@ func ScopeOf(s assistant.Scope) plugin.Scope {
 		Room: s.Room, RoomID: s.RoomID, Direct: s.Direct, Comments: s.Comments,
 		Scene: s.Scene, Text: s.Text, CleanText: cmp.Or(s.CleanText, assistant.CleanText(s.Text)), Lang: s.Lang,
 	}
+	out.Message = s.Message
 	out.Speaker, out.UserName = s.Speaker.ID, s.Speaker.Name
 	if !s.Room {
 		out.Speaker = s.Owner
@@ -94,6 +95,7 @@ func (a active) call(ctx context.Context, timeout time.Duration, method string, 
 
 // run 执行工具或命令，并把失败转换为可以展示的说明。
 func (a active) run(ctx context.Context, s assistant.Scope, method string, params func(plugin.Scope) any) (string, error) {
+	s = a.manager.source(ctx, a.id, s)
 	who, end := a.manager.beginCall(a.id, ScopeOf(s), s.MoodKey)
 	defer end()
 	var out plugin.Result

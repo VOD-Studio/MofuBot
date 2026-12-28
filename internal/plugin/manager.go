@@ -128,6 +128,9 @@ type Manager struct {
 	Link func(ctx context.Context, id string, u plugin.UIInfo, to plugin.Route, who plugin.Scope) (string, error)
 	// Memory 是一个插件最多占用的内存，单位 MB，0 表示不限。
 	Memory int
+	// Rooms 是聊天平台上的聊天室，History 读取聊过的话，没有接入时为空。
+	Rooms   Rooms
+	History History
 	// Data 保存插件的数据。
 	Data *pluginstore.Store
 
@@ -862,6 +865,9 @@ func (m *Manager) serve(ctx context.Context, i *instance, method string, raw jso
 		if err := json.Unmarshal(raw, &in); err != nil {
 			return nil, invalid(err)
 		}
+		if len(in.Images) > 0 {
+			return m.see(ctx, in)
+		}
 		resp, err := m.Models.Generate(ctx, models.Call{Task: models.TaskLight, SiteID: in.SiteID}, llm.Request{System: in.System, Messages: []llm.Message{llm.UserText(in.Prompt)}}, nil)
 		if err != nil {
 			return nil, err
@@ -942,6 +948,9 @@ func (m *Manager) serve(ctx context.Context, i *instance, method string, raw jso
 		return m.handleNotifyOptOut(ctx, i, raw)
 	case plugin.MethodHostServiceCall:
 		return m.handleServiceCall(ctx, i, raw)
+	case plugin.MethodHostChatRooms, plugin.MethodHostChatPeople, plugin.MethodHostChatMessages, plugin.MethodHostChatMedia,
+		plugin.MethodHostChatSend, plugin.MethodHostChatEdit, plugin.MethodHostChatDelete, plugin.MethodHostChatModerate:
+		return m.handleChat(ctx, i, method, raw)
 	}
 	return nil, &rpc.Error{Code: rpc.CodeMethodNotFound, Message: "不支持的方法 " + method}
 }

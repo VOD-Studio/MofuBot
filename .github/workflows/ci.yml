@@ -6,8 +6,6 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, edited]
-  # GITHUB_TOKEN 创建的 PR 不保证自动运行 CI。只允许派发到待发布分支。
-  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
@@ -178,7 +176,7 @@ jobs:
           docker logs mofubot
           exit 1
       - name: Rehearse both platforms and the release index locally
-        if: github.event_name != 'push'
+        if: github.event_name == 'pull_request'
         env:
           VERSION: ${{ needs.rules.outputs.version }}
         run: bash scripts/publish-rehearsal.sh
@@ -254,7 +252,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -262,7 +259,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-go
-      - name: Collect all unpublished changes and dispatch CI
+      - name: Collect all unpublished changes
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/release-pr.sh
