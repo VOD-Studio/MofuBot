@@ -340,7 +340,7 @@ func (r *run) toolbox(ctx context.Context, functions []protocol.Function) []Tool
 	tools := []Tool{
 		{
 			Name: toolSearch, Title: "查找站内内容", Icon: protocol.IconSearch, ReadOnly: true, External: true,
-			Description: "检索网站的公开内容。query 用关键词或一句话描述要找的内容；留空时按更新时间从新到旧列出。返回标题、地址和相关片段。",
+			Description: "检索网站的公开内容（文章、手记、项目、公告、系列、图集等）。query 用关键词或一句话描述要找的内容；留空时按更新时间从新到旧列出。要查实时接口数据（如统计、在线状态、歌单、用户资料等）请配合 mofu_find_functions 查找网站查询功能。",
 			Parameters:  schema(`{"type":"object","properties":{"query":{"type":"string"},"type":{"type":"string","description":"只看某类内容"},"tag":{"type":"string","description":"只看带某个标签的内容"},"limit":{"type":"integer","minimum":1,"maximum":20}}}`),
 			Subject:     "query",
 			Run:         r.search,
@@ -432,10 +432,14 @@ func (r *run) functionTool(f protocol.Function) Tool {
 }
 
 func (r *run) finder() Tool {
+	desc := "按用途查找网站提供的查询或操作功能（包括实时统计、歌单、状态、用户、文章等接口），返回名称、说明和参数结构。"
+	if groups := hiddenGroups(r.hidden); len(groups) > 0 {
+		desc += "可用分组：" + strings.Join(groups, "、") + "。"
+	}
 	return Tool{
 		Name: toolFindFunctions, Title: "查找功能", ReadOnly: true, Quiet: true,
-		Description: "按用途查找可以使用的功能，返回名称、说明和参数结构。",
-		Parameters:  schema(`{"type":"object","properties":{"query":{"type":"string","description":"想做的事，例如：给文章点赞"},"group":{"type":"string","description":"只在某个分组中查找"}},"required":["query"]}`),
+		Description: desc,
+		Parameters:  schema(`{"type":"object","properties":{"query":{"type":"string","description":"想查或想做的事，例如：查网站统计、查音乐歌单、查在线状态、给文章点赞"},"group":{"type":"string","description":"只在某个分组中查找"}},"required":["query"]}`),
 		Run: func(_ context.Context, args json.RawMessage) (string, error) {
 			var in struct{ Query, Group string }
 			if err := parse(args, &in); err != nil {
@@ -448,6 +452,22 @@ func (r *run) finder() Tool {
 			return toJSON(found)
 		},
 	}
+}
+
+func hiddenGroups(all []Tool) []string {
+	var groups []string
+	for _, t := range all {
+		g := strings.TrimSpace(t.Group)
+		if g == "" || slices.Contains(groups, g) {
+			continue
+		}
+		groups = append(groups, g)
+	}
+	slices.Sort(groups)
+	if len(groups) > 20 {
+		groups = groups[:20]
+	}
+	return groups
 }
 
 func (r *run) remember(title, address string) {
@@ -716,6 +736,9 @@ func findTools(all []Tool, query, group string) []toolView {
 			}
 		}
 		if score > 0 || (group != "" && len(terms) == 0) {
+			if t.ReadOnly {
+				score += 0.5
+			}
 			// 同分时更短的标题更贴切。
 			ranked = append(ranked, scored{t, score - float64(len([]rune(t.Title)))/100})
 		}
