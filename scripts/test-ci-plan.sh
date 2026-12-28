@@ -111,6 +111,61 @@ git commit -qm '跨目录移动'
 expect_plan '移动同时检查新旧目录' HEAD^ HEAD web cover
 expect_plan '反向比较同样考虑新旧目录' HEAD HEAD^ web cover
 
+# 在独立历史中重现发布 PR 误点 Update branch，再分别模拟三种合入结果。
+(
+  # shellcheck source=scripts/release-git.sh
+  source "$scripts/release-git.sh"
+  mkdir "$sandbox/release"
+  cd "$sandbox/release"
+  git init -q --template=
+  git config user.name 'CI 测试'
+  git config user.email ci@example.invalid
+  email='41898282+github-actions[bot]@users.noreply.github.com'
+  add_files changes/first.md
+  base=$(git rev-parse HEAD)
+  mkdir changelog
+  git mv changes changelog/0.2.35
+  tree=$(git write-tree)
+  head=$(git -c user.email="$email" commit-tree "$tree" -p "$base" -m 'chore(release): 发布 v0.2.35')
+  snapshot=$(git show -s --format='%P %T' "$head")
+  merge=$(git commit-tree "$tree" -p "$base" -p "$head" -m '合并')
+  squash=$(git commit-tree "$tree" -p "$base" -m '压缩')
+  rebase=$(git commit-tree "$tree" -p "$base" -m '变基')
+  verify_release_merge pull_request "$base" "$head" "$merge" "$snapshot"
+  for result in "$merge" "$squash" "$rebase"; do
+    verify_release_merge push "$base" "$head" "$result" "$snapshot"
+  done
+  if verify_release_merge pull_request "$base" "$head" "$squash" "$snapshot" ||
+     verify_release_merge push "$base" "$squash" "$merge" "$snapshot" ||
+     verify_release_merge push "$base" "$head" "$rebase" "$head $tree"; then
+    echo '错误地接受了单亲预合并、错误来源或过期归档。' >&2
+    exit 1
+  fi
+
+  git read-tree --reset -u "$base"
+  add_files changes/second.md
+  main=$(git rev-parse HEAD)
+  synced_tree=$(git -c merge.directoryRenames=false merge-tree --write-tree "$head" "$main")
+  sync=$(git commit-tree "$synced_tree" -p "$head" -p "$main" -m '同步主线')
+  can_refresh_release "$head" "$main" "$email"
+  can_refresh_release "$sync" "$main" "$email"
+  git read-tree --reset -u "$sync"
+  printf '手工修改\\n' >> changelog/0.2.35/first.md
+  git add changelog
+  changed=$(git write-tree)
+  manual=$(git commit-tree "$changed" -p "$sync" -m '保留人工修改')
+  mixed=$(git commit-tree "$changed" -p "$head" -p "$main" -m '同步时修改')
+  forged=$(git -c user.email="$email" commit-tree "$changed" -p "$base" -m 'chore(release): 发布 v0.2.35')
+  if can_refresh_release "$manual" "$main" "$email" ||
+     can_refresh_release "$mixed" "$main" "$email" ||
+     can_refresh_release "$forged" "$main" "$email" ||
+     can_refresh_release "$sync" "$base" "$email" ||
+     verify_release_merge push "$base" "$head" "$forged" "$snapshot"; then
+    echo '不得覆盖人工改动、引入主线外的提交或发布不一致的树。' >&2
+    exit 1
+  fi
+)
+
 # 提交仍存在但树不可读时，不能按空差异跳过检查。
 tree=$(git rev-parse 'HEAD^{tree}')
 mv -- ".git/objects/${tree:0:2}/${tree:2}" "$sandbox/损坏的树"

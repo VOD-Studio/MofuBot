@@ -30,7 +30,7 @@ func repository(t *testing.T) {
 	t.Setenv("GIT_AUTHOR_EMAIL", "ci@example.invalid")
 	t.Setenv("GIT_COMMITTER_NAME", "CI")
 	t.Setenv("GIT_COMMITTER_EMAIL", "ci@example.invalid")
-	for _, key := range []string{"BUMP", "KIND", "NAME", "TEXT"} {
+	for _, key := range []string{"BUMP", "KIND", "NAME", "TEXT", "SQUASH_TITLE"} {
 		t.Setenv(key, "")
 	}
 	gitOK(t, "init", "--quiet", "--template=", "-b", "main")
@@ -186,6 +186,26 @@ func TestEmptyAndNonProductChangesDoNotRelease(t *testing.T) {
 		writeNote(t, path, "内容")
 		commit(t, title)
 	}
+	runOK(t, "", "--check", "baseline")
+}
+
+func TestSquashTitleUsesProductDiff(t *testing.T) {
+	repository(t)
+	t.Setenv("SQUASH_TITLE", "feat(web): 支持试听")
+	writeNote(t, "site/page.astro", "说明")
+	commit(t, "docs: 补齐说明")
+	runOK(t, "", "--check", "baseline")
+
+	writeNote(t, "web/voice.ts", "export const listen = true;")
+	commit(t, "refactor(web): 接入试听")
+	reject(t, "更新说明", "--check", "baseline")
+	writeNote(t, "changes/"+voice, voiceNote)
+	runOK(t, "", "--check", "baseline")
+	t.Setenv("SQUASH_TITLE", "feat(web)!: 改用新的接入格式")
+	reject(t, "升级提醒", "--check", "baseline")
+
+	remove(t, "web/voice.ts")
+	commit(t, "refactor(web): 移除试听入口")
 	runOK(t, "", "--check", "baseline")
 }
 
