@@ -17,6 +17,8 @@ const (
 	draftEvery = 800 * time.Millisecond
 	// longReply 以上的回答边写边显示，短的写完再分成几条发。
 	longReply = 80
+	// maxChatPiece 是单条网站聊天消息的安全上限（字符），超长内容拆成多条发送，避免被站点单条上限拒收。
+	maxChatPiece = 9000
 )
 
 // draft 是正在生成、已经显示在聊天室里的一条发言。被新消息打断后重新组织时继续用同一条。
@@ -49,7 +51,12 @@ func (d *draft) update(config settings.Settings, clean func(string) string, step
 	d.steps = steps
 	d.text = ""
 	if config.Stream && (d.streamed || utf8.RuneCountInString(text) >= longReply || strings.Contains(text, "```")) {
-		if d.text = clean(text); d.text != "" {
+		if cleaned := clean(text); cleaned != "" {
+			if utf8.RuneCountInString(cleaned) > maxChatPiece {
+				parts := splitLongChat(cleaned, maxChatPiece)
+				cleaned = parts[0]
+			}
+			d.text = cleaned
 			d.streamed = true
 		}
 	}

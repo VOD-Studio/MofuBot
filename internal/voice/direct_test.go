@@ -220,3 +220,23 @@ func TestVoiceTracesRingBuffer(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildDirectionShortSingAndHum(t *testing.T) {
+	svc := &Service{now: func() time.Time { return time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC) }}
+	scope := assistant.Scope{
+		SiteID:    "site-1",
+		Persona:   persona.Persona{ID: "p1", Name: "莫芙", Voice: "清亮少女音"},
+		Text:      "唱两句生日快乐给我听",
+		CleanText: "唱两句生日快乐给我听",
+	}
+	dir, tr := svc.buildDirection(t.Context(), scope, "祝你生日快乐，祝你生日快乐", mood.TurnEmotion{}, "short_sing")
+	if dir.Performance != "short_sing" || tr.Performance != "short_sing" {
+		t.Fatalf("期望 short_sing 演绎模式，实际 dir=%q trace=%q", dir.Performance, tr.Performance)
+	}
+	if len(dir.Events) != 0 {
+		t.Errorf("唱歌演绎模式不应额外叠加说话 cue 事件：%+v", dir.Events)
+	}
+	if got := clipRunes("一二三四五\n六七八九十", 7); got != "一二三四五" {
+		t.Errorf("clipRunes 应优先在换行处截断，实际 %q", got)
+	}
+}

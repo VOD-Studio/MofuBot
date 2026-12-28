@@ -812,10 +812,10 @@ func (r *run) addFile(ctx context.Context, name, mime string, data []byte) error
 
 var (
 	claimedFile = regexp.MustCompile(`(已|已经|发|附|传|导出|生成).{0,10}文件`)
-	wantsFile   = regexp.MustCompile(`发.{0,8}文件|导出|生成.{0,8}(文件|表格|清单|报告|文档|csv|json|md|txt|yaml)|(?i:\b(export|send|attach|download)\b.*\b(file|csv|json|md|txt)\b)`)
+	wantsFile   = regexp.MustCompile(`发.{0,8}(文件|附件|压缩包|网页|html|代码)|(做成|打包成|保存成|存成|作为).{0,6}(文件|附件|压缩包|zip|html)|导出|生成.{0,8}(文件|网页|html|代码|脚本|表格|清单|报告|文档|压缩包|csv|json|md|txt|yaml|zip)|(?i:\b(export|send|attach|download)\b.*\b(file|html|code|csv|json|md|txt|zip)\b)`)
 )
 
-// sendFileTool 让模型直接生成并发送文本/数据/代码文件。
+// sendFileTool 让模型直接生成并发送文本/网页/数据/代码文件，可选打包为 zip。
 func (r *run) sendFileTool() Tool {
 	if r.scope.AddFile == nil {
 		// 当前渠道不支持发文件时仍提供核对项，避免模型空口说“已经发了文件”。
@@ -830,12 +830,13 @@ func (r *run) sendFileTool() Tool {
 		Name: "mofu_send_file", Title: "发送文件", Icon: protocol.IconFile, Subject: "name",
 		Claim: claimedFile, Hint: wantsFile, Settles: true, Commits: true,
 		Regret:      "文件这次没发出去",
-		Description: "现场生成一份文本、Markdown、CSV、JSON、YAML、日志或代码文件并发给对方。适合导出整理好的资料、表格、清单、配置或长文档；常见文档和数据格式（如 .md、.txt、.csv、.json、.yaml、.log）兼容性最好。一次最多发送 4 个文件。",
-		Parameters:  schema(`{"type":"object","properties":{"name":{"type":"string","title":"文件名","description":"带扩展名的文件名，例如 report.md、data.csv、config.json"},"content":{"type":"string","title":"内容","description":"文件的完整文本内容"}},"required":["name","content"]}`),
+		Description: "现场生成一份网页（.html）、代码、Markdown、CSV、JSON、YAML、日志或文本文件并发给对方；对方要“发个文件/发个 html/做成附件发过来”时直接用它，不要只贴代码块。如果对方要压缩包，或网站不接收该扩展名，把 archive 设为 true 会自动打包成 .zip 发送。一次最多发送 4 个文件。",
+		Parameters:  schema(`{"type":"object","properties":{"name":{"type":"string","title":"文件名","description":"带扩展名的文件名，例如 page.html、report.md、data.csv、app.js"},"content":{"type":"string","title":"内容","description":"文件的完整文本内容"},"archive":{"type":"boolean","title":"打包为 zip","description":"可选：设为 true 时自动把该文件打包成同名 .zip 发送"}},"required":["name","content"]}`),
 		Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var in struct {
 				Name    string `json:"name"`
 				Content string `json:"content"`
+				Archive bool   `json:"archive"`
 			}
 			if err := parse(raw, &in); err != nil {
 				return "", err
@@ -848,6 +849,32 @@ func (r *run) sendFileTool() Tool {
 			if len(data) == 0 {
 				return "", toolError("文件内容不能为空")
 			}
+			if in.Archive {
+				entryName := name
+				if strings.EqualFold(path.Ext(entryName), ".zip") {
+					stem := strings.TrimSuffix(entryName, path.Ext(entryName))
+					switch {
+					case stem == "":
+						entryName = "file.txt"
+					case path.Ext(stem) != "":
+						entryName = stem
+					default:
+						entryName = stem + ".txt"
+					}
+				}
+				packed, err := packSingleZip(entryName, data)
+				if err != nil {
+					return "", toolError("打包 zip 失败：%v", err)
+				}
+				if !strings.EqualFold(path.Ext(name), ".zip") {
+					stem := strings.TrimSuffix(name, path.Ext(name))
+					if stem == "" {
+						stem = name
+					}
+					name = protocol.CleanFileName(stem + ".zip")
+				}
+				data = packed
+			}
 			if len(data) > MaxFileSize {
 				return "", toolError("文件超过 %d MB 上限", MaxFileSize>>20)
 			}
@@ -858,4 +885,22 @@ func (r *run) sendFileTool() Tool {
 			return fmt.Sprintf("文件「%s」（%s）会随这条回复发给对方", name, FormatSize(int64(len(data)))), nil
 		},
 	}
+}
+
+func packSingleZip(name string, data []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.Create(name)
+	if err != nil {
+		_ = zw.Close()
+		return nil, err
+	}
+	if _, err := w.Write(data); err != nil {
+		_ = zw.Close()
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }

@@ -193,5 +193,5 @@ func offered(functions []protocol.Function) string {
 	for i, f := range functions {
 		titles[i] = "「" + f.Title + "」"
 	}
-	return "\n在这个聊天室里你还能使用：" + strings.Join(titles, "") + "。对方明确要你做这些事时直接使用，网站会核对他有没有资格，需要确认时会自己发卡片，不用先反问。对方没有要求时不要使用。"
+	return "\n在这个聊天室里你还能使用：" + strings.Join(titles, "") + "。只在对方明确要求做其中对应这一项时才调用；若对方要的操作不在上面的列表里（例如让你禁言或踢人，但列表里没有对应项），直接说明做不到，绝不要用别的功能代替（尤其不能把禁言/踢人替换成撤回消息或退群）。对方没有要求时不要使用。"
 }

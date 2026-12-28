@@ -385,7 +385,7 @@ func TestLightweightHumAndShortSing(t *testing.T) {
 	r.model.script(
 		reply{tools: []toolUse{{
 			name: "mofu_say",
-			args: `{"text":"一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三","performance":"short_sing"}`,
+			args: `{"text":"` + strings.Repeat("一二三四五六七八九十", 13) + `","performance":"short_sing"}`,
 		}}},
 		reply{text: "这首太长了，我还是用正式唱歌功能唱吧"},
 	)

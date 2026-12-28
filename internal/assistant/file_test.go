@@ -3,6 +3,7 @@ package assistant
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -122,5 +123,47 @@ func TestStripNativeFiles(t *testing.T) {
 	}
 	if !strings.Contains(stripped[0].Text(), "a.pdf") || !strings.Contains(stripped[0].Text(), "帮我总结") {
 		t.Fatalf("unexpected stripped text: %q", stripped[0].Text())
+	}
+}
+
+func TestSendFileToolArchiveAndWantsFile(t *testing.T) {
+	for _, msg := range []string{"发个 html 文件给我", "写个小游戏做成附件发过来", "导出成 zip 压缩包"} {
+		if !wantsFile.MatchString(msg) {
+			t.Errorf("wantsFile 应匹配 %q", msg)
+		}
+	}
+
+	var gotName, gotMIME string
+	var gotData []byte
+	r := &run{
+		scope: Scope{
+			AddFile: func(_ context.Context, name, mime string, data []byte) error {
+				gotName, gotMIME, gotData = name, mime, data
+				return nil
+			},
+		},
+	}
+	tool := r.sendFileTool()
+	if _, err := tool.Run(t.Context(), []byte(`{"name":"demo.html","content":"<h1>Hi</h1>","archive":true}`)); err != nil {
+		t.Fatalf("sendFileTool archive 失败：%v", err)
+	}
+	if gotName != "demo.zip" || gotMIME != "application/zip" {
+		t.Fatalf("期望打包为 demo.zip，实际 name=%q mime=%q", gotName, gotMIME)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(gotData), int64(len(gotData)))
+	if err != nil || len(zr.File) != 1 || zr.File[0].Name != "demo.html" {
+		t.Fatalf("zip 内容不符：err=%v files=%+v", err, zr)
+	}
+
+	// 模型把文件名直接写成 .zip 且开启 archive 时，依然必须打包为合法 zip。
+	if _, err := tool.Run(t.Context(), []byte(`{"name":"project.zip","content":"hello","archive":true}`)); err != nil {
+		t.Fatalf("sendFileTool project.zip 失败：%v", err)
+	}
+	if gotName != "project.zip" || gotMIME != "application/zip" {
+		t.Fatalf("期望保持 project.zip，实际 name=%q mime=%q", gotName, gotMIME)
+	}
+	zr2, err := zip.NewReader(bytes.NewReader(gotData), int64(len(gotData)))
+	if err != nil || len(zr2.File) != 1 || zr2.File[0].Name != "project.txt" {
+		t.Fatalf("project.zip 内容不符：err=%v files=%+v", err, zr2)
 	}
 }

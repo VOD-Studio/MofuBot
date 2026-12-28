@@ -164,37 +164,48 @@ func (p *breeze) SpeakDirected(ctx context.Context, model, text string, dir Spee
 	if directedExtra == nil {
 		directedExtra = map[string]any{}
 	}
-	addedDirected := sendText != text
+	addedExtra := false
 	if lang != "" && langAllowed(dir.Caps.Languages, lang) {
 		if existing, _ := directedExtra["language_code"].(string); existing == "" {
 			directedExtra["language_code"] = lang
-			addedDirected = true
+			addedExtra = true
 		}
 	}
 	if vs, changed := breezeVoiceSettings(extra, instructions != "", dir); changed {
 		directedExtra["voice_settings"] = vs
-		addedDirected = true
+		addedExtra = true
 	}
 
 	isPerform := dir.Performance == "hum" || dir.Performance == "short_sing"
 	billedText := sendText
 	sound, _, err := p.sound(text, func() (*http.Response, error) {
 		resp, err := p.say(ctx, model, sendText, instructions, directedExtra)
-		if !isBadParam(err) || isPerform {
+		if !isBadParam(err) {
 			return resp, err
 		}
-		if addedDirected {
-			billedText = text
-			resp, err = p.say(ctx, model, text, instructions, extra)
+		// 优先保留官方音频标签（含 [唱歌]/[哼歌]），先剥离附加的 voice_settings / language_code 重试。
+		if addedExtra {
+			resp, err = p.say(ctx, model, sendText, instructions, extra)
 			if !isBadParam(err) {
 				return resp, err
 			}
 		}
 		if instructions != "" {
-			billedText = text
-			return p.say(ctx, model, text, "", extra)
+			resp, err = p.say(ctx, model, sendText, "", extra)
+			if !isBadParam(err) {
+				return resp, err
+			}
 		}
-		return resp, err
+		// 哼唱/短句清唱绝不退回无标签朗读；普通说话仅在带标签正文仍被拒绝时剥离标签兜底。
+		if isPerform || sendText == text {
+			return resp, err
+		}
+		billedText = text
+		resp, err = p.say(ctx, model, text, instructions, extra)
+		if !isBadParam(err) || instructions == "" {
+			return resp, err
+		}
+		return p.say(ctx, model, text, "", extra)
 	})
 	if err != nil {
 		return nil, Usage{}, err
@@ -207,8 +218,12 @@ func (p *breeze) SupportsPerformance(caps SpeechCapabilities, performance, lang 
 	if !caps.AllowAudioTags(true) {
 		return false
 	}
+	dialect := strings.ToLower(strings.TrimSpace(caps.TagDialect))
+	if dialect != "" && dialect != "breeze" {
+		return false
+	}
 	lang = NormalizeLang(lang)
-	if len(caps.Languages) > 0 && !slices.Contains(caps.Languages, lang) {
+	if !langAllowed(caps.Languages, lang) {
 		return false
 	}
 	switch performance {
