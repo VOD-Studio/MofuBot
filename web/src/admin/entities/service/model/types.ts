@@ -5,6 +5,50 @@ export interface ServiceStatus {
 	started_at: string;
 	bytes: number;
 	backup_at: string | null;
+	latest_version?: string;
+}
+export interface ReleaseSection {
+	title: string;
+	changes: string[];
+}
+export interface AvailableRelease {
+	version: string;
+	date?: string;
+	url?: string;
+	image?: string;
+	prerelease?: boolean;
+	relation: "newer" | "current" | "older";
+	sections?: ReleaseSection[];
+	notices?: string[];
+}
+export interface UpdaterStatus {
+	state: "idle" | "updating" | "succeeded" | "failed" | string;
+	target_version?: string;
+	message?: string;
+	url?: string;
+	updated_at?: string;
+}
+export interface UpdaterInfo {
+	configured: boolean;
+	status?: UpdaterStatus;
+	error?: string;
+}
+export interface PreMigrateBackup {
+	name: string;
+	schema_version: number;
+	bytes: number;
+	created_at: string;
+}
+export interface UpdateOverview {
+	current: string;
+	schema_version: number;
+	check_enabled: boolean;
+	checked_at?: string;
+	check_error?: string;
+	latest?: string;
+	releases: AvailableRelease[];
+	updater: UpdaterInfo;
+	pre_migrate_backups?: PreMigrateBackup[];
 }
 export interface LogEntry {
 	at: string;

@@ -59,6 +59,7 @@ type App struct {
 	Journal     *journal.Service
 	Platforms   *platform.Service
 	Updates     *updates.Service
+	Releases    *updates.Checker
 	Covers      *cover.Service
 	Voice       *voice.Service
 
@@ -108,6 +109,8 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	reminders := &reminder.Service{DB: db, Settings: siteSettings}
 	quota, songs := &models.Quota{Models: modelService}, &songbook.Service{DB: db}
 	changes := &updates.Service{Sites: sites, Own: updates.Parse(mofubot.Changelog)}
+	releases := &updates.Checker{Current: cfg.Version, DataDir: cfg.DataDir, ReleasesURL: cfg.ReleasesURL, UpdaterURL: cfg.UpdaterURL, UpdaterToken: cfg.UpdaterToken}
+	releases.Open()
 	singer := &voice.Service{Models: modelService, Settings: siteSettings, Quota: quota, Songs: songs}
 	painter := &draw.Service{Models: modelService, Settings: siteSettings, Quota: quota}
 	bot := &assistant.Assistant{
@@ -163,8 +166,8 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	}
 	plugins.UpgradeBundled(ctx)
 	return &App{
-		Sites: sites, Broker: calls, Assistant: bot, Plugins: plugins, Portal: apps, Memory: memories, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Updates: changes, Covers: covers, Voice: singer, stickers: stickers, coverURL: cfg.CoverURL, db: db,
-		Handler: httpapi.New(httpapi.Deps{Sites: sites, Broker: calls, AdminToken: cfg.AdminToken, Assistant: bot, Plugins: plugins, Memory: memories, Stickers: stickers, Songs: songs, Covers: covers, Voice: singer, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Portal: apps, Files: documents, Logs: cfg.Logs, DataDir: cfg.DataDir, Version: cfg.Version, Build: cfg.Build, Started: time.Now(), Assets: web.Files(), TrustProxy: cfg.TrustProxy}),
+		Sites: sites, Broker: calls, Assistant: bot, Plugins: plugins, Portal: apps, Memory: memories, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Updates: changes, Releases: releases, Covers: covers, Voice: singer, stickers: stickers, coverURL: cfg.CoverURL, db: db,
+		Handler: httpapi.New(httpapi.Deps{Sites: sites, Broker: calls, AdminToken: cfg.AdminToken, Assistant: bot, Plugins: plugins, Memory: memories, Stickers: stickers, Songs: songs, Covers: covers, Voice: singer, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Portal: apps, Files: documents, Releases: releases, Logs: cfg.Logs, DataDir: cfg.DataDir, Version: cfg.Version, Build: cfg.Build, Started: time.Now(), Assets: web.Files(), TrustProxy: cfg.TrustProxy}),
 	}, nil
 }
 
@@ -184,6 +187,7 @@ func (a *App) Run(ctx context.Context) {
 	go a.every(ctx, 20*time.Second, "发出翻唱", a.Covers.Deliver)
 	go a.every(ctx, 5*time.Minute, "写日记", a.Journal.Tick)
 	go a.every(ctx, 30*time.Second, "发出更新日志", a.Updates.Tick)
+	go a.every(ctx, 6*time.Hour, "检查新版本", a.Releases.Tick)
 	go a.every(ctx, 6*time.Hour, "更新插件", a.Plugins.AutoUpdate)
 	go a.every(ctx, 6*time.Hour, "清理聊天记录", a.Chat.Cleanup)
 	go a.every(ctx, 6*time.Hour, "清理过期心情", a.Assistant.Moods.Cleanup)

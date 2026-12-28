@@ -73,16 +73,39 @@ registry_set_tag() {
 	fi
 }
 
-# 旧版的 latest 可能是带证明文件的索引，只校验 linux/amd64 的实际镜像。
-registry_config_digest() {
-	local file=$1 config platform
+# 索引里按 os/arch 找到唯一平台清单，并校验内容；单平台清单原样复制。
+registry_platform_manifest() {
+	local file=$1 arch=$2 out=$3 platform
 	if jq -e '.manifests != null' "$file" > /dev/null; then
-		platform=$(jq -er '
-			[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest]
+		platform=$(jq -er --arg arch "$arch" '
+			[.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest]
 			| select(length == 1) | .[0] | select(test("^sha256:[0-9a-f]{64}$"))
-		' "$file") || publish_error "$IMAGE 的索引没有唯一的 linux/amd64 镜像"
-		file=$state/platform.json
-		registry_manifest "$platform" "$file" || publish_error "$IMAGE 的平台清单 $platform 不存在"
+		' "$file") || publish_error "$IMAGE 的索引没有唯一的 linux/${arch} 镜像"
+		registry_manifest "$platform" "$out" || publish_error "$IMAGE 的平台清单 $platform 不存在"
+	else
+		cp "$file" "$out"
+	fi
+}
+
+# 校验清单或索引中指定架构的镜像是否与本地验证过的镜像 ID 一致（兼容 containerd 与 overlay2）。
+registry_verify_platform() {
+	local file=$1 arch=$2 expected_id=$3
+	local resolved=$state/verify-${arch}.json plat_digest cfg_digest
+	registry_platform_manifest "$file" "$arch" "$resolved"
+	plat_digest=$(file_digest "$resolved") || publish_error "无法计算 linux/${arch} 清单摘要"
+	cfg_digest=$(jq -er '.config.digest | select(test("^sha256:[0-9a-f]{64}$"))' "$resolved") ||
+		publish_error "$IMAGE 的 linux/${arch} 清单缺少镜像配置摘要"
+	[[ $plat_digest == "$expected_id" || $cfg_digest == "$expected_id" ]] ||
+		publish_error "$IMAGE 不是本次验证过的 linux/${arch} 镜像，不得覆盖"
+}
+
+# 旧版的 latest 可能是带证明文件的索引，默认校验 linux/amd64，也可指定其他架构。
+registry_config_digest() {
+	local file=$1 arch=${2:-amd64} config
+	if jq -e '.manifests != null' "$file" > /dev/null; then
+		local resolved=$state/platform-${arch}.json
+		registry_platform_manifest "$file" "$arch" "$resolved"
+		file=$resolved
 	fi
 	config=$(jq -er '.config.digest | select(test("^sha256:[0-9a-f]{64}$"))' "$file") ||
 		publish_error "$IMAGE 的清单缺少镜像配置摘要"

@@ -27,6 +27,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/exam"
 	"github.com/VOD-Studio/mofubot/internal/site"
 	"github.com/VOD-Studio/mofubot/internal/store"
+	"github.com/VOD-Studio/mofubot/internal/updater"
 )
 
 // build 是构建时的提交，由构建参数注入。版本号取自更新日志。
@@ -44,6 +45,7 @@ func main() {
 
 const usage = `用法:
   mofubot serve              启动服务（默认）
+  mofubot updater            启动独立的容器更新器（运行在辅助容器内）
   mofubot site add <名称>    登记一个网站并输出站点密钥
   mofubot check <名称>       检查一个已连接的网站是否符合接入协议
   mofubot exam <名称> [题目] 用固定的题目检查回答质量，会消耗模型额度
@@ -60,15 +62,17 @@ func run(ctx context.Context, args []string) error {
 	case "version":
 		fmt.Println(strings.TrimSpace(mofubot.Version() + " " + build))
 		return nil
-	case "", "serve", "site", "health", "check", "exam":
+	case "updater":
+		return runUpdater(ctx)
+	case "health":
+		return runHealth(ctx, fs.Args()[1:])
+	case "", "serve", "site", "check", "exam":
 		cfg, err := config.Load(os.Getenv)
 		if err != nil {
 			return err
 		}
 		cfg.Version, cfg.Build = mofubot.Version(), build
 		switch cmd {
-		case "health":
-			return health(ctx, cfg.Addr)
 		case "check":
 			return check(ctx, cfg, fs.Args()[1:])
 		case "exam":
@@ -183,6 +187,39 @@ func check(ctx context.Context, cfg *config.Config, args []string) error {
 	return nil
 }
 
+func runHealth(ctx context.Context, args []string) error {
+	if len(args) > 1 {
+		return errors.New(usage)
+	}
+	updaterMode := len(args) == 1 && args[0] == "updater"
+	if len(args) == 1 && !updaterMode {
+		return errors.New(usage)
+	}
+	// 镜像内置的 HEALTHCHECK 只运行 mofubot health，更新器容器靠只有更新器才读的变量识别。
+	// MOFUBOT_UPDATER_TOKEN 主服务也会设置，不能作为标志，否则主服务会被探测到 :8791 而报不健康。
+	if !updaterMode && updaterEnvSet(os.Getenv) {
+		updaterMode = true
+	}
+	if updaterMode {
+		return health(ctx, cmp.Or(strings.TrimSpace(os.Getenv("MOFUBOT_UPDATER_ADDR")), ":8791"))
+	}
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	return health(ctx, cfg.Addr)
+}
+
+// updaterEnvSet 报告是否设置了只有 mofubot updater 才读取的变量。
+func updaterEnvSet(getenv func(string) string) bool {
+	for _, key := range []string{"MOFUBOT_UPDATER_ADDR", "MOFUBOT_UPDATER_CONTAINER", "MOFUBOT_UPDATER_HEALTH_URL", "MOFUBOT_UPDATER_IMAGE_REPO", "MOFUBOT_UPDATER_DOCKER_SOCK"} {
+		if strings.TrimSpace(getenv(key)) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func health(ctx context.Context, addr string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -247,4 +284,27 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	// 普通请求一秒内足以完成；网站的长轮询和聊天窗口的事件流不会自行结束，需要主动断开。
 	time.AfterFunc(time.Second, cut)
 	return errors.Join(server.Shutdown(shutdown), a.Close(shutdown))
+}
+
+func runUpdater(ctx context.Context) error {
+	cfg, err := updater.LoadConfig(os.Getenv)
+	if err != nil {
+		return err
+	}
+	server := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           updater.New(cfg),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- server.ListenAndServe() }()
+	slog.Info("MofuBot 更新器已启动", "addr", cfg.Addr, "container", cfg.Container, "repo", cfg.ImageRepo)
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	return server.Shutdown(shutdown)
 }

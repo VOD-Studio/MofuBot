@@ -62,7 +62,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: Reconcile the version and publish the release
-        run: ./scripts/publish-release.sh "$RUNNER_TEMP/mofubot-image/image.tar"
+        run: ./scripts/publish-release.sh "$RUNNER_TEMP/mofubot-image"
 
   cover:
     name: Publish the cover service image

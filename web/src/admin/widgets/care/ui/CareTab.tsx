@@ -8,6 +8,7 @@ import { Card } from "#admin/shared/ui/page.tsx";
 import { Column, Columns } from "#admin/shared/ui/scroll.tsx";
 import { date, elapsed, size } from "#common/format.ts";
 import { Transfer } from "./Transfer.tsx";
+import { Updates } from "./Updates.tsx";
 
 const Fact = ({ label, value, className }: { label: string; value: string; className: string }) => (
 	<div className={`flex min-h-14.5 items-center justify-between gap-3 rounded-3xl px-5 ${className}`}>
@@ -66,6 +67,7 @@ export function CareTab() {
 				</dl>
 			</Column>
 			<Column className="gap-4.5">
+				<Updates currentVersion={status.version} />
 				<Transfer />
 				<Card tone="off" title="从备份恢复">
 					<ol className="flex list-decimal flex-col gap-2 pl-5">

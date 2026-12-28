@@ -8,9 +8,51 @@ docker run -d --name mofubot -p 8787:8787 \
   ghcr.io/vod-studio/mofubot:latest
 ```
 
-`latest` 是最新版本。正式部署建议固定版本号，例如 `ghcr.io/vod-studio/mofubot:0.1.21`，各版本的变化见[更新日志](../CHANGELOG.md)。镜像目前只有 `linux/amd64`，其他架构在仓库根目录用 `docker build -t mofubot .` 自行构建。
+`latest` 是最新版本，也会随发版同步更新次版本浮动标签（例如 `0.2`；1.0 之后同步主版本标签）。正式部署建议固定版本号（例如 `ghcr.io/vod-studio/mofubot:0.2.31`）或固定到次版本标签。镜像提供 `linux/amd64` 与 `linux/arm64`，其他架构在仓库根目录用 `docker build -t mofubot .` 自行构建。
 
 打开 `http://<服务器>:8787/admin/` 进入后台，接着看[第一次打开后台](getting-started.md)。凭据在数据卷的 `/data/admin-token` 里，也可以用环境变量指定。对外提供时放在支持 HTTPS 的反向代理后面。
+
+### 用 Docker Compose 运行（含可选的一键更新器）
+
+```yaml
+services:
+  mofubot:
+    image: ghcr.io/vod-studio/mofubot:latest
+    container_name: mofubot
+    restart: unless-stopped
+    stop_grace_period: 15s
+    ports:
+      - "8787:8787"
+    labels:
+      com.mofubot.role: server
+      io.containers.autoupdate: registry
+    environment:
+      # 启用下面的 updater 服务时取消注释：
+      # MOFUBOT_UPDATER_URL: http://mofubot-updater:8791
+      # MOFUBOT_UPDATER_TOKEN: ${MOFUBOT_UPDATER_TOKEN}
+      TZ: Asia/Shanghai
+    volumes:
+      - mofubot:/data
+
+  # 可选：在“系统 → 维护”里直接点击更新。只把 docker.sock 挂在这个隔离的辅助容器里，主服务不接触宿主机容器接口。
+  updater:
+    profiles: [updater]
+    image: ghcr.io/vod-studio/mofubot:latest
+    container_name: mofubot-updater
+    restart: unless-stopped
+    user: "0:0"
+    command: ["updater"]
+    environment:
+      MOFUBOT_UPDATER_TOKEN: ${MOFUBOT_UPDATER_TOKEN:?请设置至少 16 位随机凭据}
+      # 镜像自带的健康检查靠这类更新器专属变量识别更新器容器，至少保留一个
+      MOFUBOT_UPDATER_CONTAINER: mofubot
+      MOFUBOT_UPDATER_HEALTH_URL: http://mofubot:8787/healthz
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  mofubot:
+```
 
 ## 配置
 
@@ -26,6 +68,9 @@ docker run -d --name mofubot -p 8787:8787 \
 | `MOFUBOT_COVER_URL` | 一起部署的[翻唱服务](../cover/README.md)的地址，例如 `http://mofubot-cover:8790/v1`；第一次连上时自动加进“能力 → 模型”，之后在后台管理，删掉后不会再加 |
 | `MOFUBOT_PLUGIN_BUNDLE` | 自带插件所在的文件夹，镜像内已经设置，一般不用改 |
 | `MOFUBOT_PRICE_TABLE` | 模型价目表的地址，默认每天从 GitHub 下载一次公开价目表；访问不到时可以换成镜像，设为 `off` 时不查价格 |
+| `MOFUBOT_RELEASES_URL` | 检查新版本的发布列表地址，默认每 6 小时查询一次 GitHub Releases；访问不到时可以换成镜像或自定义 JSON，设为 `off` 时不检查更新 |
+| `MOFUBOT_UPDATER_URL` | 可选的外部更新器地址（例如 `http://mofubot-updater:8791`）。配置后后台“系统 → 维护”会出现一键更新按钮；留空时只展示版本提示与手动命令 |
+| `MOFUBOT_UPDATER_TOKEN` | 访问外部更新器时携带的 Bearer 凭据，至少 16 个字符（使用内置 `mofubot updater` 时必填） |
 | `MOFUBOT_SITES` | 预先约定的站点密钥，格式 `名称=密钥`，多个用逗号分隔 |
 | `MOFUBOT_TRUST_PROXY` | 设为 `1` 时采用反向代理写入的客户端地址，只在服务不能被直接访问时开启 |
 
