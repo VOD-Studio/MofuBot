@@ -104,6 +104,25 @@ func TestChatDoesWhatIsAsked(t *testing.T) {
 		if m := r.next(); m.Text != v[2] {
 			t.Errorf("%s：%+v", ask, m)
 		}
+		// 没发出的废稿不能变成已经说过的话，内部校对也不是群友又追问了一次。
+		var retry struct {
+			Messages []struct {
+				Role    string
+				Content json.RawMessage
+			}
+		}
+		if err := json.Unmarshal([]byte(r.model.lastMessages()), &retry); err != nil {
+			t.Fatal(err)
+		}
+		last := retry.Messages[len(retry.Messages)-1]
+		if last.Role != "user" || !strings.Contains(string(last.Content), ask) {
+			t.Errorf("应该重新回答群友的原话，而不是回答校对意见：%s", last.Content)
+		}
+		for _, msg := range retry.Messages {
+			if msg.Role == "assistant" && strings.Contains(string(msg.Content), v[1]) {
+				t.Errorf("未发出的草稿不应成为前文：%s", v[1])
+			}
+		}
 	}
 	r.quiet()
 

@@ -5,6 +5,7 @@ import { Button } from "#admin/shared/ui/button.tsx";
 import { toast } from "#admin/shared/ui/feedback.tsx";
 import { Area } from "#admin/shared/ui/field.tsx";
 import { Card } from "#admin/shared/ui/page.tsx";
+import { personaDraftPatch } from "../lib/card.ts";
 
 /** 用一句话写一个机器人，给出 base 时改写它 */
 export function Idea({
@@ -31,9 +32,8 @@ export function Idea({
 				className="self-end"
 				disabled={!idea.trim()}
 				onClick={async () => {
-					// 编号和头像不归它写
-					const { id: _, avatar: __, ...next } = await api<Persona>("POST", "persona-drafts", { idea, base });
-					await onWritten(next);
+					const next = await api<Persona>("POST", "persona-drafts", { idea, base });
+					await onWritten(personaDraftPatch(next));
 					toast("写好了，看看满不满意，满意就保存");
 				}}
 			>

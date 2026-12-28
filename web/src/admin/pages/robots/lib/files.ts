@@ -1,5 +1,5 @@
 import type { Persona } from "#admin/entities/persona/model/types.ts";
-import { cardFromPng, personaFromCard } from "./card.ts";
+import { cardFromPng, cardPreferences, personaCardJSON, personaFromCard } from "./card.ts";
 
 const AVATAR_LIMIT = 500 << 10;
 
@@ -21,10 +21,9 @@ export async function readCard(file: File, base: Persona): Promise<Persona> {
 	return png ? { ...persona, avatar: await readImage(new Blob([bytes], { type: "image/png" })).catch(() => "") } : persona;
 }
 
-/** 选好的音色只对这台服务有意义，不导出 */
-export function exportPersona({ id: _, voice_ids: __, ...persona }: Persona) {
+export function exportPersona(persona: Persona) {
 	const link = document.createElement("a");
-	link.href = URL.createObjectURL(new Blob([JSON.stringify(persona, null, 2)], { type: "application/json" }));
+	link.href = URL.createObjectURL(new Blob([personaCardJSON(persona)], { type: "application/json" }));
 	link.download = `${persona.name}.json`;
 	link.click();
 	setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
@@ -32,4 +31,5 @@ export function exportPersona({ id: _, voice_ids: __, ...persona }: Persona) {
 
 /** 除了音色都一样 */
 export const sameCard = (a: Persona, b: Persona) =>
-	JSON.stringify({ ...a, voice_ids: undefined }) === JSON.stringify({ ...b, voice_ids: undefined });
+	JSON.stringify({ ...a, ...cardPreferences(a), voice_ids: undefined }) ===
+	JSON.stringify({ ...b, ...cardPreferences(b), voice_ids: undefined });

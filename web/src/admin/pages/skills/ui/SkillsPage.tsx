@@ -6,6 +6,7 @@ import { Tabs } from "#admin/shared/ui/tabs.tsx";
 import { AgentsTab } from "#admin/widgets/agents/ui/AgentsTab.tsx";
 import { ModelsTab } from "#admin/widgets/models/ui/ModelsTab.tsx";
 import { PluginsTab } from "#admin/widgets/plugins/ui/PluginsTab.tsx";
+import { SkillsTab } from "#admin/widgets/skills/ui/SkillsTab.tsx";
 import { ToolsTab } from "#admin/widgets/tools/ui/ToolsTab.tsx";
 import { type TabId, tabOf } from "../model/tabs.ts";
 
@@ -13,6 +14,7 @@ const TABS: Record<TabId, { label: string; Tab: ComponentType }> = {
 	models: { label: "模型", Tab: ModelsTab },
 	tools: { label: "联网与工具", Tab: ToolsTab },
 	agents: { label: "智能体", Tab: AgentsTab },
+	guides: { label: "技能", Tab: SkillsTab },
 	plugins: { label: "插件", Tab: PluginsTab },
 };
 

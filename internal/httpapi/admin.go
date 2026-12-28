@@ -127,7 +127,8 @@ func (s *Server) assistantAdminRoutes() {
 	})
 	save(s, "PUT /v1/admin/routes/{task}", 16<<10, func(ctx context.Context, r *http.Request, in struct {
 		Models []string `json:"models"`
-	}) (map[string]bool, error) {
+	},
+	) (map[string]bool, error) {
 		err := a.Models.SetRoute(ctx, r.PathValue("task"), in.Models)
 		a.Knowledge.Wake()
 		return map[string]bool{"ready": a.Models.Ready(ctx, r.PathValue("task"))}, err
@@ -155,7 +156,8 @@ func (s *Server) assistantAdminRoutes() {
 	s.personaRoutes()
 	save(s, "PUT /v1/admin/personas/{id}/voices", 64<<10, func(ctx context.Context, r *http.Request, in struct {
 		Voices map[string]string `json:"voices"`
-	}) (map[string]any, error) {
+	},
+	) (map[string]any, error) {
 		return map[string]any{}, a.Personas.SetVoices(ctx, r.PathValue("id"), in.Voices)
 	})
 	s.admin("GET /v1/admin/models/{id}/voices", func(w http.ResponseWriter, r *http.Request) {
@@ -244,9 +246,10 @@ func (s *Server) assistantAdminRoutes() {
 	})
 	s.admin("POST /v1/admin/sites/{id}/judgements", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Lines []chat.NamedLine `json:"lines"`
+			Persona *persona.Persona `json:"persona"`
+			Lines   []chat.NamedLine `json:"lines"`
 		}
-		if !decode(w, r, 256<<10, &in) {
+		if !decode(w, r, 1<<20, &in) {
 			return
 		}
 		current, err := s.Sites.Get(r.Context(), r.PathValue("id"))
@@ -254,8 +257,8 @@ func (s *Server) assistantAdminRoutes() {
 			respond(w, r, nil, err)
 			return
 		}
-		out, err := s.Chat.Judge(r.Context(), current, in.Lines)
-		if errors.Is(err, chat.ErrInvalid) {
+		out, err := s.Chat.Judge(r.Context(), current, in.Persona, in.Lines)
+		if errors.Is(err, persona.ErrInvalid) || errors.Is(err, chat.ErrInvalid) {
 			respond(w, r, nil, err)
 			return
 		}
@@ -296,8 +299,16 @@ func (s *Server) assistantAdminRoutes() {
 		return map[string]any{"settings": s.Connections.Settings(), "status": s.Connections.Status(), "search_kinds": connect.SearchKinds()}
 	}
 	s.admin("GET /v1/admin/connections", func(w http.ResponseWriter, r *http.Request) { respond(w, r, connections(), nil) })
-	save(s, "PUT /v1/admin/connections", 256<<10, func(ctx context.Context, _ *http.Request, in connect.Settings) (map[string]any, error) {
+	// 32 份 32 KiB 的技能，另留出 JSON 转义和其他连接设置的空间。
+	save(s, "PUT /v1/admin/connections", 3<<20, func(ctx context.Context, _ *http.Request, in connect.Settings) (map[string]any, error) {
 		_, err := s.Connections.Save(ctx, in)
+		return connections(), err
+	})
+	save(s, "PUT /v1/admin/connections/skills", 3<<20, func(ctx context.Context, _ *http.Request, in struct {
+		Skills []connect.Skill `json:"skills"`
+	},
+	) (map[string]any, error) {
+		err := s.Connections.SaveSkills(ctx, in.Skills)
 		return connections(), err
 	})
 	s.admin("GET /v1/admin/connections/runs", func(w http.ResponseWriter, r *http.Request) {

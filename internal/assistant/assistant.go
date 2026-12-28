@@ -70,6 +70,8 @@ type Interceptor interface {
 type Scope struct {
 	SiteID         string
 	ConversationID string
+	// UserMessageID 是聊天窗口中本次用户发言的记录编号，不是聊天室的 MessageID。
+	UserMessageID int64
 	// Owner 形如 user:<id> 或 guest:<id>。
 	Owner    string
 	Identity *protocol.Identity
@@ -276,7 +278,7 @@ func (a *Assistant) Start(ctx context.Context, req Request) (*Turn, error) {
 	r := &run{Assistant: a, turn: turn, req: req, conversation: c, settings: config, persona: p, asked: asked, images: images, uploaded: uploaded}
 	moodKey := mood.WidgetKey(req.Site.ID, req.Owner, "")
 	r.scope = Scope{
-		SiteID: req.Site.ID, ConversationID: c.ID, Owner: req.Owner, Identity: req.Identity,
+		SiteID: req.Site.ID, ConversationID: c.ID, UserMessageID: asked, Owner: req.Owner, Identity: req.Identity,
 		Admin: req.Identity != nil && req.Identity.Admin, Persona: p,
 		Direct: true, Scene: "widget", Text: req.Text, CleanText: CleanText(req.Text), MoodKey: moodKey,
 		SetSticker: r.setSticker, AddPicture: r.addPicture, AddFile: r.addFile,
@@ -558,6 +560,8 @@ func (r *run) reply(ctx context.Context, past []StoredMessage) (string, error) {
 		file := f
 		parts = append(parts, llm.Part{File: &file})
 	}
+	messages, exchanges := history(past, r.settings.PersonaSince, r.req.Text)
+	notes = append(notes, exchanges.Note())
 	body := r.contextBlock(r.Moods.Line(ctx, r.scope.MoodKey, r.persona), notes)
 	if len(fileBlocks) > 0 {
 		body += strings.Join(fileBlocks, "\n\n") + "\n\n"
@@ -565,8 +569,7 @@ func (r *run) reply(ctx context.Context, past []StoredMessage) (string, error) {
 	body += r.req.Text
 	parts = append(parts, llm.Part{Text: body})
 	asking := llm.Message{Role: llm.RoleUser, Parts: parts}
-	messages := append(history(past), asking)
-	messages = mergeUsers(messages)
+	messages = mergeUsers(append(messages, asking))
 	return r.converse(ctx, systemPrompt(r.persona, r.req.Site.Hello, overview, r.hidden, r.settings.Prompt(settings.PromptWindow, WindowRules)), messages, toolbox)
 }
 
@@ -666,7 +669,14 @@ func (r *run) converse(ctx context.Context, system string, messages []llm.Messag
 				return r.admit(toolbox, reply.String()), err
 			}
 			reply.Reset()
-			messages = append(messages, resp.Message, llm.UserText(note))
+			switch note {
+			case writeNote, otherNote, rudeNote:
+				// 文字校对只补充固定要求。废稿没发出去，不要让模型误以为对方在反驳它。
+				system += "\n" + note
+			default:
+				// 补做工具可能带回外部内容，需要保留上下文，不能放进系统说明。
+				messages = append(messages, resp.Message, llm.UserText(note))
+			}
 			continue
 		}
 		results := r.runTools(ctx, toolbox, calls, step == steps-2)

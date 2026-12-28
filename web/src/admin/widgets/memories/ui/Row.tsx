@@ -35,6 +35,7 @@ export const Row = memo(function Row({
 				<div className="wrap-anywhere font-cute text-[17px]/6">
 					{who} <span className="font-normal font-sans text-mut text-sm">{date(memory.updated_at)}</span>
 				</div>
+				{memory.persona_name && <p className="wrap-anywhere text-mut text-sm">{`只和${memory.persona_name}在这里的约定`}</p>}
 				<p className="wrap-anywhere">{memory.content}</p>
 			</div>
 			<div className="flex shrink-0">

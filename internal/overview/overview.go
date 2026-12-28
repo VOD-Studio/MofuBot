@@ -53,7 +53,8 @@ func Read(ctx context.Context, db *store.DB, since time.Time) (*Overview, error)
 	}
 	_, said := store.Query(ctx, db.Read, add(out.Said), `SELECT site_id, room_id, count(*) FROM chat_messages WHERE self = 1 AND sent_at >= ?1 GROUP BY site_id, room_id
 		UNION ALL SELECT c.site_id, '', count(*) FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.role = 'assistant' AND m.created_at >= ?1 GROUP BY c.site_id`, since.Unix())
-	_, pending := store.Query(ctx, db.Read, add(out.Pending), `SELECT site_id, '', count(*) FROM learned WHERE status = 'pending' GROUP BY site_id`)
+	_, pending := store.Query(ctx, db.Read, add(out.Pending), `SELECT site_id, '', count(*) FROM learned WHERE status = 'pending' GROUP BY site_id
+		UNION ALL SELECT site_id, '', count(*) FROM persona_lessons WHERE status = 'pending' GROUP BY site_id`)
 	recent, err := store.Query(ctx, db.Read, func(r *sql.Rows) (v Event, err error) {
 		var site, room string
 		var direct bool

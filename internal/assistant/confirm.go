@@ -25,6 +25,10 @@ type pending struct {
 
 // confirm 请求用户同意执行工具。网站功能不走这里，它们由页面直接向网站确认。
 func (r *run) confirm(ctx context.Context, callID, title string, details []protocol.ConfirmationDetail) error {
+	// 只有聊天窗口能收到 EventConfirm。群里由网站自己确认，不能代答或空等。
+	if r.scope.Room {
+		return &ToolError{Status: "rejected", Message: "这里没有人能同意这项操作"}
+	}
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	id := hex.EncodeToString(b)
@@ -70,7 +74,7 @@ type activeKey struct{}
 // Ask 在工具运行中请求用户同意另一件事，被拒绝或等不到回答时返回 *ToolError。
 func Ask(ctx context.Context, title string, details []protocol.ConfirmationDetail) error {
 	a, ok := ctx.Value(activeKey{}).(active)
-	if !ok || a.run.scope.Room {
+	if !ok {
 		return &ToolError{Status: "rejected", Message: "这里没有人能同意这项操作"}
 	}
 	return a.run.confirm(ctx, a.id, title, details)

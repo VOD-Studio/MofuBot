@@ -3,12 +3,21 @@ import type { Persona } from "#admin/entities/persona/model/types.ts";
 import { type Site, siteName } from "#admin/entities/site/model/types.ts";
 import { useRehearsal } from "#admin/features/rehearsal/model/useRehearsal.ts";
 import { Feed, Said, Say, Typing } from "#admin/features/rehearsal/ui/Feed.tsx";
+import { Button } from "#admin/shared/ui/button.tsx";
 import { Choice } from "#admin/shared/ui/choice.tsx";
 import { Empty } from "#admin/shared/ui/display.tsx";
 import { Face } from "#admin/shared/ui/icon.tsx";
 
 /** 和一个人设试聊，回复里能用到所选网站的内容 */
-export function PersonaTalk({ sites, persona }: { sites: Site[]; persona: Persona }) {
+export function PersonaTalk({
+	sites,
+	persona,
+	onCompare,
+}: {
+	sites: Site[];
+	persona: Persona;
+	onCompare: (site: string) => void;
+}) {
 	const [chosen, setChosen] = useState("");
 	const site = sites.find((s) => s.id === chosen) ?? sites.find((s) => s.online) ?? sites[0];
 	const { entries, busy, send } = useRehearsal({ site: site?.id ?? "", persona });
@@ -18,8 +27,13 @@ export function PersonaTalk({ sites, persona }: { sites: Site[]; persona: Person
 			aria-label="试聊"
 			className="sheet-dots flex min-h-110 min-w-0 flex-col gap-2 rounded-[34px] p-3 max-lg:h-[60dvh] lg:max-xl:h-[calc(100dvh-10rem)] xl:grow xl:basis-0"
 		>
-			<div className="flex min-h-12 items-center justify-between gap-3 pl-2.5">
-				<h2 className="min-w-0 truncate font-cute text-xl">和{persona.name || "它"}试聊</h2>
+			<div className="flex min-h-12 flex-wrap items-center gap-2 pl-2.5">
+				<h2 className="min-w-0 grow truncate font-cute text-xl">和{persona.name || "它"}试聊</h2>
+				{site && (
+					<Button disabled={busy || !persona.name.trim()} onClick={() => onCompare(site.id)}>
+						同题盲测
+					</Button>
+				)}
 				{sites.length > 1 && (
 					<div className="w-36 shrink-0">
 						<Choice

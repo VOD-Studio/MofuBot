@@ -32,8 +32,18 @@ export interface ExternalAgent extends Audience {
 	env: Record<string, string>;
 	dir: string;
 }
+export interface SkillDraft extends Audience {
+	enabled: boolean;
+	markdown: string;
+}
+/** 名称和说明来自服务端从 SKILL.md 解析的结果。 */
+export interface ConversationSkill extends SkillDraft {
+	name: string;
+	description: string;
+	builtin?: boolean;
+}
 export interface Connections {
-	settings: { web: WebAccess; servers: McpServer[]; agents: ExternalAgent[] };
+	settings: { web: WebAccess; servers: McpServer[]; agents: ExternalAgent[]; skills: ConversationSkill[] };
 	status: { id: string; connected: boolean; error: string; tools: string[] }[];
 	search_kinds: { id: string; label: string; help: string; default_base_url: string; needs_key: boolean }[];
 }

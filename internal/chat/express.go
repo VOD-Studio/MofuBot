@@ -15,6 +15,8 @@ import (
 type transcript struct {
 	messages []Message
 	text     string
+	index    map[string]int
+	since    time.Time
 }
 
 // newTranscript 写出聊天记录。since 是换成现在这个人设的时间，它在那之前说的话会注明。
@@ -52,7 +54,7 @@ func newTranscript(messages []Message, loc *time.Location, since time.Time) tran
 		}
 		b.WriteByte('\n')
 	}
-	return transcript{messages, b.String()}
+	return transcript{messages: messages, text: b.String(), index: index, since: since}
 }
 
 func clip(s string, n int) string {
@@ -108,23 +110,11 @@ func (t transcript) express(text string, split bool) []segment {
 			out = append(out, segment{text: t.mention(part)})
 		}
 	}
-	if fresh := slices.DeleteFunc(slices.Clone(out), func(v segment) bool { return t.repeated(v.text) }); len(fresh) > 0 {
-		out = fresh
-	}
+	// 在组织回复时避免套话。这里不能按旧消息删段，否则更正通知、逐字复述都会丢项。
 	if len(out) > 0 {
 		out[0].replyTo = replyTo
 	}
 	return out
-}
-
-// repeatedAfter 以上的话原样再说一遍才算重复，“好的”这样的短句不算。
-const repeatedAfter = 6
-
-// repeated 判断是不是它在这段聊天里说过的原话。
-func (t transcript) repeated(text string) bool {
-	return utf8.RuneCountInString(text) >= repeatedAfter && slices.ContainsFunc(t.messages, func(m Message) bool {
-		return m.Sender.Self && strings.Contains(m.Text, text)
-	})
 }
 
 // mention 把“@名字”换成协议中的写法，只识别聊天记录里出现过的人。
