@@ -243,7 +243,7 @@ func splitLongChat(text string, limit int) []string {
 		// 单行本身就超限时硬切，保证每片严格 <= limit。
 		maxLine := max(limit-reserve()-16, 64)
 		if lineRunes > maxLine {
-			if curRunes > 0 && !(openFence != "" && curRunes == utf8.RuneCountInString(openFence)) {
+			if curRunes > 0 && (openFence == "" || curRunes != utf8.RuneCountInString(openFence)) {
 				flush()
 			}
 			rs := []rune(line)
