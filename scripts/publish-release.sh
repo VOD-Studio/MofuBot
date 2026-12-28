@@ -146,8 +146,9 @@ if [[ $major_tag != 0 ]]; then
 	fi
 fi
 
+# 推送单平台镜像并把 OCI 描述符写入指定文件，不走 stdout，避免 docker push 输出混进 JSON。
 push_platform_manifest() {
-	local arch=$1 local_id=$2 platform_tag="$VERSION-$1"
+	local arch=$1 local_id=$2 out_file=$3 platform_tag="$VERSION-$1"
 	local raw_file=$state/raw-${arch}.json leaf_file=$state/leaf-${arch}.json
 	if ! registry_manifest "$platform_tag" "$raw_file"; then
 		docker image tag "$local_id" "$IMAGE:$platform_tag"
@@ -161,7 +162,7 @@ push_platform_manifest() {
 	leaf_type=$(jq -er '.mediaType // empty' "$leaf_file" 2> /dev/null || printf '%s' "$manifest_type")
 	leaf_size=$(wc -c < "$leaf_file" | tr -d '[:space:]')
 	jq -n --arg mediaType "$leaf_type" --arg digest "$leaf_digest" --argjson size "$leaf_size" --arg arch "$arch" \
-		'{mediaType: $mediaType, digest: $digest, size: $size, platform: {architecture: $arch, os: "linux"}}'
+		'{mediaType: $mediaType, digest: $digest, size: $size, platform: {architecture: $arch, os: "linux"}}' > "$out_file"
 }
 
 version_manifest=$state/version.json
@@ -171,12 +172,14 @@ if ! registry_manifest "$VERSION" "$version_manifest"; then
 		registry_manifest "$expected_digest" "$version_manifest" || publish_error "已记录的镜像摘要 $expected_digest 在 GHCR 中不存在"
 		restore_version=true
 	elif [[ -n $arm64_id ]]; then
-		amd64_desc=$(push_platform_manifest amd64 "$amd64_id")
-		arm64_desc=$(push_platform_manifest arm64 "$arm64_id")
+		amd64_desc=$state/desc-amd64.json
+		arm64_desc=$state/desc-arm64.json
+		push_platform_manifest amd64 "$amd64_id" "$amd64_desc"
+		push_platform_manifest arm64 "$arm64_id" "$arm64_desc"
 		index_file=$state/index.json
 		index_type='application/vnd.oci.image.index.v1+json'
-		jq -n --arg mediaType "$index_type" --argjson amd64 "$amd64_desc" --argjson arm64 "$arm64_desc" \
-			'{schemaVersion: 2, mediaType: $mediaType, manifests: [$amd64, $arm64]}' > "$index_file"
+		jq -n --arg mediaType "$index_type" --slurpfile amd64 "$amd64_desc" --slurpfile arm64 "$arm64_desc" \
+			'{schemaVersion: 2, mediaType: $mediaType, manifests: [$amd64[0], $arm64[0]]}' > "$index_file"
 		index_digest=$(file_digest "$index_file") || publish_error "无法计算多架构索引摘要"
 		registry_set_tag "$VERSION" "$index_file" "$index_type" "$index_digest"
 		registry_manifest "$VERSION" "$version_manifest" || publish_error "$IMAGE:$VERSION 推送后仍不存在"
