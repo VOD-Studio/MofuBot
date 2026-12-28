@@ -21,8 +21,13 @@ publish_init() {
 }
 
 registry_curl() {
-	curl --disable --silent --show-error --max-time 30 \
-		--header "Authorization: Bearer $registry_token" "$@"
+	local -a options
+	if [[ -n $registry_token ]]; then
+		options=(--header "Authorization: Bearer $registry_token")
+	else
+		options=(--noproxy 127.0.0.1)
+	fi
+	curl --disable --silent --show-error --max-time 30 "${options[@]}" "$@"
 }
 
 file_digest() {
@@ -90,7 +95,7 @@ registry_platform_manifest() {
 # 校验清单或索引中指定架构的镜像是否与本地验证过的镜像 ID 一致（兼容 containerd 与 overlay2）。
 registry_verify_platform() {
 	local file=$1 arch=$2 expected_id=$3
-	local resolved=$state/verify-${arch}.json plat_digest cfg_digest
+	local resolved=${4:-$state/verify-${arch}.json} plat_digest cfg_digest
 	registry_platform_manifest "$file" "$arch" "$resolved"
 	plat_digest=$(file_digest "$resolved") || publish_error "无法计算 linux/${arch} 清单摘要"
 	cfg_digest=$(jq -er '.config.digest | select(test("^sha256:[0-9a-f]{64}$"))' "$resolved") ||

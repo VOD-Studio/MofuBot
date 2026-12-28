@@ -34,8 +34,9 @@ for file in "$root"/.github/rulesets/*.json; do
 	fi
 done
 
-echo "工作流默认只读，外部贡献者的工作流要批准后才运行，打开代码扫描、漏洞私密报告与依赖告警"
-gh api -X PUT "$repo/actions/permissions/workflow" -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false --silent
+echo "工作流默认只读，允许创建发布 PR，外部贡献者的工作流要批准后才运行，打开代码扫描、漏洞私密报告与依赖告警"
+# GitHub 把创建和批准 PR 合并为一个开关。发布任务只创建和更新 PR，不批准、不合并。
+gh api -X PUT "$repo/actions/permissions/workflow" -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true --silent
 # 服务器上的 runner 会执行工作流，公开仓库里不能让外人的 PR 直接用到它
 gh api -X PUT "$repo/actions/permissions/fork-pr-contributor-approval" -f approval_policy=all_external_contributors --silent
 gh api -X PATCH "$repo/code-scanning/default-setup" -f state=configured --silent

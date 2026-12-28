@@ -4,6 +4,8 @@ package changelog
 import (
 	"fmt"
 	"io/fs"
+	"iter"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -15,7 +17,6 @@ type Release struct {
 	Version string
 	Date    string
 	Notes   string
-	Bump    string
 	number  [3]int
 }
 
@@ -30,19 +31,41 @@ func Next(version, bump string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	var part int
 	switch bump {
 	case "patch", "":
-		n[2]++
+		part = 2
 	case "minor":
-		n[1]++
-		n[2] = 0
+		part = 1
 	case "major":
-		n[0]++
-		n[1], n[2] = 0, 0
+		part = 0
 	default:
 		return "", fmt.Errorf("升级方式只能是 patch、minor 或 major，收到 %q", bump)
 	}
+	if n[part] == math.MaxInt {
+		return "", fmt.Errorf("版本号 %s 无法继续递增", version)
+	}
+	n[part]++
+	clear(n[part+1:])
 	return fmt.Sprintf("%d.%d.%d", n[0], n[1], n[2]), nil
+}
+
+func NextRelease(versions iter.Seq[string], bump string) (string, error) {
+	var latest string
+	var number [3]int
+	for version := range versions {
+		n, err := parseVersion(version)
+		if err != nil {
+			return "", err
+		}
+		if latest == "" || slices.Compare(n[:], number[:]) > 0 {
+			latest, number = version, n
+		}
+	}
+	if latest == "" {
+		return "", fmt.Errorf("changelog 里没有版本")
+	}
+	return Next(latest, bump)
 }
 
 func parseVersion(version string) ([3]int, error) {
@@ -62,6 +85,13 @@ func parseVersion(version string) ([3]int, error) {
 }
 
 func Read(repo fs.FS) ([]Release, error) {
+	info, err := fs.Lstat(repo, "changelog")
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("changelog 应为普通目录")
+	}
 	dirs, err := fs.ReadDir(repo, "changelog")
 	if err != nil {
 		return nil, err
@@ -77,27 +107,38 @@ func Read(repo fs.FS) ([]Release, error) {
 			return nil, err
 		}
 		path := "changelog/" + version
+		if !dir.IsDir() {
+			return nil, fmt.Errorf("%s 应为普通目录", path)
+		}
 		files, err := fs.ReadDir(repo, path)
 		if err != nil {
 			return nil, err
 		}
 		r := Release{Version: version, number: n}
 		groups := make(map[string][]string)
+		var bump string
 		for _, file := range files {
 			name := path + "/" + file.Name()
-			match := filename.FindStringSubmatch(file.Name())
-			if match == nil || !file.Type().IsRegular() {
-				return nil, fmt.Errorf("%s：应为 YYYY-MM-DD-英文短名.md", name)
+			if !file.Type().IsRegular() {
+				return nil, fmt.Errorf("%s 应为普通文件", name)
 			}
-			if _, err := time.Parse(time.DateOnly, match[1]); err != nil {
-				return nil, fmt.Errorf("%s：日期不正确", name)
+			date, err := noteDate(file.Name())
+			if err != nil {
+				return nil, fmt.Errorf("%s：%w", name, err)
 			}
-			r.Date = max(r.Date, match[1])
+			r.Date = max(r.Date, date)
 			body, err := fs.ReadFile(repo, name)
 			if err != nil {
 				return nil, err
 			}
-			if err := r.add(groups, string(body)); err != nil {
+			intent, err := parseNote(string(body), func(title, line string) {
+				groups[title] = append(groups[title], line)
+			})
+			if err != nil {
+				return nil, fmt.Errorf("%s：%w", name, err)
+			}
+			bump, err = mergeBump(bump, intent)
+			if err != nil {
 				return nil, fmt.Errorf("%s：%w", name, err)
 			}
 		}
@@ -117,8 +158,64 @@ func Read(repo fs.FS) ([]Release, error) {
 	return list, nil
 }
 
-func (r *Release) add(groups map[string][]string, body string) error {
-	var title string
+// Batch 汇总待发布纸条的升级要求。历史记录仍允许一个文件含多条内容。
+type Batch struct {
+	Bump       string
+	HasUpgrade bool
+}
+
+func (b *Batch) Add(name, body string) error {
+	path := "changes/" + name
+	if _, err := noteDate(name); err != nil {
+		return fmt.Errorf("%s：%w", path, err)
+	}
+	var section string
+	count := 0
+	intent, err := parseNote(body, func(title, _ string) {
+		section = title
+		count++
+	})
+	if err != nil {
+		return fmt.Errorf("%s：%w", path, err)
+	}
+	switch {
+	case count != 1:
+		return fmt.Errorf("%s：每项更新请单独建一个文件，每个文件只写一条", path)
+	case section == "改进" || section == "优化":
+		return fmt.Errorf("%s：新条目请将改进和优化归入「变化」", path)
+	}
+	bump, err := mergeBump(b.Bump, intent)
+	if err != nil {
+		return fmt.Errorf("%s：%w", path, err)
+	}
+	b.Bump = bump
+	b.HasUpgrade = b.HasUpgrade || section == "升级提醒"
+	return nil
+}
+
+func noteDate(name string) (string, error) {
+	match := filename.FindStringSubmatch(name)
+	if match == nil {
+		return "", fmt.Errorf("文件名应为 YYYY-MM-DD-英文短名.md")
+	}
+	if _, err := time.Parse(time.DateOnly, match[1]); err != nil {
+		return "", fmt.Errorf("日期不正确")
+	}
+	return match[1], nil
+}
+
+func mergeBump(old, intent string) (string, error) {
+	if intent == "" {
+		return old, nil
+	}
+	if old != "" && old != intent {
+		return "", fmt.Errorf("同一批不能指定不同的升级方式")
+	}
+	return intent, nil
+}
+
+func parseNote(body string, add func(title, line string)) (string, error) {
+	var title, bump string
 	empty := true
 	for line := range strings.Lines(body) {
 		line = strings.TrimSpace(line)
@@ -126,30 +223,30 @@ func (r *Release) add(groups map[string][]string, body string) error {
 		case line == "":
 			continue
 		case title == "" && (line == "<!-- bump: minor -->" || line == "<!-- bump: major -->"):
-			bump := strings.Fields(line)[2]
-			if r.Bump != "" && r.Bump != bump {
-				return fmt.Errorf("同一版本不能指定不同的升级方式")
+			var err error
+			bump, err = mergeBump(bump, strings.TrimSuffix(strings.TrimPrefix(line, "<!-- bump: "), " -->"))
+			if err != nil {
+				return "", err
 			}
-			r.Bump = bump
 		case strings.HasPrefix(line, "### "):
 			if title != "" && empty {
-				return fmt.Errorf("“%s”下面没有内容", title)
+				return "", fmt.Errorf("“%s”下面没有内容", title)
 			}
 			title, empty = strings.TrimPrefix(line, "### "), true
 			if !slices.Contains(sections, title) {
-				return fmt.Errorf("不认识的栏目 %q", title)
+				return "", fmt.Errorf("不认识的栏目 %q", title)
 			}
 		case title != "" && strings.HasPrefix(line, "- "):
-			groups[title] = append(groups[title], line)
+			add(title, line)
 			empty = false
 		default:
-			return fmt.Errorf("用 ### 写栏目，用 - 写一条完整的变化，见 CHANGELOG.md")
+			return "", fmt.Errorf("用 ### 写栏目，用 - 写一条完整的变化，见 CHANGELOG.md")
 		}
 	}
 	if empty {
-		return fmt.Errorf("请写下使用者能感受到的变化")
+		return "", fmt.Errorf("请写下使用者能感受到的变化")
 	}
-	return nil
+	return bump, nil
 }
 
 func Markdown(list []Release) string {

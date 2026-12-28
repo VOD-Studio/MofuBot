@@ -33,7 +33,7 @@ else
           run_all
           break
           ;;
-        README.md|README.zh-CN.md|CONTRIBUTING.md|AGENTS.md|CHANGELOG.md|SECURITY.md|LICENSE|\
+        changes/*|README.md|README.zh-CN.md|CONTRIBUTING.md|AGENTS.md|CHANGELOG.md|SECURITY.md|LICENSE|\
         .github/CODEOWNERS|.github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE.md)
           ;;
         cover/*)
@@ -57,8 +57,11 @@ else
           # Go 内嵌前端和日志；站点也读取日志、人设和插件清单，Web 测试会核对服务端译文。
           go=true web=true image=true vulnerabilities=true
           ;;
+        sdk/typescript/src/*)
+          # 管理后台和插件前端直接引用 SDK 源码，Dockerfile 也会复制它。
+          go=true web=true image=true
+          ;;
         sdk/typescript/*)
-          # SDK 测试会启动真正的服务，但主镜像不构建 SDK 源码。
           go=true web=true
           ;;
         cmd/*|conformance/*|examples/*|plugins/*|sdk/go/*|sdk/plugin/*)
