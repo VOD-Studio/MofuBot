@@ -19,6 +19,7 @@ var (
 		plugin.FeatureStorage, plugin.FeatureTree, plugin.FeatureApp,
 		plugin.FeatureState, plugin.FeatureBehavior, plugin.FeatureVoice,
 		plugin.FeatureEvents, plugin.FeatureSchedule, plugin.FeatureNotify, plugin.FeatureServices,
+		plugin.FeatureBackground, plugin.FeatureHealth,
 	}
 	// basics 是没有写权限的插件能用的，它们在有权限声明之前就可以用。
 	basics = []string{plugin.PermissionModels, plugin.PermissionSearch, plugin.PermissionRender}

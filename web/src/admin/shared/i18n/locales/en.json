@@ -1695,6 +1695,7 @@
 		"诊断": "Diagnostics"
 	},
 	"server": {
+		"占用的内存超过了 {0} MB，已经停下": "It used more than {0} MB of memory and was stopped",
 		"网站返回的权限与所选聊天室不符": "The site returned permissions for a different room.",
 		"无法确定当前网站或对话": "Could not identify the current site or conversation.",
 		"读不到活动记录，请联系管理员检查存档": "Could not read activity records. Ask the administrator to check the saved data.",

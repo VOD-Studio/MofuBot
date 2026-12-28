@@ -21,6 +21,7 @@ docker run -d --name mofubot -p 8787:8787 \
 | `MOFUBOT_ADMIN_TOKEN` | 后台凭据，至少 16 个字符；留空时生成并写入数据目录的 `admin-token` |
 | `MOFUBOT_SECRET_KEY` | 加密第三方密钥用的 64 位十六进制字符；留空时生成并写入 `secret-key` |
 | `MOFUBOT_PUBLIC_URL` | 别人打开 MofuBot 用的网址，例如 `https://bot.example.com`。设置后，聊天平台上的人才能[打开插件的应用](plugins.md#每个人自己的应用)；只用网站的聊天窗口时不需要 |
+| `MOFUBOT_PLUGIN_MEMORY` | 一个插件最多占用多少内存，以 MB 为单位，默认 `1024`，`0` 表示不限。超过时插件会停下并重启，日志里写明原因。只在 Linux 上有效 |
 | `MOFUBOT_STICKER_KIT` | 默认使用的在线表情套组，留空时只用自带的和上传的 |
 | `MOFUBOT_COVER_URL` | 一起部署的[翻唱服务](../cover/README.md)的地址，例如 `http://mofubot-cover:8790/v1`；第一次连上时自动加进“能力 → 模型”，之后在后台管理，删掉后不会再加 |
 | `MOFUBOT_PLUGIN_BUNDLE` | 自带插件所在的文件夹，镜像内已经设置，一般不用改 |

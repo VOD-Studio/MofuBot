@@ -44,6 +44,8 @@ const (
 	MethodScheduleFire = "schedule/fire"
 	// MethodServiceCall 宿主代其他已授权插件调用本插件公开的服务方法。
 	MethodServiceCall = "service/call"
+	// MethodHealth 让插件检查自己依赖的数据来源。
+	MethodHealth = "health/check"
 )
 
 // 插件调用 MofuBot 的方法。
@@ -83,6 +85,9 @@ const (
 	MethodHostNotifyOptOut      = "host/notify.optout"
 	// MethodHostServiceCall 调用其他插件公开的服务方法，需要 service.call 或 service.call:<id> 权限。
 	MethodHostServiceCall = "host/service.call"
+	// MethodHostCallHold 让一次调用在返回以后继续有效，MethodHostCallRelease 表示做完了。
+	MethodHostCallHold    = "host/call.hold"
+	MethodHostCallRelease = "host/call.release"
 )
 
 // MofuBot 提供的能力，插件离不开时写进 Manifest.Requires，也可在 InitializeParams.Features 中软探测。
@@ -99,6 +104,9 @@ const (
 	FeatureSchedule = "schedule/1"
 	FeatureNotify   = "notify/1"
 	FeatureServices = "services/1"
+	// FeatureBackground 是返回以后继续做，FeatureHealth 是检查数据来源。
+	FeatureBackground = "background/1"
+	FeatureHealth     = "health/1"
 )
 
 // 可以申请的权限。插件进程能自己联网和读写文件，权限只约束经过 MofuBot 的请求。
@@ -286,6 +294,8 @@ type Capabilities struct {
 	Models   []ModelInfo   `json:"models,omitempty"`
 	Events   []string      `json:"events,omitempty"`
 	Services []ServiceInfo `json:"services,omitempty"`
+	// Health 表示可以检查依赖的数据来源。
+	Health bool `json:"health,omitempty"`
 }
 
 // ToolInfo 描述一个交给模型使用的工具。
@@ -355,7 +365,7 @@ type Scope struct {
 	CleanText string `json:"clean_text,omitempty"`
 	// Lang 是语言代码，如 zh、en、ja。
 	Lang string `json:"lang,omitempty"`
-	// Call 代表这一次调用，读写这个人、聊天室、角色或网站的数据时带上，调用结束后失效。Go 里不用管它。
+	// Call 代表这一次调用，读写这个人、聊天室、角色或网站的数据时带上，调用结束后失效，host/call.hold 可以延长。Go 里不用管它。
 	Call string `json:"call,omitempty"`
 }
 

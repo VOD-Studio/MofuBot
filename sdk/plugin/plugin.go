@@ -68,6 +68,8 @@ type Plugin struct {
 	OnSchedule func(ctx context.Context, p ScheduleFireParams) error
 	// Services 声明公开给其他已授权插件调用的服务方法。
 	Services []Service
+	// Health 检查依赖的数据来源，启动后和之后每 10 分钟执行一次，最长 1 分钟。
+	Health func(ctx context.Context) []Health
 }
 
 // Host 用于在插件中使用 MofuBot 的能力。
@@ -153,6 +155,7 @@ func (p *Plugin) capabilities() Capabilities {
 	for _, s := range p.Services {
 		c.Services = append(c.Services, s.ServiceInfo)
 	}
+	c.Health = p.Health != nil
 	return c
 }
 
@@ -286,6 +289,11 @@ func (p *Plugin) handle(ctx context.Context, h *Host, method string, raw json.Ra
 			return nil, err
 		}
 		return HostServiceCallResult{Result: data}, nil
+	case MethodHealth:
+		if p.Health == nil {
+			return nil, notFound("方法", MethodHealth)
+		}
+		return p.Health(ctx), nil
 	case MethodGenerate:
 		in, err := decode[GenerateParams](raw)
 		if err != nil {

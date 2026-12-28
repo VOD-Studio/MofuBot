@@ -210,6 +210,40 @@ Migrate: func(ctx context.Context, h *plugin.Host, from int, p plugin.Initialize
 - 新版比现在多要了必需的权限，或 `network` 里多了网站时，不会自动更新，要管理员手动更新。
 - 权限只约束经过 MofuBot 的请求。插件进程可以自己联网和读写文件，联网写在 `network` 里告诉管理员。
 
+## 返回以后继续做
+
+> 从 0.2.30 起可以用，在 `requires` 里写 `background/1`。
+
+工具、命令和定时任务都有时限。导入、整理这类要等很久的事，用 `host.Background` 放到返回以后做，最长 30 分钟，读写的仍是同一个人、聊天室或网站的数据：
+
+```go
+err := host.Background(ctx, func(ctx context.Context) {
+	for _, item := range items {
+		// 存好这一项，再用 host.Push 更新开着的界面里的进度条
+	}
+	// 需要 notify 权限
+	_, _ = host.NotifySend(ctx, plugin.NotifySendParams{IdempotencyKey: "import-" + batch, Text: "导入好了"})
+})
+return plugin.Result{Text: "开始导入，做完告诉你"}, err
+```
+
+- 要用传给函数的 `ctx`，外面那个在返回后就失效。
+- 一个插件同时最多 32 件，超过时 `Background` 返回错误。
+- 插件停用、更新或重启时会中断。要能从停下的地方接着做，就把进度存起来，再由定时任务继续。
+
+## 检查数据来源
+
+> 从 0.2.30 起可以用，在 `requires` 里写 `health/1`。
+
+```go
+Health: func(ctx context.Context) []plugin.Health {
+	err := ping(ctx)
+	return []plugin.Health{{Name: "番剧数据", OK: err == nil, Note: "连不上"}}
+},
+```
+
+启动后和之后每 10 分钟执行一次，最长 1 分钟，最多 20 项。结果有变化时 MofuBot 写进插件的日志和后台的运行日志，不用自己重复记。这时没有正在使用的人，只能读写 `PerPlugin` 的数据。
+
 ## 测试
 
 `plugintest` 在测试里按真正的协议运行插件，数据也真的保存，不用安装：
@@ -219,7 +253,7 @@ s := plugintest.Start(t, newPlugin(), plugintest.Options{Config: map[string]any{
 got, err := s.Command(t.Context(), plugin.Scope{SiteID: "site", Speaker: "user:1"}, "memo", "周六浇水")
 ```
 
-用同一个 `StoreDir` 运行两次可以检查重启后的数据，写上 `MigrateFrom` 可以检查更新数据格式。完整的例子见 [`examples/plugin-toolbox/main_test.go`](../../examples/plugin-toolbox/main_test.go)。
+`Health` 执行一次数据来源的检查。用同一个 `StoreDir` 运行两次可以检查重启后的数据，写上 `MigrateFrom` 可以检查更新数据格式。完整的例子见 [`examples/plugin-toolbox/main_test.go`](../../examples/plugin-toolbox/main_test.go)。
 
 ## 后台页面
 
@@ -518,6 +552,7 @@ raw, err := os.ReadFile(f.Path)
 | 到插件 | `hook/before`、`hook/context`、`hook/after` | 只发给声明了对应钩子的插件 |
 | 到插件 | `state/snapshot`、`hook/decide`、`hook/voice` | 角色状态快照、发言前行为建议与语音合成前演绎建议（300ms 超时） |
 | 到插件 | `event/deliver`、`schedule/fire`、`service/call` | 异步事件投递（不阻塞对话）、宿主持久化定时任务触发与跨插件服务调用 |
+| 到插件 | `health/check` | 只发给在能力里写了 `health` 的插件，返回 `[{"name": "…", "ok": false, "note": "…"}]` |
 | 到插件 | `model/generate`、`model/embed` | 只发给提供模型来源的插件 |
 | 到 MofuBot | `model/delta`（通知） | `model/generate` 期间的流式增量，用 `stream` 对应到请求 |
 | 到 MofuBot | `host/generate` | 用后台配置的“判断与整理”模型完成一次调用 |
@@ -529,6 +564,7 @@ raw, err := os.ReadFile(f.Path)
 | 到 MofuBot | `host/schedule.set`、`host/schedule.delete`、`host/schedule.list` | 凭 `schedule` 权限管理持久化定时任务（支持 `once`/`cron`/`interval`、时区、`misfire` 与宿主绑定作用域） |
 | 到 MofuBot | `host/notify.send`、`host/notify.subscribe`、`host/notify.unsubscribe`、`host/notify.publish`、`host/notify.optout` | 凭 `notify` 权限向已绑定目标发送定向通知或按主题扇出，统一受安静时段、退订、每日配额与持久化幂等账本约束 |
 | 到 MofuBot | `host/service.call` | 凭 `service.call` 或 `service.call:<目标ID>` 调用其他插件公开的服务方法，支持环路检测并在目标停用时返回 `-32020` |
+| 到 MofuBot | `host/call.hold`、`host/call.release`（通知） | 前者用收到的 `call` 换一个返回以后仍然有效的，最长 30 分钟，返回 `{"call": "…"}`；做完后用后者归还 |
 | 到 MofuBot | `storage/get`、`storage/list`、`storage/write` | 读写数据。`scope` 是 `plugin`、`site`、`room`、`user` 或 `persona`，除 `plugin` 外要带上收到的 `scope.call`。`storage/write` 一次最多写 100 条，要么全部写入要么都不写；没有 `value` 表示删除；带 `rev` 时只在没有被改过时才写，否则返回错误码 `-32010` |
 | 到 MofuBot | `ui/push` | 更新开着的界面，返回 `{"reached": 2}`。`event` 和 `data` 发给独立前端 |
 | 到 MofuBot | `host/link` | 要一个能打开应用的网址，带上 `ui`、`route` 和收到的 `call`，返回 `{"url": "…"}` |

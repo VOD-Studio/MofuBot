@@ -1,4 +1,4 @@
-// Package logs 在内存中保留最近的日志，供后台查看。
+// Package logs 保留最近的日志，供后台查看。
 package logs
 
 import (
@@ -16,7 +16,10 @@ type Buffer struct {
 	Limit int
 	// Stamp 在每行前加上时间，用于本身不带时间的来源。
 	Stamp bool
+	// File 不为空时也写进这个文件，下次启动能接着看。超过 1 MB 时换一个，上一个加上 .1 留着。
+	File string
 
+	opened  bool
 	mu      sync.Mutex
 	lines   []string
 	partial string
@@ -30,13 +33,16 @@ func (l *Buffer) Write(p []byte) (int, error) {
 	if len(l.partial) > maxLine {
 		parts, l.partial = append(parts, ""), ""
 	}
+	l.load()
+	lines := make([]string, 0, len(parts)-1)
 	for _, line := range parts[:len(parts)-1] {
-		l.add(line)
+		lines = append(lines, l.add(line))
 	}
+	l.save(lines)
 	return len(p), nil
 }
 
-func (l *Buffer) add(line string) {
+func (l *Buffer) add(line string) string {
 	if len(line) > maxLine {
 		line = strings.ToValidUTF8(line[:maxLine], "") + "…"
 	}
@@ -47,18 +53,21 @@ func (l *Buffer) add(line string) {
 	if extra := len(l.lines) - l.Limit; extra > 0 {
 		l.lines = l.lines[extra:]
 	}
+	return line
 }
 
 // Note 记录 MofuBot 自己的说明。
 func (l *Buffer) Note(format string, args ...any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.add("[MofuBot] " + fmt.Sprintf(format, args...))
+	l.load()
+	l.save([]string{l.add("[MofuBot] " + fmt.Sprintf(format, args...))})
 }
 
 // Lines 返回从旧到新的日志。
 func (l *Buffer) Lines() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.load()
 	return append([]string{}, l.lines...)
 }

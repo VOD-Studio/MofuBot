@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/VOD-Studio/mofubot/internal/logs"
@@ -18,6 +19,9 @@ import (
 
 // defaultPriceTable 是社区维护的公开价目表，按美元标价。
 const defaultPriceTable = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
+
+// defaultPluginMemory 要足够大：以前没有限制，正常的插件不能因为升级而停下。
+const defaultPluginMemory = 1024
 
 // Config 是启动配置。
 type Config struct {
@@ -39,6 +43,8 @@ type Config struct {
 	PublicURL string
 	// PluginBundle 是自带插件所在的文件夹，由镜像设置。
 	PluginBundle string
+	// PluginMemory 是一个插件最多占用的内存，单位 MB，0 表示不限。
+	PluginMemory int
 	// PriceTable 是公开价目表的地址，为空时不查模型价格。
 	PriceTable string
 	// Version 由主程序填写，插件可以据此判断兼容性。
@@ -56,6 +62,14 @@ func Load(getenv func(string) string) (*Config, error) {
 		if u, err := url.Parse(c.PublicURL); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" || u.RawQuery+u.Fragment != "" {
 			return nil, errors.New("MOFUBOT_PUBLIC_URL 要写成 https://mofu.example.com 这样的网址")
 		}
+	}
+	c.PluginMemory = defaultPluginMemory
+	if v := getenv("MOFUBOT_PLUGIN_MEMORY"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 0 && n < 64 {
+			return nil, errors.New("MOFUBOT_PLUGIN_MEMORY 是以 MB 为单位的整数，最少 64，0 表示不限")
+		}
+		c.PluginMemory = n
 	}
 	switch table := getenv("MOFUBOT_PRICE_TABLE"); table {
 	case "":

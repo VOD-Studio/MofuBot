@@ -94,14 +94,9 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	})
 	connections := connect.New(db, box)
 	plugins, err := plugin.NewManager(db, box, cfg.DataDir, modelService, index)
-	if err == nil {
-		plugins.Version, plugins.Bundle, plugins.Render = cfg.Version, cfg.PluginBundle, connections.Render
-		err = plugins.Open(ctx)
-	}
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("读取插件: %w", err), db.Close())
 	}
-	plugins.UpgradeBundled(ctx)
 	documents := &files.Service{DB: db, DataDir: cfg.DataDir}
 	connections.Version, connections.Source, connections.Workspace = cfg.Version, modelService, documents.WorkspaceDir()
 	if err := connections.Open(ctx); err != nil {
@@ -138,6 +133,13 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	covers := &cover.Service{DB: db, Models: modelService, Songs: songs, Personas: bot.Personas, Sites: sites, Chat: rooms, Broker: calls, Timbre: voice.Of}
 	singer.Covers = covers
 	diary := &journal.Service{DB: db, Assistant: bot, Broker: calls, Chat: rooms}
+	// 插件一启动就可能要用到上面的任何一项，全部接好才能打开。
+	plugins.Version, plugins.Bundle, plugins.Memory, plugins.Render = cfg.Version, cfg.PluginBundle, cfg.PluginMemory, connections.Render
+	if err := plugins.Open(ctx); err != nil {
+		connections.Close()
+		return nil, errors.Join(fmt.Errorf("读取插件: %w", err), db.Close())
+	}
+	plugins.UpgradeBundled(ctx)
 	return &App{
 		Sites: sites, Broker: calls, Assistant: bot, Plugins: plugins, Portal: apps, Memory: memories, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Updates: changes, Covers: covers, Voice: singer, stickers: stickers, coverURL: cfg.CoverURL, db: db,
 		Handler: httpapi.New(httpapi.Deps{Sites: sites, Broker: calls, AdminToken: cfg.AdminToken, Assistant: bot, Plugins: plugins, Memory: memories, Stickers: stickers, Songs: songs, Covers: covers, Voice: singer, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Portal: apps, Files: documents, Logs: cfg.Logs, DataDir: cfg.DataDir, Version: cfg.Version, Build: cfg.Build, Started: time.Now(), Assets: web.Files(), TrustProxy: cfg.TrustProxy}),

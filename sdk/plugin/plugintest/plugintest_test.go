@@ -185,3 +185,34 @@ func TestAutomationProtocol(t *testing.T) {
 		t.Fatalf("未知方法应返回 ErrServiceUnavailable，实际为：%v", err)
 	}
 }
+
+// 导入在返回以后继续，写的仍是本人的数据，做完就收回；数据来源的检查能直接执行。
+func TestBackground(t *testing.T) {
+	var host *plugin.Host
+	done := make(chan context.Context, 1)
+	p := &plugin.Plugin{
+		Init: func(_ context.Context, h *plugin.Host, _ plugin.InitializeParams) error { host = h; return nil },
+		Commands: []plugin.Command{{CommandInfo: plugin.CommandInfo{Name: "import"}, Run: func(ctx context.Context, _ string, _ plugin.Scope) (plugin.Result, error) {
+			return plugin.Result{Text: "开始导入"}, host.Background(ctx, func(ctx context.Context) {
+				if err := watched.Put(ctx, host, "frieren", 5); err != nil {
+					t.Error(err)
+				}
+				done <- ctx
+			})
+		}}},
+		Health: func(context.Context) []plugin.Health { return []plugin.Health{{Name: "来源", OK: true}} },
+	}
+	s := plugintest.Start(t, p, plugintest.Options{Users: true})
+	if out, err := s.Command(t.Context(), plugin.Scope{SiteID: "site", Speaker: "user:alice"}, "import", ""); err != nil || out.Text != "开始导入" {
+		t.Fatal(out, err)
+	}
+	ctx := <-done
+	list, _, err := watched.All(t.Context(), host, "")
+	if err != nil || len(list) != 1 || list[0].Owner.ID != "user:alice" {
+		t.Error(list, err)
+	}
+	<-ctx.Done()
+	if out, err := s.Health(t.Context()); err != nil || len(out) != 1 || !out[0].OK || !s.Capabilities.Health {
+		t.Error(out, err)
+	}
+}

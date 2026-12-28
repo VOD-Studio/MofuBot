@@ -89,6 +89,23 @@ func Run(t testing.TB, p *plugin.Plugin, o Options) (*Session, error) {
 				out.Reached = o.Push(in)
 			}
 			return out, nil
+		case plugin.MethodHostCallHold, plugin.MethodHostCallRelease:
+			var in plugin.CallParams
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			if method == plugin.MethodHostCallRelease {
+				s.mu.Lock()
+				delete(s.calls, in.Call)
+				s.mu.Unlock()
+				return nil, nil
+			}
+			who, ok := s.find(in.Call)
+			if !ok {
+				return nil, errors.New("这次调用已经结束，不能再延长")
+			}
+			s.begin(&who)
+			return plugin.CallParams{Call: who.Call}, nil
 		}
 		if o.Host == nil {
 			return nil, errors.New("测试没有提供 " + method)
@@ -118,6 +135,7 @@ func Run(t testing.TB, p *plugin.Plugin, o Options) (*Session, error) {
 			plugin.FeatureStorage, plugin.FeatureTree, plugin.FeatureApp,
 			plugin.FeatureState, plugin.FeatureBehavior, plugin.FeatureVoice,
 			plugin.FeatureEvents, plugin.FeatureSchedule, plugin.FeatureNotify, plugin.FeatureServices,
+			plugin.FeatureBackground, plugin.FeatureHealth,
 		}
 	}
 	err := s.conn.Call(t.Context(), plugin.MethodInitialize, plugin.InitializeParams{
@@ -246,6 +264,12 @@ func (s *Session) CallService(ctx context.Context, caller string, who plugin.Sco
 		return json.Unmarshal(res.Result, out)
 	}
 	return nil
+}
+
+// Health 让插件检查依赖的数据来源。
+func (s *Session) Health(ctx context.Context) (out []plugin.Health, err error) {
+	err = s.conn.Call(ctx, plugin.MethodHealth, struct{}{}, &out)
+	return out, err
 }
 
 // Open 打开一个界面，r.Viewer 是看的人。界面写得不对时返回与 MofuBot 相同的错误。
