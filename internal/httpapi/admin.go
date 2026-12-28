@@ -318,7 +318,7 @@ func (s *Server) assistantAdminRoutes() {
 		v, err := a.Settings.Get(r.Context(), r.PathValue("id"))
 		respond(w, r, v, err)
 	})
-	save(s, "PUT /v1/admin/sites/{id}/settings", 256<<10, func(ctx context.Context, r *http.Request, in settings.Settings) (settings.Settings, error) {
+	save(s, "PUT /v1/admin/sites/{id}/settings", 1<<20, func(ctx context.Context, r *http.Request, in settings.Settings) (settings.Settings, error) {
 		siteID := r.PathValue("id")
 		before, err := a.Settings.Get(ctx, siteID)
 		if err != nil {

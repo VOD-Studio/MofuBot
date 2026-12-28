@@ -7,7 +7,8 @@ import { ADD, BACK, CLOCK, CLOSE, COPY, DOC, HEART, MORE, outlined, PICTURE, PLU
 import type { Attachment, Command, Config, Conversation, Entry, Memories, UploadFile } from "../api/client.ts";
 import { formatSize, readFile } from "../lib/file.ts";
 import { shrink } from "../lib/picture.ts";
-import type { Chat, Message, PendingConfirmation } from "../model/chat.ts";
+import { type Chat, type Message, type PendingConfirmation, unanswered } from "../model/chat.ts";
+import { Sealed } from "./Sealed.tsx";
 import { Process, SourceStack } from "./Steps.tsx";
 
 const ICONS = {
@@ -109,19 +110,19 @@ function Picture({ path, alt, chat }: { path: string; alt: string; chat: Chat })
 	if (local)
 		return (
 			<span class="picture">
-				<img src={path} alt={alt} />
+				<img part="picture" src={path} alt={alt} />
 			</span>
 		);
 	if (!url)
 		return (
-			<span class="picture waiting" role="status">
+			<span class="picture waiting" part="picture" role="status">
 				{failed ? "图片打不开" : <span class="spinner" />}
 				{!failed && <span class="sr">正在读取图片</span>}
 			</span>
 		);
 	return (
 		<a class="picture" href={url} target="_blank" rel="noopener noreferrer">
-			<img src={url} alt={alt} />
+			<img part="picture" src={url} alt={alt} />
 		</a>
 	);
 }
@@ -156,9 +157,14 @@ function FileCard({ file, chat, onError }: { file: Attachment; chat: Chat; onErr
 			</span>
 		</>
 	);
-	if (!file.path) return <span class="file-card">{body}</span>;
+	if (!file.path)
+		return (
+			<span class="file-card" part="file">
+				{body}
+			</span>
+		);
 	return (
-		<button type="button" class="file-card" disabled={busy} aria-label={`下载 ${file.name}`} onClick={download}>
+		<button type="button" class="file-card" part="file" disabled={busy} aria-label={`下载 ${file.name}`} onClick={download}>
 			{body}
 		</button>
 	);
@@ -183,7 +189,7 @@ function Options({
 	}, []);
 	const items = message.id ? chat.state.plugins.filter((p) => p.at === "message.menu") : [];
 	return (
-		<div ref={box} class="options">
+		<div ref={box} class="options" part="menu">
 			<button
 				type="button"
 				onClick={() => {
@@ -250,7 +256,11 @@ function MessageView({
 						))}
 					</div>
 				)}
-				{message.text && <div class="bubble user">{message.text}</div>}
+				{message.text && (
+					<div class="bubble user" part="bubble bubble-user">
+						{message.text}
+					</div>
+				)}
 			</div>
 		);
 	const running = message.steps.some((s) => s.status === "running");
@@ -263,6 +273,7 @@ function MessageView({
 					{/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: 旁边有同样作用的按钮给键盘和读屏用 */}
 					<div
 						class="bubble"
+						part="bubble bubble-bot"
 						onClick={(event) => {
 							// 点的是链接，或正在选文字时不打扰
 							const root = event.currentTarget.getRootNode() as Document;
@@ -298,16 +309,16 @@ function MessageView({
 				</div>
 			)}
 			{live && !message.text && !running && (
-				<div class="bubble typing" role="status">
+				<div class="bubble typing" part="bubble bubble-bot" role="status">
 					<Dots />
 					<span class="sr">正在回答</span>
 				</div>
 			)}
-			{message.confirmations
-				.filter((c) => c.state === "waiting" || c.state === "sending")
-				.map((c) => (
-					<ConfirmCard key={c.id} value={c} chat={chat} />
-				))}
+			{unanswered(message).map((c) => (
+				<Sealed key={c.id}>
+					<ConfirmCard value={c} chat={chat} />
+				</Sealed>
+			))}
 			{pictures?.map((path) => (
 				<Picture key={path} path={path} alt="生成的图片" chat={chat} />
 			))}
@@ -322,20 +333,24 @@ function MessageView({
 			{sources && sources.length > 0 && (
 				<nav class="sources" aria-label="引用内容">
 					{sources.map((s) => (
-						<a key={s.url} href={s.url} onClick={(event) => onLink(event, s.url)}>
+						<a key={s.url} part="source" href={s.url} onClick={(event) => onLink(event, s.url)}>
 							<Icon name="doc" />
 							<span>{s.title}</span>
 						</a>
 					))}
 				</nav>
 			)}
-			{sticker && <img class="sticker" src={chat.image(sticker)} alt="表情" />}
+			{sticker && <img class="sticker" part="sticker" src={chat.image(sticker)} alt="表情" />}
 			{sticker && credit && (
 				<a class="credit" href={credit.url} target="_blank" rel="noopener noreferrer">
 					表情作者：{credit.title}
 				</a>
 			)}
-			{message.error && <p class="bubble error-text">{message.error}</p>}
+			{message.error && (
+				<p class="bubble error-text" part="bubble bubble-bot">
+					{message.error}
+				</p>
+			)}
 		</div>
 	);
 }
@@ -366,7 +381,7 @@ function HistoryList({ value, chat, guard }: { value: Conversation[]; chat: Chat
 	return (
 		<ul class="list">
 			{value.map((c) => (
-				<li key={c.id}>
+				<li key={c.id} part="list-item">
 					<button type="button" class="open" onClick={() => guard(chat.open(c.id))}>
 						<span>{c.title || "未命名对话"}</span>
 						<small>{when(c.updated_at)}</small>
@@ -388,6 +403,7 @@ function MemoryList({ value, chat, guard }: { value: Memories; chat: Chat; guard
 			<button
 				type="button"
 				class="switch"
+				part="list-item"
 				role="switch"
 				aria-checked={value.enabled}
 				onClick={() => guard(chat.setMemories({ enabled: !value.enabled }))}
@@ -402,6 +418,7 @@ function MemoryList({ value, chat, guard }: { value: Memories; chat: Chat; guard
 					<button
 						type="button"
 						class="switch"
+						part="list-item"
 						role="switch"
 						aria-checked={value.shared}
 						aria-describedby="shared-hint"
@@ -419,7 +436,7 @@ function MemoryList({ value, chat, guard }: { value: Memories; chat: Chat; guard
 			)}
 			<ul class="list">
 				{value.memories.map((m) => (
-					<li key={m.id}>
+					<li key={m.id} part="list-item">
 						<span class="text">{m.content}</span>
 						<button type="button" class="icon" aria-label={`忘记“${m.content}”`} onClick={() => guard(chat.forget(m.id))}>
 							<Icon name="trash" />
@@ -602,12 +619,13 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 					ref={button}
 					type="button"
 					class={`launcher ${widget.position}`}
+					part="launcher"
 					data-shown={!open}
 					inert={open}
 					aria-label={state.unread ? `${persona.name}有新的提醒` : `和${persona.name}聊聊`}
 					onClick={() => setOpen(true)}
 				>
-					<Avatar src={persona.avatar} name="" />
+					<Avatar src={persona.avatar} name="" part="avatar" />
 					{state.busy ? (
 						<span class="speaking">
 							<Dots />
@@ -625,6 +643,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 				ref={panel}
 				tabIndex={-1}
 				class={`panel ${inline ? "inline" : widget.position}`}
+				part="window"
 				role={inline ? "region" : "dialog"}
 				aria-label={persona.name}
 				data-shown={open}
@@ -651,23 +670,24 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 				}}
 			>
 				<div class="face" data-busy={state.busy && !asking} data-hidden={Boolean(side)}>
-					<Avatar src={persona.avatar} name="" />
+					<Avatar src={persona.avatar} name="" part="avatar" />
 				</div>
-				<header class={side ? "side" : ""}>
+				<header class={side ? "side" : ""} part="header">
 					{side && (
-						<button type="button" class="icon" aria-label="返回对话" onClick={() => chat.closeHistory()}>
+						<button type="button" class="icon" part="icon-button" aria-label="返回对话" onClick={() => chat.closeHistory()}>
 							<Icon name="back" />
 						</button>
 					)}
 					<div class="title">
-						<h2>{side || persona.name}</h2>
-						<p>{state.history ? "点开可以接着聊" : side ? "只有你能看到" : doing}</p>
+						<h2 part="name">{side || persona.name}</h2>
+						<p part="status">{state.history ? "点开可以接着聊" : side ? "只有你能看到" : doing}</p>
 					</div>
 					{!side && (
 						<button
 							ref={more}
 							type="button"
 							class="icon more"
+							part="icon-button"
 							aria-label="更多"
 							aria-expanded={menu}
 							onClick={() => setMenu(!menu)}
@@ -676,12 +696,12 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 						</button>
 					)}
 					{!inline && (
-						<button type="button" class="icon" aria-label="关闭" onClick={close}>
+						<button type="button" class="icon" part="icon-button" aria-label="关闭" onClick={close}>
 							<Icon name="close" />
 						</button>
 					)}
 				</header>
-				<div class="menu" data-shown={menu} inert={!menu}>
+				<div class="menu" part="menu" data-shown={menu} inert={!menu}>
 					<button type="button" disabled={state.messages.length === 0} onClick={pick(() => chat.reset())}>
 						<Icon name="add" />
 						新对话
@@ -699,6 +719,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 					<div class="pane first" data-shown={!side} inert={Boolean(side)}>
 						<div
 							class="scroll"
+							part="messages"
 							ref={scroll}
 							role="log"
 							aria-live="polite"
@@ -709,11 +730,21 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 								pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
 							}}
 						>
-							{persona.greeting && <p class="bubble">{persona.greeting}</p>}
+							{persona.greeting && (
+								<p class="bubble" part="bubble bubble-bot">
+									{persona.greeting}
+								</p>
+							)}
 							{state.messages.length === 0 && (persona.suggestions ?? []).length > 0 && (
 								<div class="suggestions">
 									{(persona.suggestions ?? []).map((s, i) => (
-										<button key={s} type="button" style={{ animationDelay: `${120 + i * 70}ms` }} onClick={() => send(s)}>
+										<button
+											key={s}
+											type="button"
+											part="suggestion"
+											style={{ animationDelay: `${120 + i * 70}ms` }}
+											onClick={() => send(s)}
+										>
 											{s}
 										</button>
 									))}
@@ -734,13 +765,13 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 							))}
 						</div>
 						{state.unread && !state.busy && (
-							<button type="button" class="notice" onClick={() => guard(chat.openUnread())}>
+							<button type="button" class="notice" part="notice" onClick={() => guard(chat.openUnread())}>
 								<Icon name="heart" />
 								有新的提醒，点开看看
 							</button>
 						)}
 						{matches.length > 0 && (
-							<ul class="commands" aria-label="可用的命令">
+							<ul class="commands" part="menu" aria-label="可用的命令">
 								{matches.map((c) => (
 									<li key={c.name}>
 										<button
@@ -758,17 +789,17 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 							</ul>
 						)}
 						{said && !side && (
-							<p class="notice" role="status">
+							<p class="notice" part="notice" role="status">
 								{said}
 							</p>
 						)}
 						{notice && !side && (
-							<p class="notice error-text" role="alert">
+							<p class="notice error-text" part="notice" role="alert">
 								{notice}
 							</p>
 						)}
 						{docked.length > 0 && (
-							<div class="dock" data-shown={dock} inert={!dock}>
+							<div class="dock" part="menu" data-shown={dock} inert={!dock}>
 								<ul>
 									{docked.map((entry) => (
 										<li key={`${entry.plugin}/${entry.id}`}>
@@ -788,6 +819,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 							</div>
 						)}
 						<form
+							part="composer"
 							data-plug={docked.length > 0}
 							onSubmit={(event) => {
 								event.preventDefault();
@@ -839,6 +871,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 									ref={plug}
 									type="button"
 									class="icon plug"
+									part="icon-button"
 									aria-label="插件"
 									aria-expanded={dock}
 									onClick={() => {
@@ -850,6 +883,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 								</button>
 							)}
 							<textarea
+								part="input"
 								ref={input}
 								rows={1}
 								value={draft}
@@ -884,6 +918,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 										ref={attach}
 										type="button"
 										class="icon"
+										part="icon-button"
 										aria-label="发图片"
 										aria-disabled={images.length >= limit}
 										onClick={() => images.length < limit && imagePicker.current?.click()}
@@ -908,6 +943,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 										ref={attachFile}
 										type="button"
 										class="icon"
+										part="icon-button"
 										aria-label="发文件"
 										aria-disabled={pendingFiles.length >= fileLimit}
 										onClick={() => pendingFiles.length < fileLimit && filePicker.current?.click()}
@@ -917,13 +953,14 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 								</>
 							)}
 							{state.busy ? (
-								<button type="button" class="button main send" aria-label="停止" onClick={() => guard(chat.stop())}>
+								<button type="button" class="button main send" part="send" aria-label="停止" onClick={() => guard(chat.stop())}>
 									<span class="stop" />
 								</button>
 							) : (
 								<button
 									type="submit"
 									class="button main send"
+									part="send"
 									aria-label="发送"
 									disabled={!draft.trim() && images.length === 0 && pendingFiles.length === 0}
 								>
@@ -935,7 +972,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 					<Pane shown={Boolean(side)}>
 						<div class="sheet">
 							{notice && (
-								<p class="notice error-text" role="alert">
+								<p class="notice error-text" part="notice" role="alert">
 									{notice}
 								</p>
 							)}

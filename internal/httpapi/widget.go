@@ -162,10 +162,13 @@ func (s *Server) widgetRoutes() {
 		if s.Assistant.CanSee(r.Context()) {
 			pictures = assistant.MaxImages
 		}
+		// 原文里可能有注释，只留给后台。
+		look := v.settings.Widget
+		look.Theme.CSS = ""
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ready":          v.settings.Widget.Enabled && s.Assistant.Models.Ready(r.Context(), models.TaskChat),
 			"guests_allowed": v.settings.GuestsAllowed,
-			"widget":         v.settings.Widget,
+			"widget":         look,
 			"persona":        personaView(p),
 			"site":           cmp.Or(v.site.Hello.Name, v.site.Name),
 			"max_length":     assistant.MaxMessageRunes,

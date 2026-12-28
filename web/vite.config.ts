@@ -73,40 +73,49 @@ const localized: Plugin = {
 // 后台、聊天窗口和 kit 的脚本、样式不带哈希：服务端每次都要求浏览器确认更新，别人引用的地址也不会变。
 // 其余的都放在 files 里，名称带哈希，可以一直缓存。
 const FIXED = new Set(["app", "kit"]);
+/** 用 Preact 写的两份：网站引用的聊天窗口，和后台里预览它的那一份。后者写在后台的目录里，要在后台之后构建 */
+const WIDGETS: Record<string, { outDir: string; entry: string; file: string }> = {
+	widget: { outDir: "dist", entry: "src/widget/app/main.tsx", file: "widget.js" },
+	preview: { outDir: "dist/admin", entry: "src/widget/app/preview.tsx", file: "preview.js" },
+};
 export default defineConfig(({ mode }) => ({
 	// 聊天窗口要嵌进别人的网页，用体积小的 Preact；后台用 React 和 shadcn/ui。
-	esbuild: { jsx: "automatic", jsxImportSource: mode === "widget" ? "preact" : "react" },
-	plugins: mode === "widget" ? [] : [localized, woff2Only, early, fonted, stickers, tailwindcss()],
+	esbuild: { jsx: "automatic", jsxImportSource: WIDGETS[mode] ? "preact" : "react" },
+	plugins: WIDGETS[mode] ? [] : [localized, woff2Only, early, fonted, stickers, tailwindcss()],
 	base: "./",
-	publicDir: mode === "widget" ? false : "public",
-	build:
-		mode === "widget"
-			? {
-					outDir: "dist",
-					emptyOutDir: false,
-					target: "es2022",
-					lib: { entry: "src/widget/app/main.tsx", formats: ["iife"], name: "__mofubotWidget", fileName: () => "widget.js" },
-				}
-			: {
-					outDir: "dist/admin",
-					emptyOutDir: true,
-					target: "es2022",
-					chunkSizeWarningLimit: 750,
-					// 页面的安全策略不允许 data: 字体。
-					assetsInlineLimit: 0,
-					rollupOptions: {
-						// 后台、插件的应用，和插件的独立前端可以引用的脚本与样式。三样共用字体和组件。
-						input: { app: "index.html", shell: "portal.html", kit: "src/kit/kit.ts" },
-						preserveEntrySignatures: "exports-only",
-						// 组件库里的 "use client" 标记对打包没有影响。
-						onwarn: (warning, warn) => warning.code !== "MODULE_LEVEL_DIRECTIVE" && warn(warning),
-						output: {
-							entryFileNames: ({ name }) => (FIXED.has(name) ? `${name}.js` : "files/[name]-[hash].js"),
-							chunkFileNames: "files/[name]-[hash].js",
-							assetFileNames: ({ names: [name = ""] }) =>
-								name.endsWith(".css") && FIXED.has(name.slice(0, -4)) ? name : "files/[name]-[hash][extname]",
-						},
+	publicDir: WIDGETS[mode] ? false : "public",
+	build: WIDGETS[mode]
+		? {
+				outDir: WIDGETS[mode].outDir,
+				emptyOutDir: false,
+				target: "es2022",
+				lib: {
+					entry: WIDGETS[mode].entry,
+					formats: ["iife"],
+					name: "__mofubotWidget",
+					fileName: () => WIDGETS[mode]?.file ?? "",
+				},
+			}
+		: {
+				outDir: "dist/admin",
+				emptyOutDir: true,
+				target: "es2022",
+				chunkSizeWarningLimit: 750,
+				// 页面的安全策略不允许 data: 字体。
+				assetsInlineLimit: 0,
+				rollupOptions: {
+					// 后台、插件的应用，和插件的独立前端可以引用的脚本与样式。三样共用字体和组件。
+					input: { app: "index.html", shell: "portal.html", kit: "src/kit/kit.ts" },
+					preserveEntrySignatures: "exports-only",
+					// 组件库里的 "use client" 标记对打包没有影响。
+					onwarn: (warning, warn) => warning.code !== "MODULE_LEVEL_DIRECTIVE" && warn(warning),
+					output: {
+						entryFileNames: ({ name }) => (FIXED.has(name) ? `${name}.js` : "files/[name]-[hash].js"),
+						chunkFileNames: "files/[name]-[hash].js",
+						assetFileNames: ({ names: [name = ""] }) =>
+							name.endsWith(".css") && FIXED.has(name.slice(0, -4)) ? name : "files/[name]-[hash][extname]",
 					},
 				},
+			},
 	root: mode === "admin" ? undefined : ".",
 }));

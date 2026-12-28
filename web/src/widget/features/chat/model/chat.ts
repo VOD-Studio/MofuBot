@@ -54,6 +54,10 @@ export interface HostHooks {
 	functions: Map<string, (args: never) => unknown>;
 }
 
+/** 还显示着确认卡片的操作 */
+export const unanswered = (message: Message) =>
+	message.confirmations.filter((c) => c.state === "waiting" || c.state === "sending");
+
 const CURRENT = "mofubot:conversation";
 let counter = 0;
 const nextKey = () => `m${++counter}`;
