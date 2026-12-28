@@ -121,7 +121,7 @@ func (s *Service) pause(ctx context.Context, siteID, id string, until time.Time)
 	return err
 }
 
-func (s *Service) save(ctx context.Context, siteID string, room protocol.ChatRoom, m protocol.ChatMessage) (fresh, toSelf bool, err error) {
+func (s *Service) save(ctx context.Context, siteID string, room protocol.ChatRoom, m protocol.ChatMessage, details string) (fresh, toSelf bool, err error) {
 	err = s.DB.Tx(ctx, func(tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM chat_messages WHERE site_id = ?1 AND room_id = ?2 AND id = ?3),
 			EXISTS (SELECT 1 FROM chat_messages WHERE site_id = ?1 AND room_id = ?2 AND id = ?4 AND self = 1)`, siteID, room.ID, m.ID, m.ReplyTo).Scan(&fresh, &toSelf); err != nil {
@@ -135,9 +135,9 @@ func (s *Service) save(ctx context.Context, siteID string, room protocol.ChatRoo
 		if _, err := tx.ExecContext(ctx, forgetSource+` AND NOT EXISTS (SELECT 1 FROM chat_messages WHERE site_id = ?1 AND room_id = ?2 AND id = ?3 AND text = ?4)`, siteID, room.ID, m.ID, m.Text); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO chat_messages (site_id, room_id, id, sender_id, sender_name, automated, self, admin, text, reply_to, quote, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (site_id, room_id, id) DO UPDATE SET text = excluded.text`,
-			siteID, room.ID, m.ID, m.Sender.ID, m.Sender.Name, m.Sender.Automated, m.Sender.Self, m.Sender.Admin, m.Text, m.ReplyTo, quoted(m.Quote), m.SentAt.Unix()); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO chat_messages (site_id, room_id, id, sender_id, sender_name, automated, self, admin, text, reply_to, quote, sent_at, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (site_id, room_id, id) DO UPDATE SET text = excluded.text, details = excluded.details`,
+			siteID, room.ID, m.ID, m.Sender.ID, m.Sender.Name, m.Sender.Automated, m.Sender.Self, m.Sender.Admin, m.Text, m.ReplyTo, quoted(m.Quote), m.SentAt.Unix(), details); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM chat_messages WHERE site_id = ? AND room_id = ? AND seq <= (SELECT seq FROM chat_messages WHERE site_id = ? AND room_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)`, siteID, room.ID, siteID, room.ID, keepMessages)

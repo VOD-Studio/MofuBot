@@ -19,6 +19,7 @@ import (
 	"github.com/VOD-Studio/mofubot/protocol"
 
 	"github.com/VOD-Studio/mofubot/internal/outbound"
+	"github.com/VOD-Studio/mofubot/sdk/plugin"
 )
 
 // telegram 用 Bot API 的长轮询收消息，不需要公网地址。
@@ -35,6 +36,8 @@ type telegram struct {
 	show func(Bot)
 	// state 在 run 与 tend 之间共用。
 	state tgState
+	// managers 是各个群的管理员，见 manages。
+	managers map[string]tgManagers
 }
 
 func newTelegram(config map[string]string) *telegram {
@@ -78,11 +81,14 @@ type tgEntity struct {
 	Offset int     `json:"offset"`
 	Length int     `json:"length"`
 	User   *tgUser `json:"user,omitempty"`
+	URL    string  `json:"url,omitempty"`
 }
 
 type tgFile struct {
-	ID   string `json:"file_id"`
-	Size int64  `json:"file_size"`
+	ID     string `json:"file_id"`
+	Size   int64  `json:"file_size"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
 }
 
 type tgMessage struct {
@@ -109,20 +115,52 @@ type tgMessage struct {
 		Sender *tgChat `json:"sender_chat"`
 		Chat   *tgChat `json:"chat"`
 	} `json:"forward_origin"`
-	Photo    []tgFile `json:"photo"`
-	Voice    *tgFile  `json:"voice"`
-	Document *struct {
-		tgFile
-		Name string `json:"file_name"`
-		MIME string `json:"mime_type"`
-	} `json:"document"`
-	Sticker *struct {
+	Photo     []tgFile `json:"photo"`
+	Voice     *tgMedia `json:"voice"`
+	Document  *tgMedia `json:"document"`
+	Video     *tgMedia `json:"video"`
+	VideoNote *tgMedia `json:"video_note"`
+	Animation *tgMedia `json:"animation"`
+	Audio     *tgMedia `json:"audio"`
+	Sticker   *struct {
 		tgFile
 		Emoji    string  `json:"emoji"`
 		Animated bool    `json:"is_animated"`
 		Video    bool    `json:"is_video"`
 		Thumb    *tgFile `json:"thumbnail"`
 	} `json:"sticker"`
+	Contact *struct {
+		First string `json:"first_name"`
+		Last  string `json:"last_name"`
+		Phone string `json:"phone_number"`
+	} `json:"contact"`
+	Poll *struct {
+		Question string `json:"question"`
+		Options  []struct {
+			Text string `json:"text"`
+		} `json:"options"`
+	} `json:"poll"`
+	Story *struct {
+		Chat tgChat `json:"chat"`
+	} `json:"story"`
+	// Album 相同的几条是一起发的，Via 是借哪个机器人发的。
+	Album string  `json:"media_group_id"`
+	Via   *tgUser `json:"via_bot"`
+	// AutoForward 表示是群绑定的频道自动转来的。
+	AutoForward bool `json:"is_automatic_forward"`
+	// Quoted 是引用的那一段，External 不为空表示引用的是别的聊天里的话。
+	Quoted *struct {
+		Text string `json:"text"`
+	} `json:"quote"`
+	External *struct{} `json:"external_reply"`
+	// Markup 是借别的机器人发出的消息带着的按钮。
+	Markup *struct {
+		Rows [][]struct {
+			URL string `json:"url"`
+		} `json:"inline_keyboard"`
+	} `json:"reply_markup"`
+	// Joined 不为空时，这条消息说的是他们加入了群。
+	Joined []tgUser `json:"new_chat_members"`
 }
 
 type tgChat struct {
@@ -162,10 +200,14 @@ type tgUpdate struct {
 		From    tgUser `json:"from"`
 		Data    string `json:"data"`
 		Message *struct {
-			ID   int64  `json:"message_id"`
-			Chat tgChat `json:"chat"`
+			ID      int64  `json:"message_id"`
+			Chat    tgChat `json:"chat"`
+			Thread  int64  `json:"message_thread_id"`
+			InTopic bool   `json:"is_topic_message"`
 		} `json:"message"`
 	} `json:"callback_query"`
+	// Moved 是群成员有变化，机器人是群管理员时才有。
+	Moved *tgMove `json:"chat_member"`
 }
 
 // tgState 是保存下来的位置，Next 是下一条没有处理的更新。
@@ -205,16 +247,11 @@ func (t *telegram) member(ctx context.Context, room, person string) (in, manage 
 	if chat == person {
 		return true, true, nil
 	}
-	var out struct {
-		Status string `json:"status"`
-		// Member 只在 status 为 restricted 时有，被限制发言的人也可能已经离开。
-		Member bool `json:"is_member"`
-	}
+	var out tgMember
 	if err := t.call(ctx, "getChatMember", map[string]string{"chat_id": chat, "user_id": person}, &out); err != nil {
 		return false, false, err
 	}
-	manage = out.Status == "creator" || out.Status == "administrator"
-	return manage || out.Status == "member" || out.Status == "restricted" && out.Member, manage, nil
+	return out.in(), out.manages(), nil
 }
 
 // upload 调用一个带附件的方法。
@@ -280,7 +317,7 @@ func (t *telegram) retry(ctx context.Context, build func() (*http.Request, error
 				return ctx.Err()
 			}
 		default:
-			return errors.New("Telegram：" + v.Description)
+			return tgRefusal{v.Description}
 		}
 	}
 }
@@ -321,7 +358,7 @@ func (t *telegram) run(ctx context.Context, h host) error {
 	defer stop()
 	for ctx.Err() == nil {
 		var updates []tgUpdate
-		if err := t.call(ctx, "getUpdates", map[string]any{"offset": t.next(), "timeout": 50, "allowed_updates": []string{"message", "edited_message", "managed_bot", "callback_query"}}, &updates); err != nil {
+		if err := t.call(ctx, "getUpdates", map[string]any{"offset": t.next(), "timeout": 50, "allowed_updates": []string{"message", "edited_message", "managed_bot", "callback_query", "chat_member"}}, &updates); err != nil {
 			return err
 		}
 		for _, u := range updates {
@@ -353,7 +390,19 @@ func (t *telegram) take(ctx context.Context, h host, u tgUpdate) error {
 		h.managed(u.Managed.Bot.ID, u.Managed.Bot.Username)
 		return nil
 	}
+	if u.Moved != nil {
+		t.moved(ctx, h, u.Moved)
+		return nil
+	}
 	if p := u.Press; p != nil {
+		if strings.HasPrefix(p.Data, tapMark) && p.Message != nil {
+			thread := int64(0)
+			if p.Message.InTopic {
+				thread = p.Message.Thread
+			}
+			go t.tapped(ctx, h, p.ID, p.From, p.Message.Chat, p.Message.ID, thread, p.Data)
+			return nil
+		}
 		var done bool
 		// 先让按钮停止转圈，再去掉按钮，免得重复点。都不影响结果。
 		_ = t.call(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": p.ID}, &done)
@@ -373,11 +422,15 @@ func (t *telegram) take(ctx context.Context, h host, u tgUpdate) error {
 	if m == nil || (m.Chat.Type != "private" && m.Chat.Type != "group" && m.Chat.Type != "supergroup") {
 		return nil
 	}
+	if u.Edited == nil && len(m.Joined) > 0 {
+		t.announced(ctx, h, m)
+		return nil
+	}
 	in, ok := t.incoming(ctx, m, u.Edited == nil)
 	if !ok {
 		return nil
 	}
-	return h.receive(ctx, in)
+	return h.receive(ctx, in, t.full(m, m.speaker(), u.Edited != nil))
 }
 
 // incoming 转换一条消息，没有可以理解的内容时 ok 为假。修改过的消息不再下载附件。
@@ -387,7 +440,7 @@ func (t *telegram) incoming(ctx context.Context, m *tgMessage, fresh bool) (in p
 	t.mu.Unlock()
 	in.Room = protocol.ChatRoom{ID: strconv.FormatInt(m.Chat.ID, 10), Name: m.Chat.Title, Direct: m.Chat.Type == "private"}
 	if m.InTopic {
-		in.Room.ID += "/" + strconv.FormatInt(m.Thread, 10)
+		in.Room.ID = place(m.Chat, m.Thread)
 	}
 	in.Message = protocol.ChatMessage{ID: strconv.FormatInt(m.ID, 10), Text: m.Text + m.Caption, SentAt: time.Unix(m.Date, 0)}
 	switch {
@@ -431,16 +484,9 @@ func (t *telegram) incoming(ctx context.Context, m *tgMessage, fresh bool) (in p
 	if fresh {
 		t.attach(ctx, m, &in.Message)
 	}
-	if f := m.Forward; f != nil {
-		name := f.Hidden
-		switch {
-		case f.User != nil:
-			name = f.User.name()
-		case f.Sender != nil:
-			name = f.Sender.Title
-		case f.Chat != nil:
-			name = f.Chat.Title
-		}
+	in.Message.Text += mark(m.attachments())
+	if m.Forward != nil {
+		name, _, _ := m.origin()
 		// 转发的话不是这个人说的，里面 @ 了谁也不算。
 		in.Message.Forward = []protocol.ForwardedMessage{{Name: name, Text: in.Message.Text, Images: in.Message.Images, Files: in.Message.Files}}
 		in.Message.Text, in.Message.Images, in.Message.Files, in.Message.Mentioned = "", nil, nil, false
@@ -478,7 +524,7 @@ func (t *telegram) attach(ctx context.Context, m *tgMessage, out *protocol.ChatM
 		}
 	}
 	if m.Voice != nil {
-		if data := get(*m.Voice, "［语音］"); len(data) > 0 {
+		if data := get(m.Voice.tgFile, "［语音］"); len(data) > 0 {
 			out.Voice = dataURL("audio/ogg", data)
 		}
 	}
@@ -565,16 +611,11 @@ func (t *telegram) send(ctx context.Context, out outgoing) (string, error) {
 	if id, err := strconv.ParseInt(out.ReplyTo, 10, 64); err == nil {
 		message["reply_parameters"] = map[string]any{"message_id": id, "allow_sending_without_reply": true}
 	}
+	if out.noPreview {
+		message["link_preview_options"] = map[string]bool{"is_disabled": true}
+	}
 	if len(out.buttons) > 0 {
-		row := []map[string]string{}
-		for _, b := range out.buttons {
-			if b.URL != "" {
-				row = append(row, map[string]string{"text": b.Text, "url": b.URL})
-			} else {
-				row = append(row, map[string]string{"text": b.Text, "callback_data": b.Data})
-			}
-		}
-		message["reply_markup"] = map[string]any{"inline_keyboard": []any{row}}
+		message["reply_markup"] = keyboard(out.buttons)
 	}
 	var sent tgMessage
 	err := t.call(ctx, "sendMessage", message, &sent)
@@ -592,22 +633,44 @@ func merge(m map[string]string, key, value string) map[string]string {
 // entities 把 @ 写成名字并标出位置，没有用户名的人也能收到提醒。位置按 UTF-16 计算。
 func (o outgoing) entities() (string, []tgEntity) {
 	var b strings.Builder
-	list, at := []tgEntity{}, 0
-	for _, m := range mentioned.FindAllStringSubmatchIndex(o.Text, -1) {
-		b.WriteString(o.Text[at:m[0]])
-		at = m[1]
-		person := o.Text[m[2]:m[3]]
-		name := o.names[person]
-		if name == "" {
-			continue
+	list := []tgEntity{}
+	for _, p := range o.pieces() {
+		e := tgEntity{Type: p.kind, Offset: units(b.String()), Length: units(p.text)}
+		switch p.kind {
+		case "text_mention":
+			if id, err := strconv.ParseInt(p.value, 10, 64); err == nil && id > 0 {
+				e.User = &tgUser{ID: id, FirstName: strings.TrimPrefix(p.text, "@")}
+				list = append(list, e)
+			}
+		case "text_link":
+			e.URL = p.value
+			list = append(list, e)
+		case "bold", "code":
+			list = append(list, e)
 		}
-		if id, err := strconv.ParseInt(person, 10, 64); err == nil && id > 0 {
-			list = append(list, tgEntity{Type: "text_mention", Offset: units(b.String()), Length: units("@" + name), User: &tgUser{ID: id, FirstName: name}})
-		}
-		b.WriteString("@" + name)
+		b.WriteString(p.text)
 	}
-	b.WriteString(o.Text[at:])
 	return b.String(), list
 }
 
 func units(s string) int { return len(utf16.Encode([]rune(s))) }
+
+// cut 取出标记的那一段文字，位置不对时为空。
+func cut(text string, e tgEntity) string {
+	list := utf16.Encode([]rune(text))
+	if e.Offset < 0 || e.Length < 0 || e.Offset+e.Length > len(list) {
+		return ""
+	}
+	return string(utf16.Decode(list[e.Offset : e.Offset+e.Length]))
+}
+
+// speaker 是发言的人。以频道或群的身份匿名发言时，from 是一个占位账号。
+func (m *tgMessage) speaker() plugin.ChatPerson {
+	if m.Sender != nil && m.Sender.ID != 0 {
+		return plugin.ChatPerson{ID: strconv.FormatInt(m.Sender.ID, 10), Name: m.Sender.Title, Username: m.Sender.Username, Manage: m.Sender.ID == m.Chat.ID || m.AutoForward}
+	}
+	if m.From == nil {
+		return plugin.ChatPerson{}
+	}
+	return m.From.person()
+}

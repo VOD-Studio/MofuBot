@@ -45,10 +45,13 @@ type fakeTelegram struct {
 	about    string
 	// members 是群里的人的状态，没有写的不在群里。
 	members map[string]string
+	// refuse 是要拒绝的方法和原因，taps 是点了按钮后显示的话。
+	refuse map[string]string
+	taps   chan map[string]any
 }
 
 func newFakeTelegram(t *testing.T) *fakeTelegram {
-	f := &fakeTelegram{t: t, sent: make(chan map[string]any, 20), last: 100, message: 1000, closed: make(chan struct{}), own: "[]", menus: map[string]string{}, profile: map[string]string{}, settings: map[string]any{}, children: map[int]string{}}
+	f := &fakeTelegram{t: t, sent: make(chan map[string]any, 20), last: 100, message: 1000, closed: make(chan struct{}), own: "[]", menus: map[string]string{}, profile: map[string]string{}, settings: map[string]any{}, children: map[int]string{}, refuse: map[string]string{}, taps: make(chan map[string]any, 20)}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(func() { close(f.closed); f.Close() })
 	return f
@@ -72,6 +75,18 @@ func (f *fakeTelegram) serve(w http.ResponseWriter, r *http.Request) {
 	} else {
 		_ = json.NewDecoder(r.Body).Decode(&in)
 	}
+	f.mu.Lock()
+	refused := f.refuse[method]
+	f.mu.Unlock()
+	if refused != "" {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = fmt.Fprintf(w, `{"ok":false,"description":%q}`, refused)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/file/") {
+		_, _ = io.WriteString(w, "内容")
+		return
+	}
 	switch method {
 	case "getMe":
 		_, _ = io.WriteString(w, `{"ok":true,"result":{"id":7,"is_bot":true,"first_name":"Mofu","username":"mofu_bot","can_read_all_group_messages":true}}`)
@@ -79,7 +94,23 @@ func (f *fakeTelegram) serve(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		status := f.members[in["user_id"].(string)]
 		f.mu.Unlock()
-		_, _ = fmt.Fprintf(w, `{"ok":true,"result":{"status":%q}}`, cmp.Or(status, "left"))
+		_, _ = fmt.Fprintf(w, `{"ok":true,"result":{"status":%q,"user":{"id":%s},"can_delete_messages":true}}`, cmp.Or(status, "left"), in["user_id"])
+	case "getChatAdministrators":
+		list := []string{}
+		f.mu.Lock()
+		for id, status := range f.members {
+			if status == "creator" || status == "administrator" {
+				list = append(list, fmt.Sprintf(`{"status":%q,"user":{"id":%s,"first_name":"管理员"}}`, status, id))
+			}
+		}
+		f.mu.Unlock()
+		_, _ = fmt.Fprintf(w, `{"ok":true,"result":[%s]}`, strings.Join(list, ","))
+	case "getFile":
+		_, _ = fmt.Fprintf(w, `{"ok":true,"result":{"file_path":"files/%s"}}`, in["file_id"])
+	case "deleteMessage", "deleteMessages", "banChatMember", "unbanChatMember", "restrictChatMember", "banChatSenderChat":
+		in["method"] = method
+		f.sent <- in
+		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
 	case "deleteWebhook", "sendChatAction":
 		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
 	case "getMyCommands":
@@ -107,7 +138,12 @@ func (f *fakeTelegram) serve(w http.ResponseWriter, r *http.Request) {
 		maps.Copy(f.settings, in)
 		f.mu.Unlock()
 		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
-	case "deleteMyCommands", "answerCallbackQuery", "editMessageReplyMarkup":
+	case "answerCallbackQuery":
+		if in["text"] != nil {
+			f.taps <- in
+		}
+		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
+	case "deleteMyCommands", "editMessageReplyMarkup":
 		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
 	case "getManagedBotToken", "replaceManagedBotToken":
 		id := int(in["user_id"].(float64))
@@ -174,6 +210,14 @@ func (f *fakeTelegram) say(chatID, person int, text string, extra ...any) {
 		m[extra[i].(string)] = extra[i+1]
 	}
 	f.updates = append(f.updates, map[string]any{"update_id": f.last, "message": m})
+}
+
+// update 送来一条其他的更新。
+func (f *fakeTelegram) update(kind string, v map[string]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.last++
+	f.updates = append(f.updates, map[string]any{"update_id": f.last, kind: v})
 }
 
 // raise 让这个机器人代建一个机器人。

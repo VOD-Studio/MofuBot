@@ -17,6 +17,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/VOD-Studio/mofubot/protocol"
+	"github.com/VOD-Studio/mofubot/sdk/plugin"
 )
 
 // pixel 是一张 1×1 的 GIF。
@@ -38,9 +39,12 @@ func (b *inbox) host() host {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return host{
-		state:   b.state,
-		ready:   func(name, _ string) { b.ready <- name },
-		receive: func(_ context.Context, in protocol.ChatIncoming) error { b.messages <- in; return nil },
+		state: b.state,
+		ready: func(name, _ string) { b.ready <- name },
+		receive: func(_ context.Context, in protocol.ChatIncoming, _ *plugin.ChatMessage) error {
+			b.messages <- in
+			return nil
+		},
 		save: func(v any) {
 			raw, _ := json.Marshal(v)
 			b.mu.Lock()
