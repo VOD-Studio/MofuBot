@@ -340,7 +340,18 @@ func (s *Service) Receive(ctx context.Context, current *site.Site, in protocol.C
 	}
 	m := in.Message
 	if m.Deleted {
-		return s.remove(ctx, current.ID, in.Room.ID, m.ID)
+		if err := s.remove(ctx, current.ID, in.Room.ID, m.ID); err != nil {
+			return err
+		}
+		s.Assistant.EmitEvent(assistant.HostEvent{
+			Name: "message.deleted",
+			Scope: assistant.Scope{
+				SiteID: current.ID, Room: true, RoomID: in.Room.ID,
+				Direct: in.Room.Direct, Comments: in.Room.Comments, Persona: p,
+			},
+			Data: map[string]any{"message_id": m.ID},
+		})
+		return nil
 	}
 	if m.SentAt.IsZero() {
 		m.SentAt = time.Now()
@@ -902,6 +913,25 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	}
 	// report 表示只是来告诉对方代办的结果，这时没有新的要求，不能再提出操作。
 	report := !why.called && len(why.decided) > 0
+	if level == called && !report && !room.Comments && !room.Direct && config.Chat.SleepDND && beh.Silence != nil && beh.Silence.Mode == "soft" {
+		calledByAdmin := false
+		if msgs, err := s.recent(ctx, current.ID, roomID, contextMessages); err == nil {
+			for _, m := range msgs {
+				if slices.Contains(calls, m.ID) && m.Sender.Admin {
+					calledByAdmin = true
+					break
+				}
+			}
+		}
+		if !calledByAdmin {
+			whyWake := "正在休息"
+			if beh.Silence.Reason != "" {
+				whyWake = beh.Silence.Reason
+			}
+			l.look(Look{At: now, Spoke: false, Why: clip("睡眠免打扰："+whyWake, 40), Source: beh.Silence.Source, Reasons: beh.Reasons})
+			return passed, nil
+		}
+	}
 	if level == called && report {
 		calls = []string{why.decided[len(why.decided)-1].MessageID}
 	}

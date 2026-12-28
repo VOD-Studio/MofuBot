@@ -131,6 +131,45 @@ func TestPluginBehaviorAndMood(t *testing.T) {
 			t.Fatalf("管理员 /wake 命令不应受插件影响：%+v", out)
 		}
 
+		// 开启 SleepDND 后：群里普通 @ 在睡眠期间免打扰，但管理员 @ 和私聊依然唤醒。
+		cfg, err := r.app.Assistant.Settings.Get(t.Context(), r.siteID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Chat.SleepDND = true
+		if err := r.app.Assistant.Settings.Save(t.Context(), r.siteID, cfg); err != nil {
+			t.Fatal(err)
+		}
+		r.say("小明", "@Mofu 睡着了没", mention)
+		r.quiet()
+		obs, err = r.app.Chat.Observe(t.Context(), r.siteID, r.room.ID)
+		if err != nil || len(obs.Looks) == 0 || !strings.Contains(obs.Looks[len(obs.Looks)-1].Why, "睡眠免打扰") {
+			t.Fatalf("SleepDND 应记录睡眠免打扰原因：%+v %v", obs, err)
+		}
+		r.model.script(reply{text: "管理员叫我立刻醒！"})
+		r.say("管理员", "@Mofu 紧急同步一下", func(m *protocol.ChatMessage) { m.Mentioned, m.Sender.Admin = true, true })
+		if out := r.next(); out.Text != "管理员叫我立刻醒！" {
+			t.Fatalf("SleepDND 下管理员 @ 仍必须回应：%+v", out)
+		}
+		r.model.script(reply{text: "私聊随时都在呀"})
+		dm := protocol.ChatIncoming{
+			Room: protocol.ChatRoom{ID: "dm-sleep-dnd", Name: "私聊", Direct: true},
+			Message: protocol.ChatMessage{
+				ID: "dm-dnd-1", Sender: protocol.ChatSender{ID: "u-normal", Name: "小明"},
+				Text: "在吗", SentAt: time.Now(),
+			},
+		}
+		if err := r.app.Chat.Receive(t.Context(), r.site, dm); err != nil {
+			t.Fatal(err)
+		}
+		if out := r.next(); out.RoomID != "dm-sleep-dnd" || out.Text != "私聊随时都在呀" {
+			t.Fatalf("SleepDND 下私聊仍必须回应：%+v", out)
+		}
+		cfg.Chat.SleepDND = false
+		if err := r.app.Assistant.Settings.Save(t.Context(), r.siteID, cfg); err != nil {
+			t.Fatal(err)
+		}
+
 		// 停用插件后状态立刻清空，普通群聊恢复参与。
 		setEnabled("rhythm", false)
 		r.model.script(reply{text: "我回来啦"})

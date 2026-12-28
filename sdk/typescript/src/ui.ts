@@ -198,6 +198,25 @@ export interface Icon {
 	tone?: "mint" | "lemon" | "lilac" | "pink" | "sky" | "muted" | "danger";
 }
 
+/** Audio 是音频播放器，既可以播放实际音频（Src），也可以作为歌单或语音试听的控制条。 */
+export interface Audio {
+	type: "audio";
+	id?: string;
+	title: string;
+	subtitle?: string;
+	src?: string;
+	cover?: string;
+	/** Duration 和 Position 单位都是秒；有 Src 且浏览器读到音频时长时以实际播放为准。 */
+	duration?: number;
+	position?: number;
+	playing?: boolean;
+	tone?: "mint" | "lemon" | "lilac" | "pink" | "sky" | "muted" | "danger";
+	on_play?: Action;
+	on_pause?: Action;
+	on_prev?: Action;
+	on_next?: Action;
+}
+
 /** List 是一列数据，更多的要分页。 */
 export interface List {
 	type: "list";
@@ -765,6 +784,7 @@ export interface UIPushResult {
 
 /** 组件树的一个节点，用 `type` 区分。 */
 export type Node =
+	| Audio
 	| Avatar
 	| Banner
 	| Breadcrumbs

@@ -173,12 +173,42 @@ func asset(dir, name string) (Picture, error) {
 
 func pictureType(data []byte) string {
 	switch kind := http.DetectContentType(data); kind {
-	case "image/png", "image/gif", "image/jpeg", "image/webp":
+	case "image/png", "image/gif", "image/jpeg", "image/webp", "audio/wave", "audio/wav", "audio/mpeg", "audio/ogg", "application/ogg":
+		if kind == "application/ogg" {
+			return "audio/ogg"
+		}
+		if kind == "audio/wave" {
+			return "audio/wav"
+		}
 		return kind
 	}
-	// 标准库认不出 AVIF。
-	if len(data) > 12 && string(data[4:8]) == "ftyp" && bytes.HasPrefix(data[8:], []byte("avi")) {
-		return "image/avif"
+	// 标准库认不出 AVIF 和部分常见音频容器，按魔数识别。
+	if len(data) > 12 && string(data[4:8]) == "ftyp" {
+		brand := string(data[8:12])
+		if strings.HasPrefix(brand, "avi") {
+			return "image/avif"
+		}
+		if brand == "M4A " || brand == "M4B " || brand == "isom" || brand == "mp42" {
+			return "audio/mp4"
+		}
+	}
+	if len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WAVE" {
+		return "audio/wav"
+	}
+	if len(data) >= 4 && string(data[:4]) == "fLaC" {
+		return "audio/flac"
+	}
+	if len(data) >= 4 && string(data[:4]) == "OggS" {
+		return "audio/ogg"
+	}
+	if len(data) >= 3 && string(data[:3]) == "ID3" {
+		return "audio/mpeg"
+	}
+	if len(data) >= 2 && data[0] == 0xFF && (data[1]&0xE0) == 0xE0 {
+		return "audio/mpeg"
+	}
+	if len(data) >= 4 && bytes.Equal(data[:4], []byte{0x1A, 0x45, 0xDF, 0xA3}) {
+		return "audio/webm"
 	}
 	return ""
 }
@@ -209,14 +239,14 @@ func (m *media) remote(ctx context.Context, address string) (Picture, error) {
 	}
 	data, err := m.fetch(context.WithoutCancel(ctx), address)
 	if err != nil {
-		slog.Info("没有取到插件界面里的图片", "address", address, "error", err)
+		slog.Info("没有取到插件界面里的媒体", "address", address, "error", err)
 		if p, ok := read(true); ok {
 			return p, nil
 		}
 		return Picture{}, store.ErrNotFound
 	}
 	if err := m.save(file, data); err != nil {
-		slog.Warn("保存插件界面里的图片失败", "error", err)
+		slog.Warn("保存插件界面里的媒体失败", "error", err)
 	}
 	return Picture{pictureType(data), data}, nil
 }
@@ -226,7 +256,7 @@ func (m *media) fetch(ctx context.Context, address string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", "image/avif,image/webp,image/png,image/jpeg,image/gif")
+	req.Header.Set("Accept", "image/avif,image/webp,image/png,image/jpeg,image/gif,audio/mpeg,audio/ogg,audio/wav,audio/mp4,audio/webm,audio/flac")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; MofuBot)")
 	resp, err := outbound.Do(m.client, req)
 	if err != nil {
@@ -241,9 +271,9 @@ func (m *media) fetch(ctx context.Context, address string) ([]byte, error) {
 	case err != nil:
 		return nil, err
 	case len(data) > maxPicture:
-		return nil, errors.New("图片太大")
+		return nil, errors.New("媒体太大")
 	case pictureType(data) == "":
-		return nil, errors.New("不是能显示的图片")
+		return nil, errors.New("不是能播放或显示的媒体")
 	}
 	return data, nil
 }

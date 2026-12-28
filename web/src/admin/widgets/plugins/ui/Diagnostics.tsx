@@ -58,6 +58,9 @@ interface PluginDiagnostics {
 	state: string;
 	pid?: number;
 	error?: string;
+	restarts: number;
+	p95_ms?: number;
+	recent_errors: string[];
 	granted: string[];
 	hooks: string[];
 	events: string[];
@@ -118,6 +121,8 @@ export function Diagnostics({ id }: { id: string }) {
 				<div className="flex flex-wrap items-center gap-2">
 					<Tag tone={status.tone}>{status.label}</Tag>
 					{d.pid ? <Tag tone="paper">进程 {d.pid}</Tag> : null}
+					{d.p95_ms ? <Tag tone="paper">P95 {number(d.p95_ms)} ms</Tag> : null}
+					{d.restarts > 0 && <Tag tone="lemon">重启 {number(d.restarts)} 次</Tag>}
 					{d.breaker?.open && (
 						<Tag tone="pink">快路径熔断中{d.breaker.open_until ? `，恢复于 ${moment(d.breaker.open_until)}` : ""}</Tag>
 					)}
@@ -217,6 +222,18 @@ export function Diagnostics({ id }: { id: string }) {
 					</ul>
 				)}
 			</Card>
+
+			{d.recent_errors.length > 0 && (
+				<Card title="最近错误" hint="持久化保存在插件数据目录中，重启后仍可排查。">
+					<ul className="flex flex-col gap-2">
+						{d.recent_errors.map((line, idx) => (
+							<li key={`${idx}-${line.slice(0, 24)}`} className="wrap-anywhere rounded-2xl bg-off px-4 py-2.5 font-mono text-xs">
+								{line}
+							</li>
+						))}
+					</ul>
+				</Card>
+			)}
 		</div>
 	);
 }

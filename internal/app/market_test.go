@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/VOD-Studio/mofubot/internal/assistant"
 	"github.com/VOD-Studio/mofubot/internal/plugin"
 )
 
@@ -237,5 +238,91 @@ func TestPluginVersions(t *testing.T) {
 	publish(append(list, release("1.12.0", "1.12.0", "", `{"key":"token","label":"Token","type":"secret","required":true}`))...)
 	if got := update(); got != "1.0.0" {
 		t.Errorf("新版要先填配置时不应自动换上：%s", got)
+	}
+}
+
+func TestBundledPluginMigratesLosslesslyToOfficialCatalog(t *testing.T) {
+	h := newHarness(t)
+	probe := buildPlugin(t, "./testdata/probe")
+
+	// 1. 准备自带插件目录（author: MofuBot，v1.0.0）。
+	bundleDir := t.TempDir()
+	bDir := filepath.Join(bundleDir, "cards")
+	if err := os.MkdirAll(bDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bDir, "plugin"), probe, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bManifest := `{"id":"cards","name":"Picture Cards","version":"1.0.0","author":"MofuBot","protocol":1,"command":["./plugin"],"config":[{"key":"theme","label":"Theme","type":"text"}]}`
+	if err := os.WriteFile(filepath.Join(bDir, "plugin.json"), []byte(bManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.app.Plugins.Bundle = bundleDir
+
+	// 安装自带插件并写入配置、启用。
+	installBundled, _ := json.Marshal(map[string]string{"source": plugin.Bundled, "id": "cards"})
+	if code := h.admin("POST", "market/install", installBundled, nil); code != 200 {
+		t.Fatalf("安装自带插件失败：%d", code)
+	}
+	cfgBody, _ := json.Marshal(plugin.Settings{Enabled: true, Audience: assistant.Audience{Access: assistant.AccessAll}, Config: map[string]any{"theme": "pastel"}})
+	if code := h.admin("PUT", "plugins/cards", cfgBody, nil); code != 200 {
+		t.Fatalf("保存自带插件设置失败：%d", code)
+	}
+
+	// 2. 在模拟官方目录发布同 ID、同作者 MofuBot 的新版 1.1.0。
+	v110 := pack(t, map[string][]byte{
+		"plugin":      probe,
+		"plugin.json": []byte(`{"id":"cards","name":"Picture Cards","version":"1.1.0","author":"MofuBot","protocol":1,"command":["./plugin"],"config":[{"key":"theme","label":"Theme","type":"text"}]}`),
+	})
+	sum := sha256.Sum256(v110)
+	var catalogURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/index.json":
+			_, _ = w.Write([]byte(`{"plugins":[{"id":"cards","name":"Picture Cards","author":"MofuBot","versions":[{"version":"1.1.0","download":"cards.zip","sha256":"` + hex.EncodeToString(sum[:]) + `"}]}]}`))
+		case "/cards.zip":
+			_, _ = w.Write(v110)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	catalogURL = srv.URL + "/index.json"
+	h.app.Plugins.TrustedCatalogs = []string{catalogURL}
+
+	srcBody, _ := json.Marshal(map[string][]string{"sources": {catalogURL}})
+	if code := h.admin("PUT", "market/sources", srcBody, nil); code != 200 {
+		t.Fatalf("保存目录源失败：%d", code)
+	}
+
+	// 市场应识别为官方更新，且 check 不报 Foreign。
+	var market plugin.Market
+	if code := h.admin("GET", "market", nil, &market); code != 200 {
+		t.Fatal(code)
+	}
+	foundUpdate := false
+	for _, o := range market.Plugins {
+		if o.ID == "cards" && o.Source == catalogURL && o.Update == "1.1.0" {
+			foundUpdate = true
+		}
+	}
+	if !foundUpdate {
+		t.Fatalf("自带官方插件应从官方目录识别到新版更新：%+v", market.Plugins)
+	}
+
+	checkBody, _ := json.Marshal(map[string]string{"source": catalogURL, "id": "cards", "version": "1.1.0"})
+	var pkg plugin.Package
+	if code := h.admin("POST", "market/check", checkBody, &pkg); code != 200 || pkg.Foreign {
+		t.Fatalf("自带官方插件迁往官方目录不应判为异源：%d %+v", code, pkg)
+	}
+
+	// 从官方目录安装新版：配置、启用状态应完整保留，来源切到官方目录。
+	var upgraded plugin.View
+	if code := h.admin("POST", "market/install", checkBody, &upgraded); code != 200 {
+		t.Fatalf("迁往官方目录安装失败：%d", code)
+	}
+	if upgraded.Manifest.Version != "1.1.0" || upgraded.Source != catalogURL || !upgraded.Settings.Enabled || upgraded.Settings.Config["theme"] != "pastel" {
+		t.Fatalf("迁移后应保留启用状态与配置：%+v", upgraded)
 	}
 }

@@ -86,7 +86,10 @@ func ScopeOf(s assistant.Scope) plugin.Scope {
 func (a active) call(ctx context.Context, timeout time.Duration, method string, params, result any) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return a.conn.Call(ctx, method, params, result)
+	start := time.Now()
+	err := a.conn.Call(ctx, method, params, result)
+	a.manager.recordLatency(a.id, time.Since(start))
+	return err
 }
 
 // run 执行工具或命令，并把失败转换为可以展示的说明。

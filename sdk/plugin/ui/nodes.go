@@ -1,10 +1,10 @@
 package ui
 
-// Source 是图片的地址，有三种写法：
+// Source 是图片或音频的地址，有三种写法：
 //
 //   - asset:cover.png 是安装包里 web 文件夹的文件
-//   - remote:https://… 是外面的图片，由 MofuBot 取来再给访客，访客不会直接连到那里
-//   - data:image/… 直接写内容，最长 256 KB
+//   - remote:https://… 是外面的图片或音频，由 MofuBot 取来再给访客，访客不会直接连到那里
+//   - data:image/… 或 data:audio/… 直接写内容，最长 256 KB
 type Source string
 
 // ---- 布局 ----
@@ -189,6 +189,24 @@ type Avatar struct {
 type Icon struct {
 	Name string `json:"name" ui:"required"`
 	Tone string `json:"tone,omitempty" enum:"mint,lemon,lilac,pink,sky,muted,danger"`
+}
+
+// Audio 是音频播放器，既可以播放实际音频（Src），也可以作为歌单或语音试听的控制条。
+type Audio struct {
+	ID       string `json:"id,omitempty"`
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle,omitempty"`
+	Src      Source `json:"src,omitempty"`
+	Cover    Source `json:"cover,omitempty"`
+	// Duration 和 Position 单位都是秒；有 Src 且浏览器读到音频时长时以实际播放为准。
+	Duration int     `json:"duration,omitempty"`
+	Position int     `json:"position,omitempty"`
+	Playing  bool    `json:"playing,omitempty"`
+	Tone     string  `json:"tone,omitempty" enum:"mint,lemon,lilac,pink,sky,muted,danger"`
+	OnPlay   *Action `json:"on_play,omitempty"`
+	OnPause  *Action `json:"on_pause,omitempty"`
+	OnPrev   *Action `json:"on_prev,omitempty"`
+	OnNext   *Action `json:"on_next,omitempty"`
 }
 
 // ---- 数据 ----

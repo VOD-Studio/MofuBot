@@ -155,7 +155,7 @@ func (s *Server) pluginWeb(files *assets) http.HandlerFunc {
 		h.Set("Content-Security-Policy", strings.Join([]string{
 			"sandbox allow-scripts allow-forms allow-downloads", "default-src 'none'",
 			"script-src " + own + " 'wasm-unsafe-eval'", "worker-src blob:", "style-src " + own + " 'unsafe-inline'", "font-src " + own + " data:",
-			"img-src " + own + " " + base + "v1/plugin-media/ data: blob:", "media-src " + own + " data: blob:",
+			"img-src " + own + " " + base + "v1/plugin-media/ data: blob:", "media-src " + own + " " + base + "v1/plugin-media/ data: blob:",
 			"connect-src 'none'", "form-action 'none'", "base-uri 'none'", "frame-ancestors " + origin.Scheme + "://" + origin.Host,
 		}, "; "))
 		h.Set("Referrer-Policy", "no-referrer")

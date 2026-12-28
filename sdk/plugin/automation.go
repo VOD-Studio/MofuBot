@@ -18,6 +18,7 @@ var ErrServiceUnavailable = errors.New("目标插件服务当前不可用")
 const (
 	// 生命周期与状态事件（需要 events.lifecycle 权限）。
 	EventPluginStarted       = "plugin.started"
+	EventPluginStopped       = "plugin.stopped"
 	EventPersonaChanged      = "persona.changed"
 	EventMoodChanged         = "mood.changed"
 	EventCharacterWoken      = "character.woken"
@@ -26,6 +27,7 @@ const (
 
 	// 对话事件（需要 events.chat 权限）。
 	EventMessageReceived = "message.received"
+	EventMessageDeleted  = "message.deleted"
 	EventMentioned       = "mentioned"
 	EventReplySent       = "reply.sent"
 	EventVoiceSent       = "voice.sent"

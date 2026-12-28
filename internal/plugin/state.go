@@ -80,9 +80,9 @@ func (m *Manager) breakerOpen(id string, now time.Time) bool {
 
 func (m *Manager) recordHookResult(id string, err error, now time.Time) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if err == nil {
 		delete(m.breakers, id)
+		m.mu.Unlock()
 		return
 	}
 	b := m.breakers[id]
@@ -92,6 +92,8 @@ func (m *Manager) recordHookResult(id string, err error, now time.Time) {
 		b.failures = 0
 	}
 	m.breakers[id] = b
+	m.mu.Unlock()
+	m.recordError(id, err.Error())
 }
 
 func parseValidUntil(raw string, now time.Time) time.Time {

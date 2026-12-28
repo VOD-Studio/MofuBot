@@ -11,7 +11,7 @@ var kinds = func() map[string]Node {
 	for _, n := range []Node{
 		Stack{}, Row{}, Grid{}, Split{}, Sidebar{}, Container{}, Press{}, Tabs{},
 		Breadcrumbs{}, Link{}, Text{}, Heading{}, Markdown{}, Image{}, Gallery{}, Banner{},
-		Avatar{}, Icon{}, List{}, Table{}, Tree{}, Timeline{}, Calendar{}, Chart{},
+		Avatar{}, Icon{}, Audio{}, List{}, Table{}, Tree{}, Timeline{}, Calendar{}, Chart{},
 		Stat{}, Progress{}, Tag{}, Form{}, Field{}, Search{}, Filter{}, Button{},
 		Toggle{}, Menu{}, Dialog{}, Drawer{}, Popover{}, Empty{}, Failed{}, Loading{}, Job{},
 	} {
@@ -41,6 +41,7 @@ func (Gallery) kind() string     { return "gallery" }
 func (Banner) kind() string      { return "banner" }
 func (Avatar) kind() string      { return "avatar" }
 func (Icon) kind() string        { return "icon" }
+func (Audio) kind() string       { return "audio" }
 func (List) kind() string        { return "list" }
 func (Table) kind() string       { return "table" }
 func (Tree) kind() string        { return "tree" }

@@ -395,6 +395,7 @@ func (m *Manager) fireOneSchedule(ctx context.Context, s storedSchedule, now tim
 	}
 	fireCtx, cancel := context.WithTimeout(ctx, scheduleFireTimeout)
 	defer cancel()
+	start := time.Now()
 	err := proc.conn.Call(fireCtx, plugin.MethodScheduleFire, plugin.ScheduleFireParams{
 		ID:          s.id,
 		Scope:       who,
@@ -403,10 +404,12 @@ func (m *Manager) fireOneSchedule(ctx context.Context, s storedSchedule, now tim
 		FiredAt:     now.Unix(),
 		Missed:      missed,
 	}, nil)
+	m.recordLatency(s.pluginID, time.Since(start))
 	errMsg := ""
 	if err != nil {
 		errMsg = clipString(err.Error(), 240)
 		if !errors.Is(err, rpc.ErrClosed) {
+			m.recordError(s.pluginID, "schedule "+s.id+": "+errMsg)
 			slog.Warn("执行插件定时任务失败", "plugin", s.pluginID, "id", s.id, "error", err)
 		}
 	}

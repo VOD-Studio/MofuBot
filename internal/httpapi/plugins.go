@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -55,14 +56,24 @@ func (s *Server) pluginRoutes() {
 		respond(w, r, v, err)
 	})
 	s.admin("GET /v1/admin/plugins/{id}/data/export", s.exportPlugin)
-	// 图片标签不能带凭据，靠地址里的签名认。
+	// 媒体标签不能带凭据，靠地址里的签名认。
 	s.mux.HandleFunc("GET /v1/plugin-media/{owner}/{mac}/{source}", func(w http.ResponseWriter, r *http.Request) {
 		v, err := s.Plugins.Picture(r.Context(), r.PathValue("owner"), r.PathValue("mac"), r.PathValue("source"))
 		w.Header().Set("Cache-Control", "private, max-age=604800")
 		if err != nil {
 			w.Header().Set("Cache-Control", "no-store")
+			writeImage(w, r, v.Data, v.MIME, err)
+			return
 		}
-		writeImage(w, r, v.Data, v.MIME, err)
+		if strings.HasPrefix(v.MIME, "audio/") {
+			w.Header().Set("Content-Type", v.MIME)
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
+			http.ServeContent(w, r, "audio", time.Time{}, bytes.NewReader(v.Data))
+			return
+		}
+		writeImage(w, r, v.Data, v.MIME, nil)
 	})
 	save(s, "PUT /v1/admin/plugins/{id}", 256<<10, func(ctx context.Context, r *http.Request, in plugin.Settings) (plugin.View, error) {
 		return s.Plugins.Save(ctx, r.PathValue("id"), in)

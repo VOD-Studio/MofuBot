@@ -1692,7 +1692,16 @@
 		"仅展示分类、投递结果与抑制原因，不含通知正文与私聊用户。": "Shows category, delivery outcome, and suppression reason only, without notification text or private recipients.",
 		"还没有发过主动通知。": "No proactive notifications sent yet.",
 		"群 {0}": "Room {0}",
-		"诊断": "Diagnostics"
+		"诊断": "Diagnostics",
+		"重启 {0} 次": "{0} {0|restart|restarts}",
+		"最近错误": "Recent errors",
+		"持久化保存在插件数据目录中，重启后仍可排查。": "Persisted in the plugin data directory so errors remain visible after restarts.",
+		"睡觉时不理会群里普通 @": "Ignore non-admin group @ mentions while sleeping",
+		"上一首": "Previous track",
+		"暂停": "Pause",
+		"播放": "Play",
+		"下一首": "Next track",
+		"调整播放进度": "Seek playback position"
 	},
 	"server": {
 		"占用的内存超过了 {0} MB，已经停下": "It used more than {0} MB of memory and was stopped",
@@ -2239,7 +2248,6 @@
 		"每种观众最多一个应用，更多的页面放在应用里面": "Each audience gets at most one app. Put more pages inside it",
 		"界面的地址不正确": "The screen address is not valid",
 		"没有说明要执行什么": "No action was given",
-		"图片太大": "The image is too large",
 		"最多带 {0} 张预览图": "At most {0} preview {0|image|images}",
 		"侧栏最多固定 {0} 个": "The sidebar holds at most {0} pinned {0|app|apps}",
 		"列出的界面太多": "Too many screens in the list",
@@ -2311,6 +2319,8 @@
 		"performance 只能是 speech、hum 或 short_sing": "performance must be speech, hum, or short_sing",
 		"当前语音模型或语言不支持轻量化哼唱或短句清唱；唱完整歌曲请改用 mofu_sing，否则如实说明现在唱不了": "The current speech model or language does not support lightweight humming or short singing; use mofu_sing for full songs or explain honestly",
 		"这次没唱出来，不要假装已经唱过；可以改用 mofu_sing 或如实说明": "Could not sing this time; do not pretend you sang—use mofu_sing or explain honestly",
-		"{0} 不支持轻量化哼唱或短句清唱": "{0} does not support lightweight humming or short singing"
+		"{0} 不支持轻量化哼唱或短句清唱": "{0} does not support lightweight humming or short singing",
+		"媒体太大": "The media file is too large",
+		"不是能播放或显示的媒体": "Not a supported image or audio file"
 	}
 }

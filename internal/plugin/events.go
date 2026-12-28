@@ -154,6 +154,19 @@ func (m *Manager) emitPluginStarted(id, version string) {
 	})
 }
 
+func (m *Manager) emitPluginStopped(id, reason string) {
+	raw, _ := json.Marshal(map[string]string{"plugin": id, "reason": reason})
+	m.enqueueEvent(queuedEvent{
+		event: plugin.Event{
+			Name:        plugin.EventPluginStopped,
+			Source:      "host",
+			CausationID: store.NewID("evt"),
+			At:          m.now().Unix(),
+			Data:        raw,
+		},
+	})
+}
+
 func (m *Manager) handleEventEmit(i *instance, raw json.RawMessage) (any, error) {
 	var in plugin.EventEmitParams
 	if err := json.Unmarshal(raw, &in); err != nil {
@@ -222,7 +235,7 @@ func (m *Manager) handleEventEmit(i *instance, raw json.RawMessage) (any, error)
 
 func eventPermission(name string) string {
 	switch name {
-	case plugin.EventMessageReceived, plugin.EventMentioned, plugin.EventReplySent, plugin.EventVoiceSent, plugin.EventToolCompleted:
+	case plugin.EventMessageReceived, plugin.EventMessageDeleted, plugin.EventMentioned, plugin.EventReplySent, plugin.EventVoiceSent, plugin.EventToolCompleted:
 		return plugin.PermissionEventsChat
 	default:
 		return plugin.PermissionEventsLifecycle
@@ -280,10 +293,13 @@ func (m *Manager) dispatchEvent(q queuedEvent) {
 		})
 		ev.Scope = who
 		ctx, cancel := context.WithTimeout(context.Background(), eventTimeout)
+		start := time.Now()
 		err := t.proc.conn.Call(ctx, plugin.MethodEventDeliver, ev, nil)
+		m.recordLatency(t.id, time.Since(start))
 		cancel()
 		end()
 		if err != nil && !errors.Is(err, rpc.ErrClosed) {
+			m.recordError(t.id, ev.Name+": "+err.Error())
 			slog.Warn("插件处理异步事件失败", "plugin", t.id, "event", ev.Name, "error", err)
 		}
 	}

@@ -105,6 +105,8 @@ type instance struct {
 	// migrating 表示插件正在更新数据格式。
 	migrating bool
 	setback   *Setback
+	restarts  int
+	latencies []int64
 }
 
 // Manager 管理全部插件。
@@ -116,6 +118,8 @@ type Manager struct {
 	Version   string
 	// Bundle 是自带插件所在的文件夹，可以为空。
 	Bundle string
+	// TrustedCatalogs 供测试补充视为官方目录的地址，默认已包含 OfficialCatalog。
+	TrustedCatalogs []string
 	// MarketAge 是插件目录读到以后保留多久，免得每次打开后台都去读。
 	MarketAge time.Duration
 	// Render 把 HTML 渲染成 JPEG。
@@ -359,10 +363,12 @@ func (m *Manager) supervise(ctx context.Context, i *instance) {
 			wg.Wait()
 			m.releaseAll(id)
 			if ctx.Err() != nil {
+				m.emitPluginStopped(id, "stopped")
 				i.logs.Note("已停止")
 				return
 			}
 			m.clearStates(id)
+			m.emitPluginStopped(id, "crashed")
 			if err = p.err; err == nil {
 				err = errors.New("插件自行退出")
 			}
@@ -376,6 +382,7 @@ func (m *Manager) supervise(ctx context.Context, i *instance) {
 		}
 		failures++
 		i.logs.Note("%s", err)
+		m.recordError(id, err.Error())
 		slog.Warn("插件异常", "plugin", id, "failures", failures, "error", err)
 		m.set(i, StateFailed, err.Error(), nil)
 		report(i, err)
@@ -383,6 +390,9 @@ func (m *Manager) supervise(ctx context.Context, i *instance) {
 			i.logs.Note("连续 %d 次失败，不再自动重启", failures)
 			return
 		}
+		m.mu.Lock()
+		i.restarts++
+		m.mu.Unlock()
 		select {
 		case <-ctx.Done():
 		case <-time.After(time.Second << (failures - 1)):
@@ -582,7 +592,7 @@ func (m *Manager) install(ctx context.Context, want wanted, fill func(dir string
 		return View{}, err
 	}
 	old, _ := m.get(manifest.ID)
-	if !sameOrigin(old, from, want.source, manifest.Author) {
+	if !m.sameOrigin(old, from, want.source, manifest.Author) {
 		s.Config, s.Enabled, s.AutoUpdate, s.Beta, s.Granted = map[string]any{}, false, false, false, []string{}
 	}
 	if old != nil && want.auto {
@@ -682,9 +692,16 @@ func (m *Manager) install(ctx context.Context, want wanted, fill func(dir string
 	return view(i), nil
 }
 
-// sameOrigin 判断新装的和已有的是不是同一个插件。from 是原来的来源，不知道时只能看作者。
-func sameOrigin(old *instance, from, source, author string) bool {
-	return from == source || from == "" && old != nil && old.manifest.Author == author
+// sameOrigin 判断新装的和已有的是不是同一个插件。from 是原来的来源，不知道时只能看作者；
+// 官方自带插件迁移到官方插件目录（OfficialCatalog）时视为同源，完整保留配置、权限与数据。
+func (m *Manager) sameOrigin(old *instance, from, source, author string) bool {
+	if from == source {
+		return true
+	}
+	if from == "" && old != nil && old.manifest.Author == author {
+		return true
+	}
+	return from == Bundled && old != nil && old.manifest.Author == OfficialAuthor && author == OfficialAuthor && m.isOfficialCatalog(source)
 }
 
 func required(manifest *plugin.Manifest, values map[string]any) error {
@@ -754,6 +771,9 @@ func (m *Manager) Restart(ctx context.Context, id string) (View, error) {
 		return View{}, fmt.Errorf("%w: 先启用插件", ErrInvalid)
 	}
 	m.stop(i)
+	m.mu.Lock()
+	i.restarts++
+	m.mu.Unlock()
 	m.start(i)
 	m.mu.Lock()
 	defer m.mu.Unlock()

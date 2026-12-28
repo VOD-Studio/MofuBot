@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type Block, type Inline, parse } from "#common/markdown.ts";
 import { cn } from "../lib/utils.ts";
 import { Dialog, DialogContent, DialogTitle } from "../ui/base/dialog.tsx";
@@ -8,7 +8,7 @@ import { Glyph, INK } from "./glyph.tsx";
 import { Cover, SURFACES } from "./layout.tsx";
 import { Nodes } from "./nodes.tsx";
 import { useAct, useTree } from "./screen.ts";
-import type { Avatar, Banner, Gallery, Heading, Icon, Image, Markdown, Tag, Text, Tone } from "./types.ts";
+import type { Audio, Avatar, Banner, Gallery, Heading, Icon, Image, Markdown, Tag, Text, Tone } from "./types.ts";
 
 const STYLES = { body: "", title: "font-cute text-lg/6.5", note: "text-mut text-sm", mono: "font-mono text-sm" };
 export const TextNode = ({ text, style = "body", tone, lines }: Text) => (
@@ -312,6 +312,191 @@ export function MarkdownNode({ text, reading }: Markdown) {
 			{blocks(tree, (href) => {
 				if (/^https:\/\//i.test(href)) void act({ href });
 			})}
+		</div>
+	);
+}
+
+const BAR_FILLS: Record<Tone, string> = {
+	mint: "bg-[#54cfa5]",
+	lemon: "bg-[#ffcf3f]",
+	lilac: "bg-[#a98cf5]",
+	pink: "bg-[#ff86aa]",
+	sky: "bg-[#5fb2fb]",
+	muted: "bg-[#a99bc9]",
+	danger: "bg-bad",
+};
+
+function clock(seconds: number) {
+	const total = Math.max(0, Math.floor(seconds));
+	const two = (n: number) => String(n).padStart(2, "0");
+	const mins = Math.floor(total / 60);
+	return mins < 60 ? `${mins}:${two(total % 60)}` : `${Math.floor(mins / 60)}:${two(mins % 60)}:${two(total % 60)}`;
+}
+
+export function AudioNode({
+	title,
+	subtitle,
+	src,
+	cover,
+	duration = 0,
+	position = 0,
+	playing = false,
+	tone = "lilac",
+	on_play,
+	on_pause,
+	on_prev,
+	on_next,
+}: Audio) {
+	const { host } = useTree();
+	const audioSrc = host.audio(src);
+	const audioRef = useRef<HTMLAudioElement>(null);
+	const [busy, act] = useAct();
+	const [localPlaying, setLocalPlaying] = useState(false);
+	const [mediaTime, setMediaTime] = useState(0);
+	const [mediaDuration, setMediaDuration] = useState(0);
+	const [passed, setPassed] = useState(0);
+
+	// 切换音频文件时重置本地播放进度
+	useEffect(() => {
+		setLocalPlaying(false);
+		setMediaTime(0);
+		setMediaDuration(0);
+	}, [audioSrc]);
+
+	// 远程控台模式（无直链音频）在播放中平滑推进进度条
+	useEffect(() => {
+		setPassed(0);
+		if (audioSrc || !playing || duration <= 0) return;
+		const from = performance.now();
+		const timer = setInterval(() => setPassed((performance.now() - from) / 1000), 500);
+		return () => clearInterval(timer);
+	}, [audioSrc, playing, position, duration]);
+
+	const isPlaying = audioSrc ? localPlaying : playing;
+	const total = audioSrc && mediaDuration > 0 ? mediaDuration : duration;
+	const elapsed = audioSrc ? mediaTime : Math.min(total || Number.POSITIVE_INFINITY, position + (playing ? passed : 0));
+	const ratio = total > 0 ? Math.max(0, Math.min(1, elapsed / total)) : 0;
+
+	const togglePlay = () => {
+		if (audioSrc && audioRef.current) {
+			if (audioRef.current.paused) {
+				void audioRef.current.play().catch(() => undefined);
+				if (on_play) void act(on_play);
+			} else {
+				audioRef.current.pause();
+				if (on_pause) void act(on_pause);
+			}
+			return;
+		}
+		if (isPlaying && on_pause) void act(on_pause);
+		else if (!isPlaying && on_play) void act(on_play);
+	};
+
+	const canToggle = Boolean(audioSrc || (isPlaying ? on_pause : on_play));
+	const canSeek = Boolean(audioSrc && mediaDuration > 0);
+	const disabled = busy === "busy";
+
+	return (
+		<div className={cn("flex min-w-0 flex-col gap-3 rounded-3xl p-4 [--field:var(--paper)]", SURFACES[tone])}>
+			{audioSrc && (
+				// biome-ignore lint/a11y/useMediaCaption: 插件试听或音乐片段没有固定字幕轨道
+				<audio
+					ref={audioRef}
+					src={audioSrc}
+					preload="metadata"
+					onPlay={() => setLocalPlaying(true)}
+					onPause={() => setLocalPlaying(false)}
+					onEnded={() => {
+						setLocalPlaying(false);
+						setMediaTime(0);
+					}}
+					onTimeUpdate={(e) => setMediaTime(e.currentTarget.currentTime)}
+					onLoadedMetadata={(e) => {
+						const d = e.currentTarget.duration;
+						if (Number.isFinite(d) && d > 0) setMediaDuration(d);
+					}}
+				/>
+			)}
+			<div className="flex min-w-0 items-center gap-3.5">
+				{cover ? (
+					<div className="size-14 shrink-0 overflow-hidden rounded-2xl bg-paper">
+						<Picture src={cover} alt={title} className="size-full" />
+					</div>
+				) : (
+					<span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-paper/80">
+						<Glyph name="music" tone={tone} size={26} />
+					</span>
+				)}
+				<div className="min-w-0 flex-1">
+					<p className="truncate font-cute text-lg/6">{title}</p>
+					{subtitle && <p className="truncate text-mut text-sm">{subtitle}</p>}
+				</div>
+				<div className="flex shrink-0 items-center gap-1">
+					{on_prev && (
+						<button
+							type="button"
+							aria-label="上一首"
+							disabled={disabled}
+							onClick={() => void act(on_prev)}
+							className="grid size-10 place-items-center rounded-full bg-paper/75 transition-colors hover:bg-paper disabled:opacity-50"
+						>
+							<Glyph name="previous" size={19} />
+						</button>
+					)}
+					{canToggle && (
+						<button
+							type="button"
+							aria-label={isPlaying ? "暂停" : "播放"}
+							disabled={disabled}
+							onClick={togglePlay}
+							className="grid size-11 place-items-center rounded-full bg-paper transition-colors hover:bg-paper/85 disabled:opacity-50"
+						>
+							<Glyph name={isPlaying ? "pause" : "play"} tone={tone} size={22} />
+						</button>
+					)}
+					{on_next && (
+						<button
+							type="button"
+							aria-label="下一首"
+							disabled={disabled}
+							onClick={() => void act(on_next)}
+							className="grid size-10 place-items-center rounded-full bg-paper/75 transition-colors hover:bg-paper disabled:opacity-50"
+						>
+							<Glyph name="skip" size={19} />
+						</button>
+					)}
+				</div>
+			</div>
+			{(total > 0 || audioSrc) && (
+				<div className="flex flex-col gap-1">
+					<div className="relative h-2.5 overflow-hidden rounded-full bg-[color-mix(in_oklab,var(--ink)_10%,transparent)]">
+						<span
+							className={cn("block h-full rounded-full transition-[width] duration-200 ease-linear", BAR_FILLS[tone])}
+							style={{ width: `${ratio * 100}%` }}
+						/>
+						{canSeek && (
+							<input
+								type="range"
+								aria-label="调整播放进度"
+								min={0}
+								max={mediaDuration}
+								step={0.1}
+								value={Math.min(mediaTime, mediaDuration)}
+								onChange={(e) => {
+									const next = e.currentTarget.valueAsNumber;
+									setMediaTime(next);
+									if (audioRef.current) audioRef.current.currentTime = next;
+								}}
+								className="absolute inset-0 m-0 size-full cursor-pointer opacity-0"
+							/>
+						)}
+					</div>
+					<div className="flex justify-between text-mut text-xs tabular-nums">
+						<span>{clock(elapsed)}</span>
+						<span>{total > 0 ? clock(total) : "--:--"}</span>
+					</div>
+				</div>
+			)}
 		</div>
 	);
 }

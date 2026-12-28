@@ -204,11 +204,34 @@ Migrate: func(ctx context.Context, h *plugin.Host, from int, p plugin.Initialize
 | `mood.read` | 读取宿主维护的角色动态心情（`host/mood.get`） |
 | `mood.nudge` | 向宿主提交有界的心情影响建议（`host/mood.nudge`），由宿主限幅并按惯性融合 |
 | `voice.direct` | 在语音合成前提供语气、重音与声音事件演绎建议（`hook/voice`） |
+| `events.chat` | 订阅群聊、撤回、回复、语音、角色切换等聊天事件（`events/1`） |
+| `events.lifecycle` | 订阅插件启停、渠道上下线、公开心情变化等生命周期事件（`events/1`） |
+| `events.plugin` | 发出并订阅插件命名空间自定义事件（`plugin.<id>.*`） |
+| `schedule` | 登记和管理宿主持久化定时任务（`schedule/1`） |
+| `notify` | 发送受安静时段、退订与日限额保护的主动通知或主题广播（`notify/1`） |
+| `service.call` | 调用其他插件公开的服务方法，也可缩小为 `service.call:<目标ID>`（`services/1`） |
 
 - 写了 `permissions` 就只能用列出来的，没有权限的请求会失败。省略时可以用 `models`、`search`、`render`。
 - `optional` 的权限默认没有，管理员给了才有，启动时从 `granted` 得知；新能力也可以在 `Init` 里用 `p.HasFeature("behavior/1")` 软探测以兼容旧版 MofuBot。
 - 新版比现在多要了必需的权限，或 `network` 里多了网站时，不会自动更新，要管理员手动更新。
 - 权限只约束经过 MofuBot 的请求。插件进程可以自己联网和读写文件，联网写在 `network` 里告诉管理员。
+
+## 角色状态、行为决策与语音演绎
+
+> 从 0.2.27 起可用，分别对应 `state/1`、`behavior/1`、`voice/1` 与 `scope/2`（兼容旧宿主时可在 `Init` 里用 `p.HasFeature(...)` 软探测）。
+
+- **惰性角色状态（`State`）**：适合角色日常、作息、健康等不需要定时轮询的插件。实现 `p.State` 返回 `StateSnapshot`（含 `ValidUntil`、状态摘要、可选的 `Behavior` 发言倍率/软沉默建议和轻量 `VoiceCue` 声音提示），宿主按 `ValidUntil` 缓存并在停用插件时自动清理；需要主动刷新时再调用 `host.StatePublish`。
+- **发言前行为建议（`Decide`）**：当插件需要根据当前一句话（`Scope.CleanText`、`Scope.Scene`）实时调整旁听参与度（例如命中群内暗号）时实现 `p.Decide`，300 毫秒超时且触发连续失败保护。宿主保留最终仲裁权：管理员命令、私聊、明确提及与安全策略优先于插件建议。
+- **动态语音演绎（`Voice`）**：申请 `voice.direct` 权限后，在 `p.Voice` 返回供应商无关的演绎提示（语气、语速、声音细节事件 `Cue`），由宿主根据语音模型能力转换并自动控制出现频率、冷却时间与安慰优先，确保音频标签绝不泄漏到文字与记忆中。
+
+## 事件、定时任务、主动通知与跨插件服务
+
+> 从 0.2.28 起可用（0.2.31 补齐 `plugin.stopped`、`message.deleted` 等事件），分别对应 `events/1`、`schedule/1`、`notify/1`、`services/1`。
+
+- **异步事件（`Events` + `OnEvent`）**：在 `p.Events` 列出订阅的事件（支持通配符如 `message.*`、`plugin.rhythm.*`），事件在后台异步投递，不阻塞对话。内置事件包括 `message.received`、`message.deleted`、`reply.sent`、`voice.sent`、`character.woken`、`persona.changed`、`mood.changed`（仅公开心情）、`channel.connected`、`channel.disconnected`、`plugin.started`、`plugin.stopped`。发出自定义事件时使用 `host.EventEmit`，名称须以 `plugin.<自身ID>.` 开头。
+- **持久化定时任务（`OnSchedule`）**：申请 `schedule` 权限后，用 `host.ScheduleSet` 登记一次性（`once`）、定时表达式（`cron`）或定周期（`interval`）任务，支持时区与错过策略（`skip` / `run_once`）。宿主持久化并在插件停用时暂停触发、卸载时清理。
+- **受控主动通知（`notify/1`）**：申请 `notify` 权限后，调用 `host.NotifySend` 向当前调用绑定的聊天室或用户发送通知，或通过 `host.NotifySubscribe` / `host.NotifyPublish` 按主题扇出。宿主统一执行安静时段、用户退订（`/mute`）、每日配额、屏蔽词和按 `idempotency_key` 幂等去重，所有投递与抑制原因可在后台“诊断”页查看（不含私聊与正文）。
+- **跨插件服务（`Services`）**：提供方在 `p.Services` 登记方法名与处理器；调用方申请 `service.call` 或 `service.call:<目标ID>` 后通过 `host.ServiceCall` 调用。目标停用或未安装时返回错误码 `-32020`，调用方应优雅降级。
 
 ## 返回以后继续做
 
@@ -369,7 +392,7 @@ if err == nil {
 | --- | --- |
 | 摆放 | `Stack` 上下、`Row` 左右、`Grid` 自动决定列数、`Split` 各自滚动的几栏、`Sidebar` 一窄一宽、`Container` 限宽或垫底色 |
 | 走动 | `Tabs`、`Breadcrumbs`、`Link`、`Press`（整块可点） |
-| 图文 | `Text`、`Heading`、`Markdown`、`Image`、`Gallery`、`Banner`、`Avatar`、`Icon`、`Tag` |
+| 图文 | `Text`、`Heading`、`Markdown`、`Image`、`Audio`（播放条/试听）、`Gallery`、`Banner`、`Avatar`、`Icon`、`Tag` |
 | 数据 | `List`、`Table`、`Tree`、`Timeline`、`Calendar`、`Chart`、`Stat`、`Progress` |
 | 填写 | `Form` 和 `Field`（12 种输入）、`Search`、`Filter`、`Toggle`（马上生效的开关） |
 | 弹出 | `Dialog`、`Drawer`、`Popover`、`Menu` |
