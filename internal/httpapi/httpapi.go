@@ -32,6 +32,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/songbook"
 	"github.com/VOD-Studio/mofubot/internal/sticker"
 	"github.com/VOD-Studio/mofubot/internal/store"
+	"github.com/VOD-Studio/mofubot/internal/updates"
 	"github.com/VOD-Studio/mofubot/internal/voice"
 	"github.com/VOD-Studio/mofubot/protocol"
 )
@@ -55,6 +56,7 @@ type Deps struct {
 	Platforms   *platform.Service
 	Portal      *portal.Service
 	Files       *files.Service
+	Releases    *updates.Checker
 	// Logs 是保留的运行日志。
 	Logs *logs.Keeper
 	// DataDir 是需要备份的数据目录。
@@ -95,6 +97,7 @@ func New(d Deps) *Server {
 	s.platformRoutes()
 	s.fileRoutes()
 	s.portalRoutes()
+	s.updateRoutes()
 	s.assetRoutes()
 	return s
 }

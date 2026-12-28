@@ -20,6 +20,9 @@ import (
 // defaultPriceTable 是社区维护的公开价目表，按美元标价。
 const defaultPriceTable = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
 
+// defaultReleasesURL 是官方发布接口地址，用于检查新版本。
+const defaultReleasesURL = "https://api.github.com/repos/VOD-Studio/MofuBot/releases?per_page=20"
+
 // defaultPluginMemory 要足够大：以前没有限制，正常的插件不能因为升级而停下。
 const defaultPluginMemory = 1024
 
@@ -47,6 +50,12 @@ type Config struct {
 	PluginMemory int
 	// PriceTable 是公开价目表的地址，为空时不查模型价格。
 	PriceTable string
+	// ReleasesURL 是检查新版本的发布列表地址，为空时不检查更新。
+	ReleasesURL string
+	// UpdaterURL 是可选的外部更新器地址，不以 / 结尾；留空时后台只提示更新，不直接触发升级。
+	UpdaterURL string
+	// UpdaterToken 是访问外部更新器时携带的 Bearer 凭据。
+	UpdaterToken string
 	// Version 由主程序填写，插件可以据此判断兼容性。
 	Version string
 	// Build 是构建时的提交，本地构建时为空。
@@ -57,7 +66,7 @@ type Config struct {
 
 // Load 从环境变量读取配置。getenv 便于测试替换。
 func Load(getenv func(string) string) (*Config, error) {
-	c := &Config{Addr: getenv("MOFUBOT_ADDR"), DataDir: getenv("MOFUBOT_DATA_DIR"), Sites: map[string]string{}, StickerKit: getenv("MOFUBOT_STICKER_KIT"), CoverURL: getenv("MOFUBOT_COVER_URL"), PluginBundle: getenv("MOFUBOT_PLUGIN_BUNDLE"), TrustProxy: getenv("MOFUBOT_TRUST_PROXY") == "1"}
+	c := &Config{Addr: getenv("MOFUBOT_ADDR"), DataDir: getenv("MOFUBOT_DATA_DIR"), Sites: map[string]string{}, StickerKit: getenv("MOFUBOT_STICKER_KIT"), CoverURL: getenv("MOFUBOT_COVER_URL"), PluginBundle: getenv("MOFUBOT_PLUGIN_BUNDLE"), TrustProxy: getenv("MOFUBOT_TRUST_PROXY") == "1", UpdaterToken: strings.TrimSpace(getenv("MOFUBOT_UPDATER_TOKEN"))}
 	if c.PublicURL = strings.TrimRight(getenv("MOFUBOT_PUBLIC_URL"), "/"); c.PublicURL != "" {
 		if u, err := url.Parse(c.PublicURL); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" || u.RawQuery+u.Fragment != "" {
 			return nil, errors.New("MOFUBOT_PUBLIC_URL 要写成 https://mofu.example.com 这样的网址")
@@ -77,6 +86,21 @@ func Load(getenv func(string) string) (*Config, error) {
 	case "off":
 	default:
 		c.PriceTable = table
+	}
+	switch feed := strings.TrimSpace(getenv("MOFUBOT_RELEASES_URL")); feed {
+	case "":
+		c.ReleasesURL = defaultReleasesURL
+	case "off":
+	default:
+		if u, err := url.Parse(feed); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+			return nil, errors.New("MOFUBOT_RELEASES_URL 要写成有效的 http 或 https 地址，或设为 off")
+		}
+		c.ReleasesURL = feed
+	}
+	if c.UpdaterURL = strings.TrimRight(strings.TrimSpace(getenv("MOFUBOT_UPDATER_URL")), "/"); c.UpdaterURL != "" {
+		if u, err := url.Parse(c.UpdaterURL); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" || u.RawQuery+u.Fragment != "" {
+			return nil, errors.New("MOFUBOT_UPDATER_URL 要写成 http://mofubot-updater:8791 这样的网址")
+		}
 	}
 	if c.Addr == "" {
 		c.Addr = ":8787"

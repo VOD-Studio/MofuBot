@@ -43,8 +43,22 @@ async function signOut() {
 
 /** 版本号，读到之前先占好位置 */
 function Version({ className }: { className?: string }) {
-	const { data } = useQuery({ ...read<ServiceStatus>("status"), staleTime: Number.POSITIVE_INFINITY, meta: { quiet: true } });
-	return <p className={cn("h-5 text-center text-mut text-sm/5 tabular-nums", className)}>{data && `MofuBot ${data.version}`}</p>;
+	const { data } = useQuery({ ...read<ServiceStatus>("status"), staleTime: 60_000, meta: { quiet: true } });
+	if (!data) return <p className={cn("h-5 text-center text-mut text-sm/5 tabular-nums", className)} />;
+	return (
+		<p className={cn("flex h-5 items-center justify-center gap-1.5 text-mut text-sm/5 tabular-nums", className)}>
+			<span>MofuBot {data.version}</span>
+			{data.latest_version && (
+				<Link
+					to="/system/{-$tab}"
+					params={{ tab: "care" }}
+					className="rounded-full bg-mint px-1.5 py-0.5 font-medium text-[11px]/3.5 text-ink hover:opacity-85"
+				>
+					有新版
+				</Link>
+			)}
+		</p>
+	);
 }
 
 function BottomBar({ page }: { page: string }) {

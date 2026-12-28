@@ -28,12 +28,16 @@ const (
 // status 返回运行情况，供维护页显示。
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	out := struct {
-		Version   string     `json:"version"`
-		Build     string     `json:"build"`
-		StartedAt time.Time  `json:"started_at"`
-		Bytes     int64      `json:"bytes"`
-		BackupAt  *time.Time `json:"backup_at"`
+		Version       string     `json:"version"`
+		Build         string     `json:"build"`
+		StartedAt     time.Time  `json:"started_at"`
+		Bytes         int64      `json:"bytes"`
+		BackupAt      *time.Time `json:"backup_at"`
+		LatestVersion string     `json:"latest_version,omitempty"`
 	}{Version: s.Version, Build: s.Build, StartedAt: s.Started}
+	if s.Releases != nil {
+		out.LatestVersion = s.Releases.LatestVersion()
+	}
 	err := filepath.WalkDir(s.DataDir, func(_ string, d fs.DirEntry, err error) error {
 		// 数据库的临时文件和插件的数据随时可能消失，只统计还在的。
 		if errors.Is(err, fs.ErrNotExist) {

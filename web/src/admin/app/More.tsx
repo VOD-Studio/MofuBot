@@ -56,7 +56,9 @@ function useStates(): Record<string, string | undefined> {
 			const count = entries.filter((e) => today(e.at)).length;
 			return count > 0 ? `今天 ${count} 条出错` : "今天正常";
 		}),
-		care: useNow<ServiceStatus>("status", ({ backup_at }) => (backup_at ? `${when(backup_at)} 备份过` : "还没有备份过")),
+		care: useNow<ServiceStatus>("status", ({ backup_at, latest_version }) =>
+			latest_version ? `有新版 ${latest_version}` : backup_at ? `${when(backup_at)} 备份过` : "还没有备份过",
+		),
 	};
 }
 

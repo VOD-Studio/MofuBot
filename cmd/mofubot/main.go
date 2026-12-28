@@ -27,6 +27,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/exam"
 	"github.com/VOD-Studio/mofubot/internal/site"
 	"github.com/VOD-Studio/mofubot/internal/store"
+	"github.com/VOD-Studio/mofubot/internal/updater"
 )
 
 // build 是构建时的提交，由构建参数注入。版本号取自更新日志。
@@ -44,6 +45,7 @@ func main() {
 
 const usage = `用法:
   mofubot serve              启动服务（默认）
+  mofubot updater            启动独立的容器更新器（运行在辅助容器内）
   mofubot site add <名称>    登记一个网站并输出站点密钥
   mofubot check <名称>       检查一个已连接的网站是否符合接入协议
   mofubot exam <名称> [题目] 用固定的题目检查回答质量，会消耗模型额度
@@ -60,6 +62,8 @@ func run(ctx context.Context, args []string) error {
 	case "version":
 		fmt.Println(strings.TrimSpace(mofubot.Version() + " " + build))
 		return nil
+	case "updater":
+		return runUpdater(ctx)
 	case "", "serve", "site", "health", "check", "exam":
 		cfg, err := config.Load(os.Getenv)
 		if err != nil {
@@ -247,4 +251,27 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	// 普通请求一秒内足以完成；网站的长轮询和聊天窗口的事件流不会自行结束，需要主动断开。
 	time.AfterFunc(time.Second, cut)
 	return errors.Join(server.Shutdown(shutdown), a.Close(shutdown))
+}
+
+func runUpdater(ctx context.Context) error {
+	cfg, err := updater.LoadConfig(os.Getenv)
+	if err != nil {
+		return err
+	}
+	server := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           updater.New(cfg),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- server.ListenAndServe() }()
+	slog.Info("MofuBot 更新器已启动", "addr", cfg.Addr, "container", cfg.Container, "repo", cfg.ImageRepo)
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	return server.Shutdown(shutdown)
 }
