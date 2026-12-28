@@ -2,6 +2,23 @@
 set -euo pipefail
 
 case ${1:-} in
+  check-release)
+    # 官网与主程序共用更新日志解析器；重查时使用产物实际验证过的版本。
+    version=${2-$(./scripts/release-notes.sh --version)}
+    if [[ ! $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+      echo '::error::缺少有效的官网版本号' >&2
+      exit 1
+    fi
+    # 只认正式 GitHub Release，不能把已有标签、草稿或预发布当作正式版。
+    published=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+      jq -r --arg tag "v$version" 'any(.[][]; .tag_name == $tag and .draft == false and .prerelease == false)')
+    if [[ $published == true ]]; then
+      printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+    else
+      printf '::notice::v%s 尚未在 GitHub Releases 正式发布，保留当前官网\n' "$version"
+    fi
+    exit 0
+    ;;
   check-current)
     # Actions 表达式比较不区分大小写；发布前再核对完整的 ref。
     if [[ $GITHUB_REF != refs/heads/main ]]; then
@@ -10,7 +27,8 @@ case ${1:-} in
     fi
     # 发布串行执行。用当前 main 的站点改动拒绝旧运行，非站点改动不影响待发布的构建。
     git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
-    # 与 site.yml 的 push 路径保持一致；first-parent 只看进入 main 的改动。
+    # 跟踪 site.yml 的 push 路径，并额外跟踪只在主程序发布后派发的 changelog。
+    # first-parent 只看进入 main 的改动。
     newer=$(git log --first-parent -1 --format=%h "$GITHUB_SHA..refs/remotes/origin/main" -- \
       site docs changelog protocol/README.md sdk/plugin/README.md internal/persona \
       ':(glob)plugins/*/plugin.json' ':(glob)examples/*/plugin.json' \
@@ -27,7 +45,7 @@ case ${1:-} in
     ;;
   deploy) ;;
   *)
-    echo '用法：bash scripts/deploy-site.sh {check-current|deploy}' >&2
+    echo '用法：bash scripts/deploy-site.sh check-release [VERSION] | check-current | deploy' >&2
     exit 1
     ;;
 esac
@@ -75,9 +93,9 @@ if ! timeout --kill-after=5s 90s docker pull "$SITE_IMAGE"; then
   fi
 fi
 candidate=$(docker image inspect --format '{{.Id}}' "$SITE_IMAGE")
-revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$SITE_IMAGE")
-if [[ $revision != "${GITHUB_SHA:?缺少部署提交}" ]]; then
-  echo '::error::拉取到的镜像不是本次验证的提交，当前容器未改动' >&2
+metadata=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.opencontainers.image.version"}}' "$SITE_IMAGE")
+if [[ $metadata != "${GITHUB_SHA:?缺少部署提交} ${SITE_VERSION:?缺少已验证的官网版本}" ]]; then
+  echo '::error::拉取到的镜像与本次验证的提交或正式版不符，当前容器未改动' >&2
   exit 1
 fi
 

@@ -56,6 +56,6 @@
 - 数据库迁移只追加，编号连续。
 - 调用事件只投递一次，不重试，避免写操作重复执行。
 - 主程序每项可感知的变化在同一笔提交里用 `make changelog NAME=英文短名` 建一个文件。先说使用者能做什么，再酌情加一句莫芙的小玩笑；升级、权限、隐私和数据风险只写事实。分类和例子见 [CHANGELOG.md](CHANGELOG.md)。
-- 一个 PR 只开一个新版本，默认升补丁号，明确要求时才用 `BUMP=minor`，主版本由用户决定。已合并的目录不再写入。文档、CI、官网和翻唱服务不单独触发主程序发版。流程见 [CONTRIBUTING.md](CONTRIBUTING.md#发版)。
+- 功能 PR 只向 `changes/` 新增纸条，不预占版本号、不改 `changelog/`。机器人把所有待发条目汇总到同一个发布 PR，由维护者决定何时合并。默认升补丁号，明确要求时才用 `BUMP=minor`，主版本由用户决定。文档、CI、官网和翻唱服务不单独触发主程序发版。流程见 [CONTRIBUTING.md](CONTRIBUTING.md#发版)。
 - 提交按 [CONTRIBUTING.md](CONTRIBUTING.md#提交约定) 的约定拆分和书写：中文 `<type>(<scope>): <说明>`，一笔只做一件事。
 - 提交前运行 `make ci`。

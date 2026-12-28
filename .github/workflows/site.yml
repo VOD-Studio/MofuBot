@@ -4,11 +4,11 @@ name: Site
 on:
   push:
     branches: [main]
+    # 归档更新说明不会触发构建；主程序正式发布后由 CI 显式派发。
     # 改触发路径时同步 scripts/deploy-site.sh 的过时检查。
     paths:
       - site/**
       - docs/**
-      - changelog/**
       - protocol/README.md
       - sdk/plugin/README.md
       - internal/persona/**
@@ -30,8 +30,7 @@ on:
       - .github/actions/**
       - .github/workflows/site.yml
   pull_request:
-    branches: [main]
-    # 页面本身由 CI 检查；改动打包或交付方式时再检查 nginx 镜像。
+    # 包括堆叠 PR；页面本身由 CI 检查，改动打包或交付方式时再检查 nginx 镜像。
     paths:
       - site/.dockerignore
       - site/Dockerfile
@@ -43,8 +42,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: site-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # main 的推送和发布派发串行执行，不用较晚入队的旧重跑替换待执行任务。
+  group: site-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
+  queue: max
 
 permissions:
   contents: read
@@ -62,30 +62,50 @@ jobs:
     if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && github.ref_protected && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: site-image-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      version: ${{ steps.release.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go
+      - name: Require a published product version before building
+        id: release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/deploy-site.sh check-release
       - uses: ./.github/actions/setup-web
+        if: github.event_name == 'pull_request' || steps.release.outputs.version != ''
       - run: make deps site
+        if: github.event_name == 'pull_request' || steps.release.outputs.version != ''
       - name: Build the image and check its pages and redirects
+        if: github.event_name == 'pull_request' || steps.release.outputs.version != ''
+        env:
+          SITE_VERSION: ${{ steps.release.outputs.version }}
         run: |
-          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$SITE_IMAGE_REPO:latest" site
+          labels=(--label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA")
+          if [[ -n $SITE_VERSION ]]; then labels+=(--label "org.opencontainers.image.version=$SITE_VERSION"); fi
+          docker build "${labels[@]}" -t "$SITE_IMAGE_REPO:latest" site
           docker run -d --name site -p 127.0.0.1:8080:80 "$SITE_IMAGE_REPO:latest"
           # nginx 启动前端口就已经打开，这时连接会被重置，也要重试。
           curl -fsS --retry 10 --retry-all-errors --retry-delay 1 -H 'Host: site.example' http://localhost:8080/ -o "$RUNNER_TEMP/site-home.html"
           grep -Fq 'https://site.example/img/og.jpg' "$RUNNER_TEMP/site-home.html"
+          if [[ -n $SITE_VERSION ]]; then
+            grep -Fq "当前版本 $SITE_VERSION</span>" "$RUNNER_TEMP/site-home.html"
+          fi
           curl -fsS http://localhost:8080/docs/ -o /dev/null
           curl -fsS http://localhost:8080/features -o /dev/null
           [[ $(curl -fsS -o /dev/null -w '%{http_code} %{redirect_url}' http://localhost:8080/docs/index.html) == '301 http://localhost:8080/docs/' ]]
       - name: Save the image that passed the smoke test
-        if: github.event_name != 'pull_request'
+        if: steps.release.outputs.version != ''
         run: docker save "$SITE_IMAGE_REPO:latest" | gzip -1 > "$RUNNER_TEMP/site-image.tar.gz"
       - id: upload
-        if: github.event_name != 'pull_request'
+        if: steps.release.outputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: site-image-${{ github.run_attempt }}
@@ -96,14 +116,17 @@ jobs:
   publish:
     name: Publish the verified site image
     needs: image
-    if: github.ref == 'refs/heads/main' && github.ref_protected && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: needs.image.outputs.artifact-id != '' && github.ref == 'refs/heads/main' && github.ref_protected && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       packages: write
+    env:
+      SITE_VERSION: ${{ needs.image.outputs.version }}
     outputs:
       digest: ${{ steps.push.outputs.digest }}
+      version: ${{ steps.release.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -120,16 +143,22 @@ jobs:
           artifact-ids: ${{ needs.image.outputs.artifact-id }}
           path: ${{ runner.temp }}
           digest-mismatch: error
+      - name: Recheck the GitHub Release before publishing
+        id: release
+        if: steps.fresh.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/deploy-site.sh check-release "$SITE_VERSION"
       - name: Push the image and record its digest
         id: push
-        if: steps.fresh.outputs.current == 'true'
+        if: steps.release.outputs.version != ''
         env:
           TOKEN: ${{ github.token }}
         run: |
           docker load -i "$RUNNER_TEMP/site-image.tar.gz"
-          revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$SITE_IMAGE_REPO:latest")
-          if [[ $revision != "$GITHUB_SHA" ]]; then
-            echo '::error::待推送镜像不是本次验证的提交'
+          metadata=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.opencontainers.image.version"}}' "$SITE_IMAGE_REPO:latest")
+          if [[ $metadata != "$GITHUB_SHA $SITE_VERSION" ]]; then
+            echo '::error::待推送镜像与本次验证的提交或正式版不符'
             exit 1
           fi
           printf '%s\n' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
@@ -155,6 +184,7 @@ jobs:
     env:
       SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
       SITE_DIGEST: ${{ needs.publish.outputs.digest }}
+      SITE_VERSION: ${{ needs.publish.outputs.version }}
       # 服务器访问外网用的代理，不需要时留空。
       HTTP_PROXY: ${{ vars.SITE_PROXY }}
       HTTPS_PROXY: ${{ vars.SITE_PROXY }}
