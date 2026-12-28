@@ -302,7 +302,7 @@ Pages: []plugin.PageHandler{{
 }},
 ```
 
-每一块可以有图片、标题、文字、数字、进度条、列表、表单和按钮。`lang` 是后台正在用的语言，文字按它写好再返回。点按钮时调用 `page/act`，带上 `action`、`value` 和这一块表单里填的内容，返回更新后的整个页面；`notice` 是执行后的一句提示，`confirm` 会先问一遍再执行。`refresh` 让页面定时重新索取，最短 5 秒。页面只有后台管理员能打开。完整示例见 [`plugins/checkin/page.go`](../../plugins/checkin/page.go)。
+每一块可以有图片、标题、文字、数字、进度条、列表、表单和按钮。`lang` 是后台正在用的语言，文字按它写好再返回。点按钮时调用 `page/act`，带上 `action`、`value` 和这一块表单里填的内容，返回更新后的整个页面；`notice` 是执行后的一句提示，`confirm` 会先问一遍再执行。`refresh` 让页面定时重新索取，最短 5 秒。页面只有后台管理员能打开。完整示例见官方插件仓库的 [`checkin/internal/checkin/page.go`](https://github.com/VOD-Studio/MofuBot-Plugins/blob/main/plugins/checkin/internal/checkin/page.go)。
 
 ## 组件界面
 

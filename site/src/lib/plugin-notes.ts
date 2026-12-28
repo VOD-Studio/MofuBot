@@ -59,31 +59,37 @@ export const NOTES: Record<string, Note> = {
 	discover: {
 		icon: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M16.24 7.76l-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z",
 		kind: "资讯",
-		commands: ["/最新", "/随便看看", "/发现 关键词"],
+		commands: ["/latest", "/random", "/discover 关键词"],
 		data: ["本站", "只查当前网站的公开内容"],
+	},
+	rhythm: {
+		icon: "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z M12 6v6l4 2",
+		kind: "群里玩",
+		commands: [],
+		data: ["离线", "按作息与健康联动发言频率和语音"],
 	},
 	checkin: {
 		icon: "M8 2v3 M16 2v3 M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z M3 9h18 M9 15l2 2 4-4",
 		kind: "群里玩",
-		commands: ["/签到", "/排行"],
+		commands: ["/checkin", "/rank", "/stamps"],
 		data: ["本站", "积分只在插件内使用"],
 	},
 	poll: {
 		icon: "M9 12l2 2 4-4 M5 7c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v12H5z M22 19H2",
 		kind: "群里玩",
-		commands: ["/投票 周末去哪 公园 海边", "/投 2"],
+		commands: ["/poll 周末去哪 公园 海边", "/vote 2"],
 		data: ["本站", "模型不能代投"],
 	},
 	raffle: {
 		icon: "M12 7v14 M20 11v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8 M7.5 7a1 1 0 0 1 0-5A4.8 8 0 0 1 12 7a4.8 8 0 0 1 4.5-5 1 1 0 0 1 0 5 M4 7h16a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1z",
 		kind: "群里玩",
-		commands: ["/抽奖 纪念卡", "/参加", "/开奖"],
+		commands: ["/raffle 纪念卡", "/join", "/pickwinner"],
 		data: ["本站", "插件不发放奖品"],
 	},
 	quiz: {
 		icon: "M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z M22 10v6 M6 12.5V16a6 3 0 0 0 12 0v-3.5",
 		kind: "群里玩",
-		commands: ["/答题", "/回答 选项编号"],
+		commands: ["/quiz", "/answer 选项编号"],
 		data: ["本站", "资料撤下后不计分"],
 	},
 	slacking: {
@@ -107,7 +113,7 @@ export const NOTES: Record<string, Note> = {
 	cards: {
 		icon: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z M7 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21",
 		kind: "工具",
-		commands: ["/卡片 这周六见"],
+		commands: ["/card 这周六见"],
 		data: ["本站", "需要先配置浏览器"],
 	},
 };
