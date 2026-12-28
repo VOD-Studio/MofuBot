@@ -24,6 +24,11 @@ func (s *Server) grants() {
 			writeError(w, http.StatusBadGateway, found.Error.Code, found.Error.Message)
 			return nil
 		}
+		for i := range found.Sites {
+			if found.Sites[i].Functions == nil {
+				found.Sites[i].Functions = []protocol.GrantFunction{}
+			}
+		}
 		return found
 	}
 	s.admin("GET /v1/admin/sites/{id}/grants", func(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +40,24 @@ func (s *Server) grants() {
 			writeJSON(w, http.StatusOK, map[string]any{"sites": sites})
 		}
 	})
-	const roomPath = "/v1/admin/sites/{id}/grants/{peer}/rooms/{room}"
+	const peerPath = "/v1/admin/sites/{id}/grants/{peer}"
+	const roomPath = peerPath + "/rooms/{room}"
+	for _, action := range []protocol.GrantsAction{protocol.GrantsRelease, protocol.GrantsPause, protocol.GrantsResume} {
+		update := func(w http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Functions []string `json:"functions"`
+			}
+			if !decode(w, r, 16<<10, &in) {
+				return
+			}
+			want := protocol.GrantsRequest{Action: action, Site: r.PathValue("peer"), RoomID: r.PathValue("room"), Functions: in.Functions}
+			if do(w, r, want) != nil {
+				w.WriteHeader(http.StatusNoContent)
+			}
+		}
+		s.admin("POST "+peerPath+"/"+string(action), update)
+		s.admin("POST "+roomPath+"/"+string(action), update)
+	}
 	s.admin("GET "+roomPath, func(w http.ResponseWriter, r *http.Request) {
 		want := protocol.GrantsRequest{Action: protocol.GrantsRoom, Site: r.PathValue("peer"), RoomID: r.PathValue("room")}
 		found := do(w, r, want)
@@ -64,7 +86,7 @@ func (s *Server) grants() {
 			w.WriteHeader(http.StatusNoContent)
 		}
 	})
-	s.admin("DELETE /v1/admin/sites/{id}/grants/{peer}", func(w http.ResponseWriter, r *http.Request) {
+	s.admin("DELETE "+peerPath, func(w http.ResponseWriter, r *http.Request) {
 		if do(w, r, protocol.GrantsRequest{Action: protocol.GrantsWithdraw, Site: r.PathValue("peer")}) != nil {
 			w.WriteHeader(http.StatusNoContent)
 		}

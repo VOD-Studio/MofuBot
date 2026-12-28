@@ -98,9 +98,9 @@ export interface MofuBotOptions {
 	/** 有人点歌时提供原曲，供 MofuBot 翻唱。只给有权使用的歌，没有时返回 null */
 	onSong?: (request: SongRequest) => Promise<OriginalSong | null>;
 	/**
-	 * 查询、申请或撤回 MofuBot 在其他网站的权限，网站和别的网站互通时才需要。
+	 * 办理 MofuBot 在其他网站的权限，网站和别的网站互通时才需要。
 	 * `list` 返回互通的网站，`room` 只返回指定网站和聊天室并带上 `room_id`。
-	 * 申请和撤回时返回空数组，不认识的动作要抛出 `SiteError`，不能按全站处理。
+	 * 非查询操作成功时可返回空数组；不支持的动作要抛出 `SiteError`，不能把群操作当成全站操作。
 	 */
 	onGrants?: (request: GrantsRequest) => Promise<GrantSite[]>;
 	/**
@@ -209,7 +209,7 @@ export class MofuBot {
 		}
 	}
 
-	/** 获得授权后仍需本人确认：发出第二张卡片，回传后继续用原 callId 提交结果 */
+	/** 回传别人授权后已发出的第二张卡片：需要别人审批时注明 `approver`，本人确认时省略，最后用原 callId 提交结果 */
 	async awaitAsker(callId: string, confirmation: Confirmation): Promise<void> {
 		await this.#finish(callId, { status: "confirmation_required", confirmation });
 	}
@@ -234,7 +234,7 @@ export class MofuBot {
 		await this.#request("POST", "/v1/site/chat", message);
 	}
 
-	/** 在续办聊天室功能前读取当前设置。发话人的资格仍须由网站核对 */
+	/** 续办前读取当前设置，按聊天室所属站点应用覆盖。发话人的资格仍须由网站核对 */
 	async chatPolicy(): Promise<ChatPolicy> {
 		return (await this.#request("GET", "/v1/site/chat/policy", undefined)) as ChatPolicy;
 	}

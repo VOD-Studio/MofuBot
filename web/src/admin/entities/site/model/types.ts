@@ -55,6 +55,8 @@ export interface ChatSettings {
 	learn_exclude: string[];
 	/** 只有网站管理员能叫它做网站随消息提供的事 */
 	admins_only: boolean;
+	/** 按群所属站点覆盖；未设置的站点沿用 admins_only */
+	peer_admins_only?: Record<string, boolean>;
 	/** 角色睡觉等软沉默期间不理会群里普通用户的 @ 提及 */
 	sleep_dnd?: boolean;
 }

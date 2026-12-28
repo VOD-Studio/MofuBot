@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/VOD-Studio/mofubot/internal/assistant"
+	"github.com/VOD-Studio/mofubot/internal/settings"
 	"github.com/VOD-Studio/mofubot/protocol"
 )
 
@@ -19,22 +20,36 @@ const maxParameters = 64 << 10
 // keepOffers 与排队等回应的人数相当，更早的消息不会再回应。
 const keepOffers = 8
 
-// offer 是网站随一条消息提供的功能。
+// offer 是网站随一条消息提供的站点、功能和限制。
 type offer struct {
 	messageID string
+	sender    string
+	peer      string
 	functions []protocol.Function
+	notes     string
 }
 
-// offered 返回随一条消息提供的功能。
-func (l *live) offered(messageID string) []protocol.Function {
+func (l *live) offered(messageID, sender string) offer {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, o := range l.offers {
-		if o.messageID == messageID {
-			return o.functions
+		if o.messageID == messageID && o.sender == sender {
+			return o
 		}
 	}
-	return nil
+	return offer{}
+}
+
+func limitFunctionNotes(text string) string {
+	text = strings.TrimSpace(text)
+	left := 2000
+	for i := range text {
+		if left == 0 {
+			return text[:i] + "…"
+		}
+		left--
+	}
+	return text
 }
 
 func checkFunctions(functions []protocol.Function) error {
@@ -184,14 +199,34 @@ func resolver(functions []protocol.Function, messages []Message, target int) fun
 	}
 }
 
-// offered 说明这条消息附带了哪些功能。名称来自网站，只当作资料。
-func offered(functions []protocol.Function) string {
-	if len(functions) == 0 {
-		return ""
+func (o offer) forAsker(chat settings.Chat, admin bool) ([]protocol.Function, string) {
+	adminsOnly, override := chat.PeerAdminsOnly[o.peer]
+	override = override && o.peer != ""
+	if !override {
+		adminsOnly = chat.AdminsOnly
 	}
-	titles := make([]string, len(functions))
-	for i, f := range functions {
-		titles[i] = "「" + f.Title + "」"
+	var b strings.Builder
+	if adminsOnly && !admin {
+		o.functions = nil
+		if override {
+			b.WriteString("\n当前对端的指挥设置只允许机器人接入网站的管理员调用聊天室专用功能；当前发话人不是该网站管理员。")
+		} else {
+			b.WriteString("\n默认指挥设置只允许机器人接入网站的管理员调用聊天室专用功能；当前发话人不是该网站管理员。")
+		}
+	} else if len(o.functions) == 0 {
+		b.WriteString("\n当前发话没有可用的聊天室专用功能。")
+	} else {
+		b.WriteString("\n网站随当前发话提供的聊天室专用功能：")
+		for _, f := range o.functions {
+			b.WriteString("「")
+			b.WriteString(f.Title)
+			b.WriteString("」")
+		}
+		b.WriteString("。")
 	}
-	return "\n在这个聊天室里你还能使用：" + strings.Join(titles, "") + "。只在对方明确要求做其中对应这一项时才调用；若对方要的操作不在上面的列表里（例如让你禁言或踢人，但列表里没有对应项），直接说明做不到，绝不要用别的功能代替（尤其不能把禁言/踢人替换成撤回消息或退群）。对方没有要求时不要使用。"
+	if o.notes != "" {
+		b.WriteString("\n网站提供的功能限制：")
+		b.WriteString(strconv.Quote(o.notes))
+	}
+	return o.functions, b.String()
 }

@@ -418,9 +418,9 @@ func TestChatUsesFunctionsOfferedWithTheMessage(t *testing.T) {
 	call = <-called
 	card := protocol.Confirmation{ID: "c2", Title: "请确认", ExpiresAt: time.Now().Add(30 * time.Minute)}
 	wrong := card
-	wrong.Approver = "其他管理员"
+	wrong.ID, wrong.Approver = "c1", "其他管理员"
 	if err := r.client.AwaitAsker(t.Context(), call.ID, wrong); err == nil {
-		t.Fatal("不允许换成另一位审批人")
+		t.Fatal("不允许用原卡编号改变审批人")
 	}
 	if err := r.client.AwaitAsker(t.Context(), call.ID, card); err != nil {
 		t.Fatal(err)
@@ -450,13 +450,21 @@ func TestChatUsesFunctionsOfferedWithTheMessage(t *testing.T) {
 	tell("小王", "@Mofu 处理另一条广告", "", functions)
 	r.next()
 	call = <-called
+	approval := protocol.Confirmation{ID: "c3", Title: "审批本次操作", Approver: "群管", ExpiresAt: time.Now().Add(time.Hour)}
+	if err := r.client.AwaitAsker(t.Context(), call.ID, approval); err != nil {
+		t.Fatalf("授权后允许等群管审批本次操作：%v", err)
+	}
+	approval.ID = "c4"
+	if err := r.client.AwaitAsker(t.Context(), call.ID, approval); err == nil {
+		t.Fatal("一次调用至多从授权切换到操作确认一次")
+	}
 	r.model.script(reply{text: "申请已撤回"})
 	if err := r.client.Complete(t.Context(), call.ID, nil, errors.New("申请已撤回")); err != nil {
 		t.Fatal(err)
 	}
 	r.next()
 	if seen := r.model.lastMessages(); !strings.Contains(seen, "没有办成，原因：申请已撤回") || strings.Contains(seen, "同意了，但没有办成") {
-		t.Errorf("撤回不是同意：%s", seen)
+		t.Errorf("操作审批终止不是同意：%s", seen)
 	}
 	// 只在回应附带它的那条消息时能用。
 	r.model.script(reply{tools: []toolUse{{"room_redact", `{"target":1}`}}}, reply{text: "做不到"})
@@ -499,6 +507,120 @@ func TestChatUsesFunctionsOfferedWithTheMessage(t *testing.T) {
 		if !errors.Is(err, chat.ErrInvalid) {
 			t.Errorf("%s功能不应接受：%v", name, err)
 		}
+	}
+}
+
+func TestChatUsesOnlyTheCurrentMessagePeerPolicy(t *testing.T) {
+	calls := make(chan protocol.Call, 4)
+	r := newChatRoom(t, func(s *shop.Shop) {
+		s.OnChatFunction = func(_ context.Context, call protocol.Call) (any, error) {
+			calls <- call
+			return "办好了", nil
+		}
+	})
+	cfg := settings.Default()
+	cfg.Chat.Typing, cfg.Chat.AdminsOnly = false, true
+	cfg.Chat.PeerAdminsOnly = map[string]bool{"open.example": false, "strict.example": true}
+	save := func() {
+		t.Helper()
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code := r.admin("PUT", "sites/"+r.siteID+"/settings", raw, nil); code != http.StatusOK {
+			t.Fatalf("保存策略：%d", code)
+		}
+		policy, err := r.client.ChatPolicy(t.Context())
+		if err != nil || policy.AdminsOnly != cfg.Chat.AdminsOnly || !policy.PeerAdminsOnly["strict.example"] {
+			t.Fatalf("接入端没有读到当前策略：%+v %v", policy, err)
+		}
+		if value, ok := policy.PeerAdminsOnly["open.example"]; !ok || value {
+			t.Fatalf("显式放开不能变成继承：%+v", policy)
+		}
+	}
+	save()
+
+	f := protocol.Function{Name: "manage_members", Title: "管理成员", Description: "管理当前群的成员", Risk: protocol.RiskWrite}
+	tool := reply{tools: []toolUse{{f.Name, `{}`}}}
+	send := func(sender, peer, notes string, admin, available bool) string {
+		t.Helper()
+		r.n++
+		in := protocol.ChatIncoming{Room: r.room, Peer: peer, FunctionNotes: notes, Message: protocol.ChatMessage{
+			ID: fmt.Sprintf("m%d", r.n), Sender: protocol.ChatSender{ID: sender, Name: sender, Admin: admin},
+			Mentioned: true, Text: "请管理成员", SentAt: time.Now(),
+		}}
+		if available {
+			in.Functions = []protocol.Function{f}
+		}
+		if err := r.client.Chat(t.Context(), in); err != nil {
+			t.Fatal(err)
+		}
+		return in.Message.ID
+	}
+	assertCall := func(id string) {
+		t.Helper()
+		select {
+		case call := <-calls:
+			if call.Asker == nil || call.Asker.MessageID != id || call.Asker.RoomID != r.room.ID {
+				t.Fatalf("不能借用其他消息的资格：%+v", call)
+			}
+		default:
+			t.Fatal("当前消息应能调用")
+		}
+	}
+
+	r.model.script(tool, reply{text: "开放的对端照常处理"})
+	id := send("阿禾", "open.example", "", false, true)
+	r.next()
+	assertCall(id)
+
+	r.model.script(tool, reply{text: "需本站管理员"})
+	send("阿禾", "", "", false, true)
+	r.next()
+	if len(calls) != 0 || !strings.Contains(r.model.lastMessages(), "默认指挥设置只允许") {
+		t.Fatal("本地聊天室应沿用默认限制，并说明原因")
+	}
+
+	cfg.Chat.AdminsOnly = false
+	save()
+	r.model.script(tool, reply{text: "对端限制"})
+	send("阿禾", "strict.example", "对方已授权机器人但未委托给发话人", false, true)
+	r.next()
+	if seen := r.model.lastMessages(); len(calls) != 0 || !strings.Contains(seen, "当前对端的指挥设置只允许") ||
+		!strings.Contains(seen, "对方已授权机器人但未委托给发话人") {
+		t.Fatalf("当前对端的覆盖可以收紧本站默认；说明仍然只是资料：%s", seen)
+	}
+
+	// 等第一位发话人的模型请求进入，再把两个发话人和补充消息一起排队。
+	hold := make(chan struct{})
+	defer func() {
+		if hold != nil {
+			close(hold)
+		}
+	}()
+	r.model.script(reply{text: "先回应第一位", hold: hold}, tool, reply{text: "当前不支持"}, tool, reply{text: "给管理员办好了"})
+	send("小青", "open.example", "", false, false)
+	waitUntil(t, "开始回应第一位", func() bool { return r.model.count() != 0 })
+	send("阿禾", "open.example", "过早的限制说明", false, true)
+	send("阿禾", "open.example", "持有方旧版不支持本次操作", false, false)
+	id = send("小麦", "open.example", "", true, true)
+	close(hold)
+	hold = nil
+	for _, want := range []string{"先回应第一位", "当前不支持", "给管理员办好了"} {
+		if got := r.next(); got.Text != want {
+			t.Fatalf("应依次处理同批发话：%+v", got)
+		}
+	}
+	assertCall(id)
+	if len(calls) != 0 {
+		t.Fatal("只提供解释、没提供工具的消息不能借用先前发言或管理员的工具")
+	}
+	r.model.mu.Lock()
+	captured, err := json.Marshal(r.model.requests[1])
+	r.model.mu.Unlock()
+	if err != nil || !strings.Contains(string(captured), "持有方旧版不支持本次操作") ||
+		strings.Contains(string(captured), "过早的限制说明") || strings.Contains(string(captured), `"name":"manage_members"`) {
+		t.Fatalf("模型只应读到当前消息的限制说明，不应取得工具：%s %v", captured, err)
 	}
 }
 

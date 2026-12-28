@@ -3,6 +3,17 @@ export interface GrantFunction {
 	name: string;
 	title: string;
 	description?: string;
+	category?: string;
+	ask?: "room_admin" | "local_admin" | "local_user";
+	revision?: string;
+	approval?: boolean;
+	delegation?: boolean;
+	delegated?: boolean;
+	grant_scope?: "room" | "site";
+	/** 同时有全站权限时，也可能有本群直接授权 */
+	room_granted?: boolean;
+	paused?: boolean;
+	site_paused?: boolean;
 	/** 每次都要请人确认 */
 	confirm?: boolean;
 	granted?: boolean;
@@ -36,10 +47,14 @@ export interface GrantSite {
 	rooms?: GrantRoom[];
 	room_id?: string;
 	functions: GrantFunction[] | null;
+	can_release?: boolean;
+	can_pause?: boolean;
 	request?: GrantTicket;
 	/** 为什么查不到 */
 	problem?: string;
 }
+
+export type GrantAction = "release" | "pause" | "resume";
 
 /** 直接接入的网站登记的功能，只取这里要用的 */
 export interface SiteFunction {

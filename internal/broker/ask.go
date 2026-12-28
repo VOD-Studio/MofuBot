@@ -11,7 +11,7 @@ import (
 	"github.com/VOD-Studio/mofubot/protocol"
 )
 
-// Ask 是在聊天室里替人提出、由网站请他本人确认的一件事。
+// Ask 是在聊天室里替人提出、由网站请有资格的用户决定的一件事。
 type Ask struct {
 	ID, SiteID, Function, Title string
 	Arguments                   json.RawMessage
@@ -66,19 +66,23 @@ func (b *Broker) Asks(ctx context.Context, siteID, roomID string, since time.Tim
 func (b *Broker) logAsk(id, siteID string, p *pending, c protocol.Confirmation) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := b.db.Write.ExecContext(ctx, `UPDATE call_log SET status = ?, expires_at = ?, approver = ? WHERE id = ?`, string(protocol.ResultConfirmation), c.ExpiresAt.Unix(), c.Approver, id); err != nil {
+	if _, err := b.db.Write.ExecContext(ctx, `UPDATE call_log SET status = ?, expires_at = ?, approver = ?, confirmation_id = ? WHERE id = ?`, string(protocol.ResultConfirmation), c.ExpiresAt.Unix(), c.Approver, c.ID, id); err != nil {
 		return err
 	}
-	b.mu.Lock()
-	delete(b.calls, id)
-	b.mu.Unlock()
-	// 已从 calls 移除，不会再有新回执进入队列。重复答复不能挡住已经收到的最终结果。
-	for len(p.result) > 0 {
-		if err := b.decide(siteID, id, <-p.result); err != nil && !errors.Is(err, ErrUnknownCall) {
+	// 队列排空再切换到写库，避免新收到的最终结果越过已排队的换卡回执。
+	for {
+		b.mu.Lock()
+		if len(p.result) == 0 {
+			delete(b.calls, id)
+			b.mu.Unlock()
+			return nil
+		}
+		result := <-p.result
+		b.mu.Unlock()
+		if err := b.decide(siteID, id, result); err != nil && !errors.Is(err, ErrUnknownCall) {
 			return err
 		}
 	}
-	return nil
 }
 
 // decide 记下对方的决定，每张卡片只有一次。
@@ -86,14 +90,14 @@ func (b *Broker) decide(siteID, id string, r protocol.CallResult) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if r.Status == protocol.ResultConfirmation {
-		// 授权只是放行。只有从等别人授权转到等本人确认才允许再发卡，不重新投递调用。
+		// 授权只是放行。网站可再发一张给本人或他人的操作确认卡，不重新投递调用。
 		c := r.Confirmation
-		if c == nil || c.Approver != "" || !c.ExpiresAt.After(b.now()) {
+		if c == nil || !c.ExpiresAt.After(b.now()) {
 			return ErrUnknownCall
 		}
-		row := b.db.Write.QueryRowContext(ctx, `UPDATE call_log SET approver = '', expires_at = ?
-			WHERE id = ? AND site_id = ? AND room_id <> '' AND status = ? AND approver <> '' RETURNING id`,
-			c.ExpiresAt.Unix(), id, siteID, string(protocol.ResultConfirmation))
+		row := b.db.Write.QueryRowContext(ctx, `UPDATE call_log SET approver = ?, expires_at = ?, confirmation_id = ?, confirmation_advanced = 1
+			WHERE id = ? AND site_id = ? AND room_id <> '' AND status = ? AND approver <> '' AND confirmation_advanced = 0 AND confirmation_id <> ? RETURNING id`,
+			c.Approver, c.ExpiresAt.Unix(), c.ID, id, siteID, string(protocol.ResultConfirmation), c.ID)
 		err := row.Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrUnknownCall

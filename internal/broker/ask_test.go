@@ -26,9 +26,9 @@ func TestDuplicateGrantDoesNotHideQueuedDecision(t *testing.T) {
 	}
 	var decisions []Ask
 	b.Decided = func(a Ask, _ protocol.CallResult) { decisions = append(decisions, a) }
-	// 模拟首张授权卡还在写库时，先后收到了重复授权卡、本人确认卡和最终结果。
+	// 模拟首张授权卡还在写库时，先后收到了重复授权卡、单次审批卡和最终结果。
 	grant := protocol.Confirmation{ID: "g", Approver: "群主", ExpiresAt: time.Now().Add(time.Hour)}
-	confirm := protocol.Confirmation{ID: "p", ExpiresAt: time.Now().Add(time.Minute)}
+	confirm := protocol.Confirmation{ID: "p", Approver: "对方群管", ExpiresAt: time.Now().Add(time.Minute)}
 	p := &pending{siteID: "s", result: make(chan protocol.CallResult, 3)}
 	b.calls["c"] = p
 	for _, r := range []protocol.CallResult{
@@ -43,7 +43,7 @@ func TestDuplicateGrantDoesNotHideQueuedDecision(t *testing.T) {
 	if err := b.logAsk("c", "s", p, grant); err != nil {
 		t.Fatal(err)
 	}
-	if len(decisions) != 1 || decisions[0].Status != protocol.ResultOK || decisions[0].Approver != "" {
-		t.Fatalf("应只报告一次本人确认后的最终结果：%+v", decisions)
+	if len(decisions) != 1 || decisions[0].Status != protocol.ResultOK || decisions[0].Approver != confirm.Approver {
+		t.Fatalf("应只报告一次单次审批的结果，并记住新审批人：%+v", decisions)
 	}
 }

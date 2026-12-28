@@ -82,9 +82,9 @@ type Options struct {
 	OnChatFunction func(context.Context, protocol.Call) (any, error)
 	// OnSong 在有人点歌时提供原曲，供 MofuBot 翻唱，留空表示不提供。只给有权使用的歌，没有时返回错误。
 	OnSong func(context.Context, protocol.SongRequest) (*protocol.SongResult, error)
-	// OnGrants 查询、申请或撤回 MofuBot 在其他网站的权限，留空表示网站不和别的网站互通。
+	// OnGrants 办理 MofuBot 在其他网站的权限，留空表示网站不和别的网站互通。
 	// GrantsList 列出互通的网站；GrantsRoom 只返回指定网站和聊天室，带上 RoomID。
-	// 申请和撤回时返回空列表即可，不支持的动作要返回错误，不能当作全站操作。
+	// 非查询操作成功时可返回空列表；不支持的动作要返回错误，不能把群操作当成全站操作。
 	OnGrants func(context.Context, protocol.GrantsRequest) ([]protocol.GrantSite, error)
 	// OnRoom 说明一个用户现在能不能看某个聊天室、能不能管理，留空表示聊天室里不能打开插件的应用。
 	// 每次都查网站自己的数据，不要缓存，刚被移出的人才会马上看不到。
@@ -272,7 +272,7 @@ func (c *Client) Chat(ctx context.Context, in protocol.ChatIncoming) error {
 	return c.do(ctx, http.MethodPost, "/v1/site/chat", in, nil)
 }
 
-// ChatPolicy 在续办聊天室功能前读取当前设置。发话人的资格仍须由网站核对。
+// ChatPolicy 在续办聊天室功能前读取当前设置。按聊天室所属站点应用覆盖，发话人的资格仍须由网站核对。
 func (c *Client) ChatPolicy(ctx context.Context) (protocol.ChatPolicy, error) {
 	var out protocol.ChatPolicy
 	err := c.do(ctx, http.MethodGet, "/v1/site/chat/policy", nil, &out)
@@ -307,7 +307,8 @@ func (c *Client) RemoveLink(ctx context.Context, in protocol.RemoveLink) error {
 	return c.do(ctx, http.MethodPost, "/v1/site/links/remove", in, nil)
 }
 
-// AwaitAsker 在别人授权后还需本人确认时，回传网站已发出的第二张卡片。之后仍用同一个 callID 提交结果。
+// AwaitAsker 回传别人授权后网站已发出的第二张卡片。本人确认不填 Approver；需要别人审批时注明审批人。
+// 只能换卡一次，之后仍用同一个 callID 提交最终结果。
 func (c *Client) AwaitAsker(ctx context.Context, callID string, card protocol.Confirmation) error {
 	return c.finish(ctx, callID, protocol.CallResult{Status: protocol.ResultConfirmation, Confirmation: &card})
 }
