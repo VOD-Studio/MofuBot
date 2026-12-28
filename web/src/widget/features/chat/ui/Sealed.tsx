@@ -8,6 +8,7 @@ const shared = (root: ShadowRoot) => [...root.children].filter((el) => el.matche
  * 自成一块的内容，后台里写的 CSS 选不中里面的元素，只有主题的颜色、圆角和字体跟进来。
  *
  * 确认卡片放在这里：主题可以从别处导入，不能让里面的样式改掉要确认的内容，或把“确认”画成“取消”。
+ * 这里挡不住从外面藏起或盖住整块，所以真正的窗口在等待确认时还会停用那份 CSS，见 app/look.ts。
  */
 export function Sealed({ children }: { children: ComponentChild }) {
 	const host = useRef<HTMLDivElement>(null);

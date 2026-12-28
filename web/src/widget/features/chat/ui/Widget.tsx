@@ -7,7 +7,7 @@ import { ADD, BACK, CLOCK, CLOSE, COPY, DOC, HEART, MORE, outlined, PICTURE, PLU
 import type { Attachment, Command, Config, Conversation, Entry, Memories, UploadFile } from "../api/client.ts";
 import { formatSize, readFile } from "../lib/file.ts";
 import { shrink } from "../lib/picture.ts";
-import type { Chat, Message, PendingConfirmation } from "../model/chat.ts";
+import { type Chat, type Message, type PendingConfirmation, unanswered } from "../model/chat.ts";
 import { Sealed } from "./Sealed.tsx";
 import { Process, SourceStack } from "./Steps.tsx";
 
@@ -314,13 +314,11 @@ function MessageView({
 					<span class="sr">正在回答</span>
 				</div>
 			)}
-			{message.confirmations
-				.filter((c) => c.state === "waiting" || c.state === "sending")
-				.map((c) => (
-					<Sealed key={c.id}>
-						<ConfirmCard value={c} chat={chat} />
-					</Sealed>
-				))}
+			{unanswered(message).map((c) => (
+				<Sealed key={c.id}>
+					<ConfirmCard value={c} chat={chat} />
+				</Sealed>
+			))}
 			{pictures?.map((path) => (
 				<Picture key={path} path={path} alt="生成的图片" chat={chat} />
 			))}

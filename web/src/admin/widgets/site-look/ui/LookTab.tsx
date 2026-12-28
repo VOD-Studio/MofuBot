@@ -205,7 +205,7 @@ export function LookTab({ base, site }: { base: string; site: Site }) {
 						<Styles
 							value={theme.css}
 							error={error}
-							help="用部位的名称选中要改的地方，会盖过上面的设置。能写普通的 CSS，也能用 @apply 写 Tailwind 的类。图片只能用网站自己的相对地址或 data: 图片。确认操作的卡片只跟随颜色和圆角，这里改不了。"
+							help="用部位的名称选中要改的地方，会盖过上面的设置。能写普通的 CSS，也能用 @apply 写 Tailwind 的类。图片只能用网站自己的相对地址或 data: 图片。确认操作的卡片改不了，它出现的时候这里的样式会先停用。"
 							example={EXAMPLE}
 							parts={NAMES}
 							onChange={(css) => patch({ css })}

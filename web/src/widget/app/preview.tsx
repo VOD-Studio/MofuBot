@@ -106,6 +106,7 @@ function draw() {
 addEventListener("message", ({ source, data }: MessageEvent<Showing>) => {
 	if (source !== parent) return;
 	showing = data;
+	// 这里的确认卡片是样例，点了也没有作用，所以一直带着后台里写的 CSS
 	look.set(data.color, data.theme);
 	host.dataset.theme = data.dark ? "dark" : "light";
 	document.documentElement.dataset.dark = String(data.dark);
