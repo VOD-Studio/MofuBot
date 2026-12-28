@@ -2384,6 +2384,15 @@
 		"等待新容器就绪超时": "Timed out waiting for the new container to become ready",
 		"MOFUBOT_UPDATER_TOKEN 至少 16 个字符": "MOFUBOT_UPDATER_TOKEN must be at least 16 characters",
 		"正在拉取新镜像": "Pulling new image",
-		"迁移前备份数据库": "Backing up database before migration"
+		"迁移前备份数据库": "Backing up database before migration",
+		"CSS 里有不能识别的字符": "The CSS contains characters that can't be read",
+		"{0} 是内部变量，不能在 CSS 里改": "{0} is an internal variable and can't be changed in CSS",
+		"不能用 @import 引用别处的样式，请把内容直接写进来": "@import can't be used to load other styles. Paste the content in directly",
+		"图片地址要直接写出来，不能用 {0}()": "Write the image address out in full. {0}() can't be used there",
+		"CSS 里不能用别处的地址 {0}，请用网站自己的相对地址，或 data: 图片": "The CSS can't use the outside address {0}. Use a relative address on your own site, or a data: image",
+		"主题里的颜色需为 #rrggbb": "Theme colors must be #rrggbb",
+		"窗口圆角需为 0-{0}，其他圆角需为 0-{1}": "Window corners must be 0-{0} and other corners 0-{1}",
+		"主题里没有 {0} 这个选项": "The theme has no option {0}",
+		"自定义 CSS 太长了": "The custom CSS is too long"
 	}
 }
