@@ -20,13 +20,13 @@
 
 ## 新建一张纸条
 
-同步 `origin/main` 后，在仓库根目录运行：
+在仓库根目录运行，不需要先选版本号：
 
 ```sh
 make changelog NAME=admin-navigation KIND=修复 TEXT='后台切换栏目时，标题和侧栏会留在原位，不再跟你玩捉迷藏。'
 ```
 
-也可以只运行 `make changelog`，打开它打印的文件填正文。文件名是 `changelog/<版本>/YYYY-MM-DD-英文短名.md`。日期和版本不用再写一遍，正文就是：
+也可以只运行 `make changelog`，打开它打印的文件填正文。文件名是 `changes/YYYY-MM-DD-英文短名.md`。日期和版本不用再写一遍，正文就是：
 
 ```md
 ### 修复
@@ -34,6 +34,6 @@ make changelog NAME=admin-navigation KIND=修复 TEXT='后台切换栏目时，�
 - 后台切换栏目时，标题和侧栏会留在原位，不再跟你玩捉迷藏。
 ```
 
-每项更新建一个文件，跟改动一起提交。一个 PR 里的纸条放在同一版，按栏目合并，日期取其中最晚的一天。链接从纸条所在目录算起，例如 `[运维说明](../../docs/operations.md)`。
+每项更新建一个文件，跟改动一起提交。合并功能时不发版。发布 PR 把所有待发纸条原样移到 `changelog/<版本>/`，按栏目合并，日期取其中最晚的一天。相对链接按归档后的位置写，例如 `[运维说明](../../docs/operations.md)`。
 
-默认只升最后一位。指定次版本、遇到并行合并或需要补发时，见[发版流程](CONTRIBUTING.md#发版)。用 `./scripts/release-notes.sh` 预览最新一版，`./scripts/release-notes.sh --all` 查看全部历史。
+默认只升最后一位。指定次版本、决定何时发布或需要补发时，见[发版流程](CONTRIBUTING.md#发版)。用 `./scripts/release-notes.sh` 预览最新归档，`./scripts/release-notes.sh --all` 查看全部历史；两者都不会把 `changes/` 当成正式更新。
