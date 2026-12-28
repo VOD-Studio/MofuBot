@@ -128,6 +128,12 @@ func TestTelegramPluginModeration(t *testing.T) {
 	})
 	tg.say(group, 1, "/do ban telegram:5")
 	text("被拒绝：Telegram：机器人不是群管理员，或没有这项权限")
+	// 群主说的删不掉，私聊里的也不能碰。
+	tg.say(group, 1, "群主说的话")
+	tg.say(group, 5, fmt.Sprintf("/do delete here %d", tg.last))
+	text("被拒绝：平台没有接受：不能处罚群主、管理员和机器人自己")
+	tg.say(group, 5, "/do delete 5 1")
+	text("做不了：这个平台做不了：只能用在群里")
 	// 只有 chat.send 时删不了别人的话。
 	tg.say(group, 1, "/do erase 77")
 	text("被拒绝：平台没有接受：只能删自己发的消息")

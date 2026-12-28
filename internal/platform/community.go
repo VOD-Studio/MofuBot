@@ -248,7 +248,7 @@ func (s *Service) Edit(ctx context.Context, p plugin.ChatEditParams) error {
 	return s.Chat.Correct(ctx, account.SiteID, p.Room.RoomID, p.MessageID, out.plain())
 }
 
-// Erase 删除消息。own 表示只能删 MofuBot 自己发的。
+// Erase 删除消息。own 表示只能删 MofuBot 自己发的，否则只能用在群里，而且删不了群主和管理员说的。
 func (s *Service) Erase(ctx context.Context, ref plugin.RoomRef, ids []string, own bool) error {
 	c, account, room, err := s.communityAt(ref)
 	if err != nil {
@@ -257,17 +257,61 @@ func (s *Service) Erase(ctx context.Context, ref plugin.RoomRef, ids []string, o
 	if len(ids) == 0 || len(ids) > maxErase {
 		return fmt.Errorf("%w: 一次要删 1-%d 条", ErrInvalid, maxErase)
 	}
-	if own && !c.direct(room) { // 私聊里不一定有记录，也没有别人的话要保护
+	switch direct := c.direct(room); {
+	case own && !direct: // 私聊里不一定有记录，也没有别人的话要保护
 		if mine, err := s.Chat.Own(ctx, account.SiteID, ref.RoomID, ids); err != nil {
 			return err
 		} else if !mine {
 			return fmt.Errorf("%w：只能删自己发的消息", ErrRefused)
+		}
+	case !own && direct:
+		return fmt.Errorf("%w：只能用在群里", ErrUnsupported)
+	case !own:
+		if err := s.erasable(ctx, c, account, room, ids); err != nil {
+			return err
 		}
 	}
 	if err := c.erase(ctx, room, ids); err != nil {
 		return err
 	}
 	return s.Chat.Remove(ctx, account.SiteID, ref.RoomID, ids)
+}
+
+// erasable 检查要删的消息里有没有群主和管理员说的，和处罚一样现查，查不到时也不删。没有记录的消息不知道是谁说的，例如进群的提示，由平台决定。
+func (s *Service) erasable(ctx context.Context, c community, account Account, room string, ids []string) error {
+	rooms, err := s.group(ctx, c, account, room)
+	if err != nil {
+		return err
+	}
+	senders, err := s.Chat.Senders(ctx, account.SiteID, rooms, ids)
+	if err != nil {
+		return err
+	}
+	for _, id := range senders {
+		if err := s.touchable(ctx, c, room, strings.TrimPrefix(id, account.Kind+":")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// touchable 检查能不能对这个人动手。现查一次，不用留着的名单，查不到时也不动手。
+func (s *Service) touchable(ctx context.Context, c community, room, person string) error {
+	list, err := c.people(ctx, room, person)
+	if err != nil {
+		return err
+	}
+	if len(list) > 0 && (list[0].Manage || list[0].Self) {
+		return fmt.Errorf("%w：不能处罚群主、管理员和机器人自己", ErrRefused)
+	}
+	return nil
+}
+
+// group 列出同一个群里有过记录的聊天室，分话题的群有好几个。
+func (s *Service) group(ctx context.Context, c community, account Account, room string) ([]string, error) {
+	group := roomID(account.ID, c.group(room))
+	return store.Query(ctx, s.DB.Read, func(r *sql.Rows) (id string, err error) { return id, r.Scan(&id) },
+		`SELECT id FROM chat_rooms WHERE site_id = ? AND (id = ? OR substr(id, 1, ?) = ?)`, account.SiteID, group, len(group)+1, group+"/")
 }
 
 // Punish 禁言、踢出、封禁一个人，或解除。群主、管理员和自己动不了。
@@ -284,22 +328,15 @@ func (s *Service) Punish(ctx context.Context, p plugin.ChatModerateParams) error
 		return fmt.Errorf("%w: 需要写明是谁", ErrInvalid)
 	}
 	if p.Action != plugin.ModerateUnmute && p.Action != plugin.ModerateUnban {
-		// 罚错人伤人，这里现查一次，不用留着的名单。查不到时也不动手。
-		list, err := c.people(ctx, room, person)
-		if err != nil {
+		if err := s.touchable(ctx, c, room, person); err != nil {
 			return err
-		}
-		if len(list) > 0 && (list[0].Manage || list[0].Self) {
-			return fmt.Errorf("%w：不能处罚群主、管理员和机器人自己", ErrRefused)
 		}
 	}
 	wipes, err := c.punish(ctx, room, person, p.Action, p.Seconds)
 	if err != nil || !wipes {
 		return err
 	}
-	group := roomID(account.ID, c.group(room))
-	list, err := store.Query(ctx, s.DB.Read, func(r *sql.Rows) (id string, err error) { return id, r.Scan(&id) },
-		`SELECT id FROM chat_rooms WHERE site_id = ? AND (id = ? OR substr(id, 1, ?) = ?)`, account.SiteID, group, len(group)+1, group+"/")
+	list, err := s.group(ctx, c, account, room)
 	if err != nil {
 		return err
 	}

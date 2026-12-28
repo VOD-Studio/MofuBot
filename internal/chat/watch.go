@@ -206,3 +206,17 @@ func (s *Service) Own(ctx context.Context, siteID, roomID string, ids []string) 
 	err = s.DB.Read.QueryRowContext(ctx, `SELECT count(*) FROM json_each(?) v WHERE NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.site_id = ? AND m.room_id = ? AND m.id = v.value AND m.self = 1)`, string(raw), siteID, roomID).Scan(&others)
 	return err == nil && others == 0, err
 }
+
+// Senders 列出这几条消息是谁说的，不含 MofuBot 自己和没有记录的。rooms 是同一个群的几个聊天室。
+func (s *Service) Senders(ctx context.Context, siteID string, rooms, ids []string) ([]string, error) {
+	where, err := json.Marshal(rooms)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	return store.Query(ctx, s.DB.Read, func(r *sql.Rows) (id string, err error) { return id, r.Scan(&id) },
+		`SELECT DISTINCT sender_id FROM chat_messages WHERE site_id = ? AND self = 0 AND room_id IN (SELECT value FROM json_each(?)) AND id IN (SELECT value FROM json_each(?))`, siteID, string(where), string(raw))
+}

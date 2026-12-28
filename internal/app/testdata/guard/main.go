@@ -123,6 +123,13 @@ func main() {
 			case "whisper":
 				_, err := host.ChatSend(ctx, plugin.ChatSendParams{Room: m.Room, Person: rest, Text: "有人举报", Buttons: [][]plugin.ChatButton{{{Text: "封禁", Data: "ban"}}}})
 				return plugin.Result{Text: kind(err)}, nil
+			case "delete":
+				where, id, _ := strings.Cut(rest, " ")
+				room := m.Room
+				if where != "here" {
+					room.RoomID = strings.TrimSuffix(room.RoomID, "-1001") + where
+				}
+				return plugin.Result{Text: kind(host.ChatModerate(ctx, plugin.ChatModerateParams{Room: room, Action: plugin.ModerateDelete, MessageIDs: []string{id}}))}, nil
 			case "erase":
 				return plugin.Result{Text: kind(host.ChatDelete(ctx, plugin.ChatDeleteParams{Room: m.Room, MessageIDs: []string{rest}}))}, nil
 			}
