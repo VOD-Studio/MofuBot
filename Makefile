@@ -10,9 +10,8 @@ deps: hooks ## 安装前端依赖和 git 钩子
 hooks: ## 安装 git 钩子，提交时检查格式和提交说明
 	@git rev-parse --git-dir >/dev/null 2>&1 || exit 0; git config core.hooksPath >/dev/null || git config core.hooksPath scripts/hooks
 
-BASE ?= origin/main
-changelog: ## 新建一条更新说明，默认升补丁号；可传 NAME、KIND、TEXT、BUMP
-	@./scripts/release-notes.sh --new "$(BASE)"
+changelog: ## 新建未发版的更新说明，可传 NAME、KIND、TEXT、BUMP
+	@./scripts/release-notes.sh --new
 
 web: ## 构建聊天窗口与后台页面
 	pnpm --filter @mofubot/web build
@@ -65,7 +64,7 @@ boundaries: ## 检查没有引用具体网站或仓库之外的代码
 # rhysd/actionlint 1.7.12 不识别 GitHub Actions 的 concurrency.queue。
 check-workflows: ## 校验工作流、交付脚本和 CI 门禁，需要 ShellCheck 和 jq
 	go run actionlint.kjanat.dev/cmd/actionlint@v1.17.1
-	shellcheck -x scripts/ci-*.sh scripts/test-ci-plan.sh scripts/publish-*.sh scripts/deploy-site.sh scripts/release-notes.sh
+	shellcheck -x scripts/ci-*.sh scripts/test-ci-plan.sh scripts/publish-*.sh scripts/deploy-site.sh scripts/release-*.sh
 	./scripts/test-ci-plan.sh
 
 ci: boundaries deps lint test ## 完整检查

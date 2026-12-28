@@ -9,7 +9,7 @@ import { PlacePlugins } from "#admin/features/place-plugins/ui/PlacePlugins.tsx"
 import { api } from "#admin/shared/api/client.ts";
 import { change, refresh, useData } from "#admin/shared/api/query.ts";
 import { useLanguage } from "#admin/shared/i18n/i18n.ts";
-import { Button } from "#admin/shared/ui/button.tsx";
+import { Button, ButtonLink } from "#admin/shared/ui/button.tsx";
 import { Combo } from "#admin/shared/ui/choice.tsx";
 import { Copyable } from "#admin/shared/ui/copy.tsx";
 import { Dialog, SaveBar } from "#admin/shared/ui/dialog.tsx";
@@ -19,7 +19,6 @@ import { Count } from "#admin/shared/ui/number.tsx";
 import { Card } from "#admin/shared/ui/page.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
 import { type Zone, zones } from "../lib/zones.ts";
-import { Colors, Preview } from "./Appearance.tsx";
 import { Prompts } from "./Prompts.tsx";
 
 const PROCESS_HELP = {
@@ -109,11 +108,16 @@ export function SettingsTab({ base, site }: { base: string; site: Site }) {
 						/>
 					</Card>
 				</div>
-				<Card title="网站角落的聊天窗口">
+				<Card
+					title="网站角落的聊天窗口"
+					actions={
+						<ButtonLink to="/channels/site/$site/{-$tab}" params={{ site: site.id, tab: "look" }}>
+							调外观
+						</ButtonLink>
+					}
+				>
 					<Check label="在网站上显示" value={widget.enabled} onChange={(enabled) => patch({ widget: { ...widget, enabled } })} />
-					<Preview widget={widget} name={robot.name} avatar={robot.avatar} />
 					<div>
-						<Colors value={widget.color} onChange={(color) => patch({ widget: { ...widget, color } })} />
 						<div className="flex min-h-13 items-center justify-between gap-3">
 							<span>位置</span>
 							<Seg

@@ -103,7 +103,7 @@ export function Process({ steps, live, image }: { steps: Step[]; live: boolean }
 	const id = useId();
 	const working = live && steps.some((s) => s.status === "running");
 	return (
-		<div class="process">
+		<div class="process" part="process">
 			<button type="button" class="now" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
 				<Line name={leading(steps, live)} class="lead" />
 				<span class={working ? "words working" : "words"}>{summary(steps, live)}</span>
@@ -131,7 +131,7 @@ export function SourceStack({ steps, image }: { steps: Step[] } & WithImage) {
 	if (list.length === 0) return null;
 	const sites = [...new Map(list.map((s) => [hostOf(s.url), s.url])).entries()].slice(0, STACK);
 	return (
-		<div class="process origins">
+		<div class="process origins" part="process">
 			<button type="button" class="now" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
 				<span class="stack">
 					{sites.map(([host, url]) => (

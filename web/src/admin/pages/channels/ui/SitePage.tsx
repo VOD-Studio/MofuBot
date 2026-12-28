@@ -10,12 +10,14 @@ import { ContentTab } from "#admin/widgets/site-content/ui/ContentTab.tsx";
 import { DiagnosticsTab } from "#admin/widgets/site-diagnostics/ui/DiagnosticsTab.tsx";
 import { FunctionsTab } from "#admin/widgets/site-functions/ui/FunctionsTab.tsx";
 import { GrantsTab } from "#admin/widgets/site-grants/ui/GrantsTab.tsx";
+import { LookTab } from "#admin/widgets/site-look/ui/LookTab.tsx";
 import { SettingsTab } from "#admin/widgets/site-settings/ui/SettingsTab.tsx";
 import { type TabId, tabOf } from "../model/tabs.ts";
 import { Back } from "./Back.tsx";
 
 const TABS: Record<TabId, { label: string; Tab: ComponentType<{ base: string; site: Site }> }> = {
 	settings: { label: "设置", Tab: SettingsTab },
+	look: { label: "外观", Tab: LookTab },
 	functions: { label: "功能", Tab: FunctionsTab },
 	grants: { label: "权限", Tab: GrantsTab },
 	content: { label: "内容检索", Tab: ContentTab },

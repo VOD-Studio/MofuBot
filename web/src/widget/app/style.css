@@ -1,51 +1,74 @@
-/* 内部变量带 mb- 前缀：外层页面对宿主元素的样式优先于 :host，同名变量会被网站覆盖。 */
+/*
+ * 整份放在 mofubot 层里（见 look.ts），后台里写的 CSS 不分层，不用比选择器就能盖过这里。
+ * 外观从高到低：网页上的 --mofubot-* 和 ::part()、后台里写的 CSS、后台的主题（--config-*）、这里的默认值。
+ *
+ * 内部变量带 mb- 前缀：外层页面对宿主元素的样式优先于 :host，同名变量会被网站覆盖。
+ * 存下来的 CSS 会用到 tint、bg、card、text、muted、mine 这几个，不要改名，见后台的 shared/lib/stylesheet.ts。
+ */
 :host {
 	all: initial;
 	--mb-accent: var(--mofubot-accent, var(--config-accent, #ff9dbb));
 	/* 网站的主题色可能很深，而按钮和自己说的话上都是深色的字，所以只取色相，明度限制在能看清的范围 */
-	--mb-tint: color-mix(in srgb, var(--mb-accent) 60%, #fff);
-	--mb-dark: #43355f;
-	--mb-text: var(--mofubot-text, #43355f);
-	--mb-muted: var(--mofubot-muted, #6c5f8a);
-	--mb-bg: var(--mofubot-bg, color-mix(in srgb, var(--mb-tint) 20%, #fff));
-	--mb-dot: color-mix(in srgb, var(--mb-tint) 34%, #fff);
+	--mb-tint: var(--config-tint, color-mix(in srgb, var(--mb-accent) 60%, #fff));
+	--mb-dark: var(--mofubot-on-accent, var(--config-on-accent, #43355f));
+	--mb-text: var(--mofubot-text, var(--config-text, #43355f));
+	--mb-muted: var(--mofubot-muted, var(--config-muted, #6c5f8a));
+	--mb-bg: var(--mofubot-bg, var(--config-bg, color-mix(in srgb, var(--mb-tint) 20%, #fff)));
+	--mb-dot: var(--config-dot, color-mix(in srgb, var(--mb-tint) 34%, #fff));
 	--mb-me: color-mix(in srgb, var(--mb-tint) 46%, #fff);
-	--mb-card: var(--mofubot-surface, #fff);
-	--mb-soft: color-mix(in srgb, var(--mb-tint) 16%, #fff);
-	--mb-edge: #fff;
+	--mb-mine: var(--mofubot-mine, var(--config-mine, var(--mb-me)));
+	--mb-card: var(--mofubot-surface, var(--config-surface, #fff));
+	--mb-soft: var(--config-soft, color-mix(in srgb, var(--mb-tint) 16%, #fff));
+	--mb-edge: var(--config-edge, #fff);
 	--mb-focus: color-mix(in srgb, var(--mb-tint) 62%, #43355f);
 	--mb-link: color-mix(in srgb, var(--mb-tint) 34%, #43355f);
-	--mb-button: color-mix(in srgb, var(--mb-tint) 80%, #fff);
+	--mb-button: var(--config-button, color-mix(in srgb, var(--mb-tint) 80%, #fff));
 	--mb-button-edge: color-mix(in srgb, var(--mb-tint) 84%, #43355f);
+	--mb-ink: #43355f;
 	--mb-bad: #b0234f;
-	--mb-shade: rgb(67 53 95 / 0.24);
-	--mb-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+	/* 浮起来的窗口和菜单用 lift，里面的气泡和卡片用 shade，扁平和描边的样子只去掉后者 */
+	--mb-lift: rgb(67 53 95 / 0.24);
+	--mb-shade: var(--config-shade, var(--mb-lift));
+	--mb-line: var(--config-line, transparent);
+	--mb-frame: var(--config-frame, 6px);
+	--mb-pattern: var(--config-pattern, radial-gradient(var(--mb-dot) 2px, transparent 2.5px) 0 0 / 22px 22px);
+	--mb-radius: var(--mofubot-radius, var(--config-radius, 34px));
+	/* 圆角都按倍数算，0 时全是直角 */
+	--mb-round: var(--mofubot-round, var(--config-round, 1));
+	--mb-bubble: calc(22px * var(--mb-round));
+	--mb-tail: var(--config-tail, calc(7px * var(--mb-round)));
 	--mb-out: cubic-bezier(0.22, 1, 0.36, 1);
+	--mb-spring: var(--config-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+	/* 悬停时歪一歪、放大一点的幅度 */
+	--mb-play: var(--config-play, 1);
 	color-scheme: light;
 	font:
 		15px / 1.65
-		var(--mofubot-font, system-ui, -apple-system, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif);
+		var(
+			--mofubot-font,
+			var(--config-font, system-ui, -apple-system, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif)
+		);
 	color: var(--mb-text);
 	-webkit-tap-highlight-color: transparent;
 }
 @supports (color: oklch(from red l c h)) {
 	:host {
-		--mb-tint: oklch(from var(--mb-accent) clamp(0.74, l, 0.9) min(c, 0.16) h);
+		--mb-tint: var(--config-tint, oklch(from var(--mb-accent) clamp(0.74, l, 0.9) min(c, 0.16) h));
 	}
 }
 :host([data-theme="dark"]) {
-	--mb-text: var(--mofubot-text, #f3edfb);
-	--mb-muted: var(--mofubot-muted, #c0b4d6);
-	--mb-bg: var(--mofubot-bg, color-mix(in srgb, var(--mb-tint) 12%, #251f31));
-	--mb-dot: color-mix(in srgb, var(--mb-tint) 22%, #2c2539);
+	--mb-text: var(--mofubot-text, var(--config-text, #f3edfb));
+	--mb-muted: var(--mofubot-muted, var(--config-muted, #c0b4d6));
+	--mb-bg: var(--mofubot-bg, var(--config-bg, color-mix(in srgb, var(--mb-tint) 12%, #251f31)));
+	--mb-dot: var(--config-dot, color-mix(in srgb, var(--mb-tint) 22%, #2c2539));
 	--mb-me: color-mix(in srgb, var(--mb-tint) 38%, #2f283d);
-	--mb-card: var(--mofubot-surface, #4b4160);
-	--mb-soft: #5b5073;
-	--mb-edge: #574c6d;
+	--mb-card: var(--mofubot-surface, var(--config-surface, #4b4160));
+	--mb-soft: var(--config-soft, #5b5073);
+	--mb-edge: var(--config-edge, #574c6d);
 	--mb-focus: color-mix(in srgb, var(--mb-tint) 80%, #fff);
 	--mb-link: color-mix(in srgb, var(--mb-tint) 70%, #fff);
 	--mb-bad: #ffa6bf;
-	--mb-shade: rgb(0 0 0 / 0.4);
+	--mb-lift: rgb(0 0 0 / 0.4);
 	color-scheme: dark;
 }
 /* 悬浮时标签本身不占位置；嵌在页面里时由网站给标签设置宽高 */
@@ -116,7 +139,7 @@ button:disabled {
 	height: 34px;
 	overflow: visible;
 	fill: none;
-	stroke: #43355f;
+	stroke: var(--mb-ink);
 	stroke-width: 3;
 	stroke-linecap: round;
 	stroke-linejoin: round;
@@ -129,7 +152,7 @@ button:disabled {
 	fill: var(--mb-edge);
 }
 button:hover > .ico {
-	transform: rotate(-8deg) scale(1.1);
+	transform: rotate(calc(-8deg * var(--mb-play))) scale(calc(1 + 0.1 * var(--mb-play)));
 }
 button:active > .ico {
 	transform: scale(0.92);
@@ -149,7 +172,7 @@ button:active > .ico {
 	width: 44px;
 	height: 44px;
 	flex: none;
-	border-radius: 16px;
+	border-radius: calc(16px * var(--mb-round));
 	transition: background-color 0.2s;
 }
 .icon:hover {
@@ -189,11 +212,11 @@ button:active > .ico {
 }
 .launcher .avatar {
 	box-shadow:
-		0 0 0 5px var(--mb-edge),
-		0 10px 18px var(--mb-shade);
+		0 0 0 min(5px, var(--mb-frame)) var(--mb-edge),
+		0 10px 18px var(--mb-lift);
 }
 .launcher:hover {
-	transform: rotate(-9deg) scale(1.08);
+	transform: rotate(calc(-9deg * var(--mb-play))) scale(calc(1 + 0.08 * var(--mb-play)));
 }
 .launcher:active {
 	transform: scale(0.92);
@@ -221,9 +244,10 @@ button:active > .ico {
 	align-items: center;
 	height: 28px;
 	padding: 0 10px;
-	border-radius: 14px 14px 14px 5px;
+	border-radius: calc(14px * var(--mb-round)) calc(14px * var(--mb-round)) calc(14px * var(--mb-round))
+		calc(5px * var(--mb-round));
 	background: var(--mb-card);
-	box-shadow: 0 4px 9px var(--mb-shade);
+	box-shadow: 0 4px 9px var(--mb-lift);
 	animation: pop 0.4s var(--mb-spring) both;
 }
 
@@ -234,11 +258,11 @@ button:active > .ico {
 	flex-direction: column;
 	width: min(396px, calc(100vw - var(--mofubot-side, 20px) - 26px));
 	height: var(--mb-height);
-	border-radius: var(--mofubot-radius, 34px);
-	background: radial-gradient(var(--mb-dot) 2px, transparent 2.5px) 0 0 / 22px 22px var(--mb-bg);
+	border-radius: var(--mb-radius);
+	background: var(--mb-pattern) var(--mb-bg);
 	box-shadow:
-		0 0 0 6px var(--mb-edge),
-		0 22px 44px -10px var(--mb-shade);
+		0 0 0 var(--mb-frame) var(--mb-edge),
+		0 22px 44px -10px var(--mb-lift);
 	outline: 0;
 	transition:
 		opacity 0.2s,
@@ -266,7 +290,7 @@ button:active > .ico {
 }
 .face .avatar {
 	box-shadow:
-		0 0 0 5px var(--mb-edge),
+		0 0 0 min(5px, var(--mb-frame)) var(--mb-edge),
 		0 7px 12px var(--mb-shade);
 }
 .face[data-hidden="true"] {
@@ -312,9 +336,11 @@ header.side {
 	right: 12px;
 	width: 196px;
 	padding: 8px;
-	border-radius: 24px;
+	border-radius: calc(24px * var(--mb-round));
 	background: var(--mb-card);
-	box-shadow: 0 14px 28px -8px var(--mb-shade);
+	box-shadow:
+		0 14px 28px -8px var(--mb-lift),
+		inset 0 0 0 1px var(--mb-line);
 	transform-origin: 66% 0;
 	transition:
 		opacity 0.16s,
@@ -337,7 +363,7 @@ header.side {
 	width: 100%;
 	height: 46px;
 	padding: 0 10px;
-	border-radius: 17px;
+	border-radius: calc(17px * var(--mb-round));
 	transition: background-color 0.2s;
 }
 .menu button:hover:not(:disabled) {
@@ -352,7 +378,7 @@ header.side {
 	flex: 1;
 	min-height: 0;
 	overflow: hidden;
-	border-radius: 0 0 var(--mofubot-radius, 34px) var(--mofubot-radius, 34px);
+	border-radius: 0 0 var(--mb-radius) var(--mb-radius);
 }
 .pane {
 	position: absolute;
@@ -404,9 +430,11 @@ header.side {
 	width: fit-content;
 	max-width: 100%;
 	padding: 10px 16px;
-	border-radius: 7px 22px 22px;
+	border-radius: var(--mb-tail) var(--mb-bubble) var(--mb-bubble);
 	background: var(--mb-card);
-	box-shadow: 0 4px 8px -3px var(--mb-shade);
+	box-shadow:
+		0 4px 8px -3px var(--mb-shade),
+		inset 0 0 0 1px var(--mb-line);
 	overflow-wrap: anywhere;
 	transform-origin: 0 100%;
 	animation: arrive 0.4s var(--mb-spring) both;
@@ -425,8 +453,8 @@ header.side {
 	gap: 8px;
 }
 .bubble.user {
-	border-radius: 22px 22px 7px;
-	background: var(--mb-me);
+	border-radius: var(--mb-bubble) var(--mb-bubble) var(--mb-tail);
+	background: var(--mb-mine);
 	white-space: pre-wrap;
 	transform-origin: 100% 100%;
 }
@@ -464,12 +492,14 @@ header.side {
 .picture img {
 	display: block;
 	max-width: 100%;
-	border-radius: 22px;
+	border-radius: calc(22px * var(--mb-round));
 }
 .picture img {
 	max-height: 320px;
-	border: 5px solid var(--mb-edge);
-	box-shadow: 0 6px 12px -4px var(--mb-shade);
+	border: min(5px, var(--mb-frame)) solid var(--mb-edge);
+	box-shadow:
+		0 6px 12px -4px var(--mb-shade),
+		inset 0 0 0 1px var(--mb-line);
 }
 .picture.waiting {
 	display: grid;
@@ -543,12 +573,12 @@ blockquote > :last-child {
 		monospace;
 	background: var(--mb-soft);
 	padding: 1px 5px;
-	border-radius: 5px;
+	border-radius: calc(5px * var(--mb-round));
 }
 .markdown pre {
 	background: var(--mb-soft);
 	padding: 10px 12px;
-	border-radius: 14px;
+	border-radius: calc(14px * var(--mb-round));
 	overflow-x: auto;
 }
 .markdown pre code {
@@ -590,7 +620,7 @@ blockquote > :last-child {
 	max-width: 100%;
 	min-height: 32px;
 	padding: 0 8px;
-	border-radius: 12px;
+	border-radius: calc(12px * var(--mb-round));
 	color: inherit;
 	transition: color 0.2s;
 }
@@ -683,7 +713,7 @@ blockquote > :last-child {
 	padding: 5px;
 	overflow-y: auto;
 	overscroll-behavior: contain;
-	border-radius: 16px;
+	border-radius: calc(16px * var(--mb-round));
 	background: var(--mb-card);
 }
 .found a {
@@ -691,7 +721,7 @@ blockquote > :last-child {
 	align-items: center;
 	gap: 10px;
 	padding: 6px 10px;
-	border-radius: 11px;
+	border-radius: calc(11px * var(--mb-round));
 	color: var(--mb-text);
 	text-decoration: none;
 	transition: background 0.2s;
@@ -795,9 +825,11 @@ blockquote > :last-child {
 	gap: 10px;
 	height: 52px;
 	padding: 0 14px 0 9px;
-	border-radius: 18px;
+	border-radius: calc(18px * var(--mb-round));
 	background: var(--mb-card);
-	box-shadow: 0 4px 8px -3px var(--mb-shade);
+	box-shadow:
+		0 4px 8px -3px var(--mb-shade),
+		inset 0 0 0 1px var(--mb-line);
 	color: inherit;
 	text-decoration: none;
 	transition: transform 0.35s var(--mb-spring);
@@ -816,9 +848,11 @@ blockquote > :last-child {
 	width: min(322px, 100%);
 	margin-top: 8px;
 	padding: 26px 20px 18px;
-	border-radius: 26px;
+	border-radius: calc(26px * var(--mb-round));
 	background: var(--mb-card);
-	box-shadow: 0 8px 16px -6px var(--mb-shade);
+	box-shadow:
+		0 8px 16px -6px var(--mb-shade),
+		inset 0 0 0 1px var(--mb-line);
 	animation: arrive 0.45s var(--mb-spring) both;
 }
 .confirm.danger {
@@ -875,7 +909,7 @@ blockquote > :last-child {
 	place-items: center;
 	height: 46px;
 	padding: 0 18px;
-	border-radius: 18px;
+	border-radius: calc(18px * var(--mb-round));
 	background: var(--mb-soft);
 	transition:
 		transform 0.16s var(--mb-out),
@@ -920,9 +954,11 @@ blockquote > :last-child {
 	max-width: 100%;
 	min-height: 44px;
 	padding: 8px 18px;
-	border-radius: 18px;
+	border-radius: calc(18px * var(--mb-round));
 	background: var(--mb-card);
-	box-shadow: 0 4px 9px -3px var(--mb-shade);
+	box-shadow:
+		0 4px 9px -3px var(--mb-shade),
+		inset 0 0 0 1px var(--mb-line);
 	animation: arrive 0.45s var(--mb-spring) both;
 	transition:
 		transform 0.35s var(--mb-spring),
@@ -930,7 +966,7 @@ blockquote > :last-child {
 }
 .suggestions button:hover {
 	background: var(--mb-me);
-	transform: rotate(-1.5deg) scale(1.03);
+	transform: rotate(calc(-1.5deg * var(--mb-play))) scale(calc(1 + 0.03 * var(--mb-play)));
 }
 .suggestions button:active {
 	transform: scale(0.96);
@@ -947,9 +983,11 @@ blockquote > :last-child {
 	gap: 4px;
 	min-height: 58px;
 	padding-right: 6px;
-	border-radius: 22px;
+	border-radius: calc(22px * var(--mb-round));
 	background: var(--mb-card);
-	box-shadow: 0 4px 8px -4px var(--mb-shade);
+	box-shadow:
+		0 4px 8px -4px var(--mb-shade),
+		inset 0 0 0 1px var(--mb-line);
 }
 .list .open,
 .list .text {
@@ -960,7 +998,7 @@ blockquote > :last-child {
 }
 .list .open {
 	min-height: 58px;
-	border-radius: 22px;
+	border-radius: calc(22px * var(--mb-round));
 }
 .list .open > * {
 	display: block;
@@ -980,9 +1018,11 @@ blockquote > :last-child {
 	gap: 16px;
 	min-height: 58px;
 	padding: 0 16px 0 18px;
-	border-radius: 22px;
+	border-radius: calc(22px * var(--mb-round));
 	background: var(--mb-card);
-	box-shadow: 0 4px 8px -4px var(--mb-shade);
+	box-shadow:
+		0 4px 8px -4px var(--mb-shade),
+		inset 0 0 0 1px var(--mb-line);
 }
 .switch i {
 	flex: none;
@@ -1030,9 +1070,11 @@ blockquote > :last-child {
 	max-width: calc(100% - 28px);
 	margin: 0 14px 10px;
 	padding: 9px 18px;
-	border-radius: 18px;
+	border-radius: calc(18px * var(--mb-round));
 	background: var(--mb-card);
-	box-shadow: 0 6px 14px -5px var(--mb-shade);
+	box-shadow:
+		0 6px 14px -5px var(--mb-shade),
+		inset 0 0 0 1px var(--mb-line);
 	font-size: 14px;
 	animation: arrive 0.4s var(--mb-spring) both;
 }
@@ -1046,16 +1088,18 @@ blockquote > :last-child {
 	margin: 0 14px 10px;
 	padding: 8px;
 	overflow: auto;
-	border-radius: 24px;
+	border-radius: calc(24px * var(--mb-round));
 	background: var(--mb-card);
-	box-shadow: 0 8px 18px -8px var(--mb-shade);
+	box-shadow:
+		0 8px 18px -8px var(--mb-shade),
+		inset 0 0 0 1px var(--mb-line);
 	font-size: 14px;
 }
 .commands button {
 	width: 100%;
 	min-height: 40px;
 	padding: 6px 12px;
-	border-radius: 16px;
+	border-radius: calc(16px * var(--mb-round));
 	color: var(--mb-muted);
 }
 .commands button:hover {
@@ -1097,9 +1141,11 @@ blockquote > :last-child {
 	max-width: 100%;
 	min-width: 180px;
 	padding: 8px;
-	border-radius: 26px;
+	border-radius: calc(26px * var(--mb-round));
 	background: var(--mb-card);
-	box-shadow: 0 14px 28px -8px var(--mb-shade);
+	box-shadow:
+		0 14px 28px -8px var(--mb-lift),
+		inset 0 0 0 1px var(--mb-line);
 	transform-origin: 0 0;
 	animation: arrive 0.3s var(--mb-spring) both;
 	/* 滚到底时阴影和圆角不贴着边 */
@@ -1112,7 +1158,7 @@ blockquote > :last-child {
 	width: 100%;
 	min-height: 48px;
 	padding: 6px 14px;
-	border-radius: 18px;
+	border-radius: calc(18px * var(--mb-round));
 	transition: background-color 0.2s;
 }
 .options button:hover {
@@ -1133,9 +1179,11 @@ blockquote > :last-child {
 	bottom: 84px;
 	left: 14px;
 	padding: 14px 8px 12px;
-	border-radius: 30px;
+	border-radius: calc(30px * var(--mb-round));
 	background: var(--mb-card);
-	box-shadow: 0 14px 28px -8px var(--mb-shade);
+	box-shadow:
+		0 14px 28px -8px var(--mb-lift),
+		inset 0 0 0 1px var(--mb-line);
 	transform-origin: 34px 100%;
 	transition:
 		opacity 0.16s,
@@ -1165,7 +1213,7 @@ blockquote > :last-child {
 	gap: 6px;
 	width: 100%;
 	padding: 8px 4px;
-	border-radius: 20px;
+	border-radius: calc(20px * var(--mb-round));
 	font-size: 14px;
 	line-height: 20px;
 	text-align: center;
@@ -1177,7 +1225,7 @@ blockquote > :last-child {
 	transition: transform 0.45s var(--mb-spring);
 }
 .dock button:hover img {
-	transform: rotate(-8deg) scale(1.1);
+	transform: rotate(calc(-8deg * var(--mb-play))) scale(calc(1 + 0.1 * var(--mb-play)));
 }
 .dock span {
 	display: -webkit-box;
@@ -1204,10 +1252,10 @@ form {
 	flex: none;
 	margin: 0 14px 14px;
 	padding: 7px 7px 7px 20px;
-	border-radius: 24px;
+	border-radius: calc(24px * var(--mb-round));
 	background: var(--mb-card);
 	box-shadow:
-		inset 0 0 0 2px transparent,
+		inset 0 0 0 1px var(--mb-line),
 		0 8px 18px -8px var(--mb-shade);
 	transition: box-shadow 0.2s;
 }
@@ -1228,7 +1276,7 @@ form:has(textarea:focus) {
 	display: block;
 	width: 64px;
 	height: 64px;
-	border-radius: 16px;
+	border-radius: calc(16px * var(--mb-round));
 	animation: arrive 0.4s var(--mb-spring) both;
 }
 .attached button:focus-visible {
@@ -1238,7 +1286,7 @@ form:has(textarea:focus) {
 	display: block;
 	width: 100%;
 	height: 100%;
-	border-radius: 16px;
+	border-radius: calc(16px * var(--mb-round));
 	object-fit: cover;
 }
 .attached .ico {
@@ -1262,7 +1310,7 @@ form:has(textarea:focus) {
 	max-width: 100%;
 	height: 36px;
 	padding: 0 6px 0 10px;
-	border-radius: 14px;
+	border-radius: calc(14px * var(--mb-round));
 	background: var(--mb-soft);
 	font-size: 13px;
 	animation: arrive 0.35s var(--mb-spring) both;
@@ -1310,9 +1358,11 @@ form:has(textarea:focus) {
 	width: 100%;
 	min-height: 52px;
 	padding: 8px 14px 8px 10px;
-	border-radius: 18px;
+	border-radius: calc(18px * var(--mb-round));
 	background: var(--mb-card);
-	box-shadow: 0 4px 8px -3px var(--mb-shade);
+	box-shadow:
+		0 4px 8px -3px var(--mb-shade),
+		inset 0 0 0 1px var(--mb-line);
 	color: inherit;
 	animation: arrive 0.4s var(--mb-spring) both;
 	transition:
@@ -1320,7 +1370,7 @@ form:has(textarea:focus) {
 		background-color 0.2s;
 }
 .mine .file-card {
-	background: var(--mb-me);
+	background: var(--mb-mine);
 }
 button.file-card:hover:not(:disabled) {
 	transform: translateY(-1px);
@@ -1403,7 +1453,7 @@ textarea::placeholder {
 .stop {
 	width: 16px;
 	height: 16px;
-	border-radius: 5px;
+	border-radius: calc(5px * var(--mb-round));
 	background: currentColor;
 }
 
@@ -1427,7 +1477,7 @@ textarea::placeholder {
 	}
 	.face .avatar {
 		box-shadow:
-			0 0 0 4px var(--mb-edge),
+			0 0 0 min(4px, var(--mb-frame)) var(--mb-edge),
 			0 5px 9px var(--mb-shade);
 	}
 	header {
@@ -1451,11 +1501,11 @@ textarea::placeholder {
 	width: 100%;
 	height: 100%;
 	padding-bottom: 0;
-	border-radius: var(--mofubot-radius, 34px);
-	box-shadow: 0 0 0 6px var(--mb-edge);
+	border-radius: var(--mb-radius);
+	box-shadow: 0 0 0 var(--mb-frame) var(--mb-edge);
 }
 .panel.inline .body {
-	border-radius: 0 0 var(--mofubot-radius, 34px) var(--mofubot-radius, 34px);
+	border-radius: 0 0 var(--mb-radius) var(--mb-radius);
 }
 
 @keyframes think {

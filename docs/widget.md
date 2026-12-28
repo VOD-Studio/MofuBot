@@ -73,12 +73,89 @@
 
 ## 外观
 
-窗口的颜色和位置在后台设置，浅色和深色的底色都由这一个颜色推算。默认跟随系统的深色模式，也可以用 `bot.theme("light" | "dark" | "auto")` 或标签的 `theme` 属性指定。样式隔离在 Shadow DOM 里，需要细调时在页面上给 `mofubot-widget` 设置这些变量：
+不写代码时，在后台“渠道”里网站的“外观”里调：选一套风格，再改颜色、圆角、字体、背景、气泡、图标和动画，旁边的预览就是真正的窗口，可以换成深色和手机的大小。调好的主题能导出成文件，拿到别的网站导入。左右位置在“设置”里。
+
+默认跟随系统的深色模式，也可以用 `bot.theme("light" | "dark" | "auto")` 或标签的 `theme` 属性指定。
+
+几处都改了同一样东西时，从上到下，前面的说了算：
+
+1. 网页上给 `mofubot-widget` 写的变量和 `::part()`
+2. 后台“外观”里自己写的样式
+3. 后台“外观”里的其他设置
+4. 默认的样子
+
+### 在网页上改
+
+样式隔离在 Shadow DOM 里，网页的 CSS 不会影响窗口。需要细调时给 `mofubot-widget` 设置这些变量：
 
 | 变量 | 作用 |
 | --- | --- |
-| `--mofubot-accent` | 主题色，优先于后台里选的颜色 |
-| `--mofubot-bg`、`--mofubot-surface` | 窗口底色；气泡和卡片的底色 |
+| `--mofubot-accent`、`--mofubot-on-accent` | 主题色；按钮上文字的颜色 |
+| `--mofubot-bg`、`--mofubot-surface`、`--mofubot-mine` | 窗口底色；气泡和卡片的底色；访客气泡的底色 |
 | `--mofubot-text`、`--mofubot-muted` | 文字与次要文字的颜色 |
-| `--mofubot-font`、`--mofubot-radius` | 字体；窗口圆角 |
+| `--mofubot-font`、`--mofubot-radius`、`--mofubot-round` | 字体；窗口圆角；其他圆角的倍数，`1` 是默认，`0` 是直角 |
 | `--mofubot-side`、`--mofubot-bottom`、`--mofubot-z` | 离侧边和底部的距离；层级 |
+
+变量不够用时，用 `::part(名称)` 选中一个部位，写任何 CSS：
+
+```css
+mofubot-widget {
+  --mofubot-surface: #fffdf7;
+}
+mofubot-widget::part(bubble) {
+  border-radius: 4px;
+}
+mofubot-widget::part(send):hover {
+  filter: brightness(1.1);
+}
+```
+
+| 名称 | 部位 |
+| --- | --- |
+| `launcher` | 角落的按钮 |
+| `window`、`header`、`messages` | 整个窗口；标题栏；对话区 |
+| `avatar`、`name`、`status` | 头像；名字；名字下面的状态 |
+| `bubble`、`bubble-bot`、`bubble-user` | 所有气泡；机器人的；访客的 |
+| `suggestion` | 开场的建议 |
+| `process`、`source` | 思考和查找的过程；引用的内容 |
+| `picture`、`sticker`、`file` | 图片；表情；文件 |
+| `composer`、`input`、`send` | 底部的输入栏；输入的文字；发送按钮 |
+| `icon-button`、`menu`、`notice` | 图标按钮；弹出的菜单；提示 |
+| `list-item` | 历史和记忆里的一行 |
+
+这些名称以后只加不改。窗口里的类名和 `--mb-` 开头的变量随时会变，不要引用。
+
+确认操作的卡片没有名称，只跟随颜色、圆角和字体。有操作等着用户确认时，后台里写的 CSS 会先停用，确认或取消之后恢复，免得导入的样式藏起或盖住要确认的内容。网页自己的样式不受影响。
+
+### 在后台自己写样式
+
+同一页的“自己写样式”里写 `::part(名称)`，从网页上搬来的 `mofubot-widget::part(名称)` 也能直接用。点部位的名称会加好空的一条。`:host` 指整个标签，可以在里面设置上面的变量。
+
+保存时会检查：图片只能用网站自己的相对地址或 `data:` 图片，不能用 `@import`，免得访客的浏览器去连别的网站。导入别人的主题时，先看一遍里面的样式再保存。
+
+### 用 Tailwind CSS
+
+网页用了 Tailwind 4 时，直接在标签上写类：
+
+```html
+<mofubot-widget
+  site="<站点 ID>"
+  class="[--mofubot-accent:var(--color-pink-400)] [&::part(bubble)]:rounded-lg [&::part(bubble)]:shadow-md"
+></mofubot-widget>
+```
+
+同一个部位要写很多时，在 CSS 里给它起个变体，之后写 `bubble:rounded-lg`：
+
+```css
+@custom-variant bubble (&::part(bubble));
+```
+
+用 `data-site` 自动放的窗口没有标签可以写类，改成在 CSS 里 `@apply`：
+
+```css
+mofubot-widget::part(bubble) {
+  @apply rounded-lg shadow-md;
+}
+```
+
+后台的“自己写样式”里也能用 `@apply`，网页本身不用装 Tailwind。保存时会展开成普通的 CSS，窗口不会因此变大。除了 Tailwind 自带的颜色，还能用跟随主题的 `accent`、`window`、`surface`、`ink`、`muted`、`mine`，例如 `bg-surface`、`text-ink`；`dark:` 跟随窗口的深色模式，不是系统的。

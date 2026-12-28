@@ -15,7 +15,7 @@ make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 
 ## 提交与合并
 
-1. 从 `main` 拉出分支，改完后提 PR 回 `main`。
+1. 从 `main` 拉出分支，改完后提 PR 回 `main`。依赖另一个 PR 时可以先以它的分支为目标；底层合并后再对 `main` 同步、检查和合并。
 2. 按[提交约定](#提交约定)拆分和书写提交，PR 标题用同样的格式。
 3. 主程序每项用户可见的改动用 `make changelog` 新建一个文件，跟改动一起提交。分类、写法和例子见[莫芙的更新日志](CHANGELOG.md)。
 4. 与 `main` 同步，`CI OK` 通过、评审意见都已解决后合并。
@@ -41,12 +41,12 @@ make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 | Go and SDK | Go 测试与静态检查，用 TypeScript SDK 连一次真正的服务，本地是 `make test-go test-sdk lint-go` |
 | Web and site | 全部 TypeScript 的类型与格式检查，后台和官网的测试，本地是 `make lint-web test-web` |
 | Test the cover service | 翻唱服务的测试；改动 `cover/` 的 PR 还会试建镜像，离线检查模型加载接口 |
-| Build the image | 核对镜像内的版本和构建提交，启动服务并检查健康状态 |
+| Build the image | 核对镜像内的版本和构建提交，启动服务并检查健康状态；PR 在临时本地仓库演练两个平台的推送和索引校验 |
 | Scan dependencies | 检查 Go 和整个 pnpm 工作区（包括官网构建依赖），发现依赖漏洞时提醒；扫描工具运行出错会拦截合并 |
 
 ## 官网
 
-`main` 有相关改动时，会构建 `site/` 并发布成镜像 `ghcr.io/vod-studio/mofubot-site:latest`。镜像里只有静态页面和 nginx，监听 80 端口，绑定什么域名都不用重新构建。在自己的服务器上直接运行时，由前面的反向代理提供 HTTPS：
+`main` 有相关改动时，会构建 `site/` 并发布成镜像 `ghcr.io/vod-studio/mofubot-site:latest`。待发条目不显示在官网。归档后的新版本必须已正式发布才允许上线；主程序发版成功后会自动触发一次官网更新。镜像里只有静态页面和 nginx，监听 80 端口，绑定什么域名都不用重新构建。在自己的服务器上直接运行时，由前面的反向代理提供 HTTPS：
 
 ```bash
 docker run -d --name mofubot-site --restart always --pull always -p 8080:80 ghcr.io/vod-studio/mofubot-site:latest
@@ -66,26 +66,24 @@ gh workflow run site.yml --ref main
 
 ## 发版
 
-### 决定版本
+### 先合并功能，再决定何时发布
 
-`make changelog` 根据本地 `origin/main` 计算版本；需要对照其他提交时传 `BASE=提交号`。主程序的 `feat`、`fix`、`perf`、`revert` 需要更新说明。同一 PR 再运行命令会沿用新版本，不论有多少条更新都只升一次。仅改文档、CI、官网或翻唱服务不用建文件，不发主程序。
+主程序的 `feat`、`fix`、`perf`、`revert` 要用 `make changelog NAME=英文短名` 在 `changes/` 新增更新说明，跟改动一起提交。不同 PR 不用协调版本号。已合并的纸条不能覆盖，历史归档不能改写。仅改文档、CI、官网或翻唱服务不用建文件。
 
-| 第一次创建时的参数 | 以 `0.2.2` 为例 | 适用范围 |
-| --- | --- | --- |
-| 不传 `BUMP` | `0.2.3` | 日常新增、修复与性能改进 |
-| `BUMP=minor` | `0.3.0` | 明确要发一个次版本 |
-| `BUMP=major` | `1.0.0` | 仅在项目负责人明确决定时使用 |
+1. 普通 PR 进入 `main` 后不发主程序，不更新 `latest`。有待发条目时，主线 `CI OK` 通过后机器人创建或刷新同一个 `release/mofubot` → `main` 的发布 PR。后续合并会重新汇总，不要直接往发布分支提交。
+2. 在发布 PR 中检查版本、条目和升级提醒。可以继续合并功能，也可以等检查通过后手动合并发布 PR。机器人不会批准或合并 PR。发布范围是当前 `main` 的全部待发内容，不是勾选部分功能。
+3. 只有合并这个 PR 才会发布主程序。它必须直接基于最新 `main`，且只把基线上的全部纸条原样移到一个 `changelog/<版本>/` 目录。目标分支前进后需重新汇总，不能用普通分支手动归档代替。
 
-非默认升级会在文件开头写入 `<!-- bump: minor -->` 或 `<!-- bump: major -->`，不会出现在通知中。提交标题带 `!` 的不兼容变更必须明确选择升级方式，另写一条「升级提醒」说明用户该怎么做。
+默认从上个归档升一个补丁号。例如上版 `0.2.34`，三个功能 PR 可以一起发布成 `0.2.35`。明确要求升次版本才用 `make changelog NAME=英文短名 BUMP=minor`；主版本须由项目负责人决定，使用 `BUMP=major`。非默认升级标记作用于整个批次，不能混用。提交标题带 `!` 的不兼容变更须在本次 PR 中明确选择升级方式，另写「升级提醒」说明用户该怎么做。
 
-已合并的版本目录不能再改。两个 PR 都开了 `0.2.3`，另一个先合并时，先同步 `main`，**只把自己新增的文件**移到 `changelog/0.2.4/`，不要重命名整个目录。运行 `./scripts/release-notes.sh --check origin/main` 复核：输出待发布的版本号，空输出表示不发主程序。
+`./scripts/release-notes.sh --check origin/main` 用于本地复核，堆叠 PR 换成实际目标分支。普通变更无输出，只有完整归档才输出版本号。汇总任务失败时重跑最新 `main` 的失败任务。如果机器人创建的 PR 提示工作流待批准，先确认独立派发的 `CI` 已覆盖该 PR 最新提交；需要补跑时使用 `gh workflow run ci.yml --ref release/mofubot`。
 
 ### 合并与补发
 
-`main` 的 `CI OK` 通过后，发布任务排队执行，不用手动打标签：
+发布 PR 合并后，`main` 的 `CI OK` 通过才执行排队发布，不用手动打标签：
 
 1. 只取本次 CI 验证过的 `linux/amd64` 与 `linux/arm64` 镜像，推送并合并为多架构索引 `ghcr.io/vod-studio/mofubot:<版本>`，逐平台对照远端摘要和镜像 ID。
-2. 创建指向该提交的 `v<版本>` 标签和 GitHub Release，附更新说明与多架构索引摘要。
+2. 创建指向该提交的 `v<版本>` 标签和 GitHub Release 草稿，核对版本和多架构索引摘要后公开。
 3. 只有当前最高版本才能更新 `latest`，同系列最高补丁才能更新次版本浮动标签（如 `0.2`，1.0 之后同步主版本标签）。补发旧版不会让使用浮动标签的部署退回去。
 
 中断时在**原来的运行**里重跑失败的任务，复用已验证的镜像（保留 14 天）。如果既有标签指向别的提交或同版本镜像摘要冲突，停止发布并核对来源，不移动标签、不覆盖镜像。已经交付的内容有误时发下一个补丁版本。
@@ -121,7 +119,7 @@ gh workflow run site.yml --ref main
 | 位置 | 设置 |
 | --- | --- |
 | General | 默认分支为 `main`；只允许合并提交；合并后自动删除分支 |
-| Actions → General | 工作流默认只读，需要写权限的任务在工作流里单独声明；外部贡献者的工作流要先批准，避免 PR 里的代码在服务器上运行 |
+| Actions → General | 工作流默认只读，允许 GitHub Actions 创建和批准 PR（GitHub 合并为一个开关）。只有受保护主线的汇总任务需要写 PR，不自动批准或合并。外部贡献者的工作流要先批准 |
 | Advanced Security | 打开代码扫描、漏洞私密报告、Dependabot 告警、密钥扫描与推送拦截 |
 | 组织的 Packages → `mofubot`、`mofubot-cover` → Package settings | 只能手动设置：Manage Actions access 里加入本仓库，权限选 Write，否则发版时推送镜像会被拒绝 |
 | 组织的 Packages → `mofubot-site` → Package settings | 第一次发布后手动改为 Public，否则服务器拉不到官网镜像 |

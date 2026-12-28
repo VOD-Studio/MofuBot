@@ -1,3 +1,5 @@
+import type { Theme } from "#common/theme.ts";
+
 export interface Site {
 	id: string;
 	name: string;
@@ -24,7 +26,7 @@ export interface Settings {
 	process: "off" | "steps" | "full";
 	stream: boolean;
 	timezone: string;
-	widget: { enabled: boolean; color: string; position: string };
+	widget: { enabled: boolean; color: string; position: "left" | "right"; theme: EditableTheme };
 	limits: { guest_messages: number; user_messages: number; tokens: number; pictures: number; voices: number; songs: number };
 	disabled_functions: string[];
 	guests_allowed: boolean;
@@ -35,6 +37,8 @@ export interface Settings {
 	/** 改写过的场景说明，空字符串使用内置的 */
 	prompts: Record<string, string>;
 }
+/** css 是站长写的原文，style 由它展开 */
+export type EditableTheme = Theme & { css: string };
 export interface JournalSettings {
 	diary: boolean;
 	diary_time: string;

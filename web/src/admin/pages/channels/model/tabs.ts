@@ -1,6 +1,7 @@
 /** 每个栏目一打开就要的数据，SHARED 之外的都属于这个网站 */
 const NEEDS = {
 	settings: ["settings", "personas", "prompts", "plugins", "places"],
+	look: ["settings", "personas"],
 	functions: ["functions", "settings"],
 	grants: ["grants", "functions", "settings", "personas"],
 	content: ["documents"],

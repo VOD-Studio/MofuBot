@@ -5,10 +5,12 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+  # GITHUB_TOKEN 创建的 PR 不保证自动运行 CI。只允许派发到待发布分支。
+  workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -30,6 +32,7 @@ jobs:
       vulnerabilities: ${{ steps.plan.outputs.vulnerabilities }}
       version: ${{ steps.plan.outputs.version }}
       release: ${{ steps.plan.outputs.release }}
+      pending: ${{ steps.plan.outputs.pending }}
       release-cover: ${{ steps.plan.outputs.release-cover }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -54,19 +57,8 @@ jobs:
       - name: Check the release and select jobs
         id: plan
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        # PR 检出的是合并结果，和目标分支作比较；main 则与本次推送前作比较。
-        run: |
-          ./scripts/ci-plan.sh "$BASE" HEAD >> "$GITHUB_OUTPUT"
-          version=$(./scripts/release-notes.sh --version)
-          release=$(./scripts/release-notes.sh --check "$BASE")
-          old_cover=$(git rev-parse "$BASE:cover")
-          new_cover=$(git rev-parse HEAD:cover)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "release=$release" >> "$GITHUB_OUTPUT"
-          cover=false
-          if [[ $old_cover != "$new_cover" ]]; then cover=true; fi
-          echo "release-cover=$cover" >> "$GITHUB_OUTPUT"
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci-release.sh >> "$GITHUB_OUTPUT"
 
   go:
     name: Go and SDK
@@ -79,6 +71,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go
+        with:
+          # 规则检查先结束，不能让它写入的部分缓存占用完整构建的键。
+          cache-dependency-path: |
+            go.mod
+            go.sum
       - uses: ./.github/actions/setup-web
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -180,6 +177,11 @@ jobs:
           done
           docker logs mofubot
           exit 1
+      - name: Rehearse both platforms and the release index locally
+        if: github.event_name != 'push'
+        env:
+          VERSION: ${{ needs.rules.outputs.version }}
+        run: bash scripts/publish-rehearsal.sh
       - name: Save the tested images
         if: github.event_name == 'push' && needs.rules.outputs.release != ''
         run: |
@@ -236,13 +238,42 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: ./scripts/ci-gate.sh
 
+  release-pr:
+    name: Update the release PR
+    needs: [rules, ci-ok]
+    if: >-
+      always() && !cancelled() && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      needs.ci-ok.result == 'success' && needs.rules.outputs.pending == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: release-pr
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - name: Collect all unpublished changes and dispatch CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-pr.sh
+
   release:
     name: Release
     needs: [rules, ci-ok, image]
     # 仅翻唱服务有变化时 image 会跳过，不能让隐含的 success() 挡住发布。
     if: >-
-      always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.ci-ok.result == 'success' &&
+      always() && !cancelled() && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && github.ref_protected && needs.ci-ok.result == 'success' &&
       (needs.rules.outputs.release != '' || needs.rules.outputs.release-cover == 'true')
     concurrency:
       group: release
@@ -257,3 +288,19 @@ jobs:
       actions: read
       contents: write
       packages: write
+
+  release-site:
+    name: Refresh the published changelog
+    needs: [rules, release]
+    if: >-
+      always() && !cancelled() && needs.release.result == 'success' &&
+      needs.rules.outputs.release != '' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main

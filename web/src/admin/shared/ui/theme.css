@@ -1,8 +1,8 @@
 @import "./tokens.css";
 
 @theme inline {
-	--font-sans: "Nunito Variable", var(--han);
-	--font-cute: "Fredoka Variable", var(--han-cute);
+	--font-sans: var(--sans);
+	--font-cute: var(--cute);
 	--color-ink: var(--ink);
 	--color-mut: var(--mut);
 	--color-card: var(--card);
@@ -31,8 +31,7 @@
 	--color-sun: var(--sun);
 	--color-accent: var(--accent);
 	--color-bad: var(--bad);
-	/* 落在 hot、sun 等亮色上的字，深色模式下也用深色 */
-	--color-plum: #43355f;
+	--color-plum: var(--plum);
 	--ease-spring: var(--spring);
 	--ease-out-soft: var(--out);
 }
@@ -233,7 +232,7 @@
 		height: 26px;
 		pointer-events: none;
 		opacity: 0.88;
-		background: repeating-linear-gradient(115deg, #ffb0c8 0 10px, #ffd0de 10px 20px);
+		background: repeating-linear-gradient(115deg, var(--tape-a, #ffb0c8) 0 10px, var(--tape-b, #ffd0de) 10px 20px);
 		clip-path: polygon(
 			0 0,
 			3px 25%,
@@ -264,7 +263,7 @@
 			height: 20px;
 			opacity: 0;
 			pointer-events: none;
-			background: repeating-linear-gradient(115deg, #ff9fbd 0 8px, #ffc6d7 8px 16px);
+			background: repeating-linear-gradient(115deg, var(--tape-a, #ff9fbd) 0 8px, var(--tape-b, #ffc6d7) 8px 16px);
 			clip-path: polygon(
 				0 0,
 				3px 25%,
@@ -294,7 +293,7 @@
 	.wiggle {
 		transition: transform 0.45s var(--spring);
 		:is(a, button, summary, .pickable):hover & {
-			transform: rotate(-10deg) scale(1.13);
+			transform: rotate(calc(-10deg * var(--play))) scale(calc(1 + 0.13 * var(--play)));
 		}
 		:is(a, button):active & {
 			transform: scale(0.9);
@@ -308,7 +307,7 @@
 			box-shadow 0.16s,
 			background-color 0.2s;
 		box-shadow:
-			inset 0 -5px 0 var(--edge),
+			inset 0 calc(-1 * var(--press)) 0 var(--edge),
 			0 6px 12px -5px var(--shade);
 		&:not([aria-disabled="true"], :disabled) {
 			&:hover {
@@ -316,7 +315,7 @@
 			}
 			&:active {
 				transform: translateY(3px) scale(0.98);
-				box-shadow: inset 0 -1px 0 var(--edge);
+				box-shadow: inset 0 min(0px, 4px - var(--press)) 0 var(--edge);
 			}
 		}
 	}
@@ -372,7 +371,11 @@
 	}
 
 	.striped {
-		background: repeating-linear-gradient(115deg, var(--stripe-a, #ff9dbb) 0 9px, var(--stripe-b, #ffb3ca) 9px 18px);
+		background: repeating-linear-gradient(
+			115deg,
+			var(--stripe-a, var(--tape-a, #ff9dbb)) 0 9px,
+			var(--stripe-b, var(--tape-b, #ffb3ca)) 9px 18px
+		);
 	}
 
 	/* 不知道总共有多大时的进度：条纹一直往前走 */
