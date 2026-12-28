@@ -195,8 +195,9 @@ func runHealth(ctx context.Context, args []string) error {
 	if len(args) == 1 && !updaterMode {
 		return errors.New(usage)
 	}
-	// 容器镜像内置 HEALTHCHECK 直接运行 mofubot health；更新器容器没有主服务地址，自动探测更新器端口。
-	if !updaterMode && os.Getenv("MOFUBOT_UPDATER_TOKEN") != "" && os.Getenv("MOFUBOT_UPDATER_URL") == "" && os.Getenv("MOFUBOT_ADMIN_TOKEN") == "" {
+	// 镜像内置的 HEALTHCHECK 只运行 mofubot health，更新器容器靠只有更新器才读的变量识别。
+	// MOFUBOT_UPDATER_TOKEN 主服务也会设置，不能作为标志，否则主服务会被探测到 :8791 而报不健康。
+	if !updaterMode && updaterEnvSet(os.Getenv) {
 		updaterMode = true
 	}
 	if updaterMode {
@@ -207,6 +208,16 @@ func runHealth(ctx context.Context, args []string) error {
 		return err
 	}
 	return health(ctx, cfg.Addr)
+}
+
+// updaterEnvSet 报告是否设置了只有 mofubot updater 才读取的变量。
+func updaterEnvSet(getenv func(string) string) bool {
+	for _, key := range []string{"MOFUBOT_UPDATER_ADDR", "MOFUBOT_UPDATER_CONTAINER", "MOFUBOT_UPDATER_HEALTH_URL", "MOFUBOT_UPDATER_IMAGE_REPO", "MOFUBOT_UPDATER_DOCKER_SOCK"} {
+		if strings.TrimSpace(getenv(key)) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func health(ctx context.Context, addr string) error {

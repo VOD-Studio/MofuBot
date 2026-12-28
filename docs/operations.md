@@ -44,6 +44,7 @@ services:
     command: ["updater"]
     environment:
       MOFUBOT_UPDATER_TOKEN: ${MOFUBOT_UPDATER_TOKEN:?请设置至少 16 位随机凭据}
+      # 镜像自带的健康检查靠这类更新器专属变量识别更新器容器，至少保留一个
       MOFUBOT_UPDATER_CONTAINER: mofubot
       MOFUBOT_UPDATER_HEALTH_URL: http://mofubot:8787/healthz
     volumes:
