@@ -245,6 +245,7 @@ func (s *Service) buildDirection(ctx context.Context, t assistant.Scope, cleanTe
 		Mood:               mState,
 		Turn:               turn,
 		EmpathyMode:        empathy,
+		Performance:        performance,
 		Intent:             intent,
 		EmotionOverride:    emotionOverride,
 		VocalStates:        vocalStates,
@@ -331,6 +332,7 @@ type instructionInput struct {
 	Mood               mood.Mood
 	Turn               mood.TurnEmotion
 	EmpathyMode        string
+	Performance        string
 	Intent             string
 	EmotionOverride    string
 	VocalStates        []string
@@ -364,6 +366,12 @@ func composeZH(in instructionInput) string {
 	var parts []string
 	if in.BaseManner != "" && sameLangText(in.BaseManner, "zh") {
 		parts = append(parts, in.BaseManner)
+	}
+	switch in.Performance {
+	case "hum":
+		parts = append(parts, "保持原本声线，自然随口轻哼一段旋律")
+	case "short_sing":
+		parts = append(parts, "保持原本声线，自然轻柔地清唱这几句")
 	}
 	if in.EmpathyMode == empathyComfort {
 		parts = append(parts, "对方此刻心情低落，请用轻柔、温暖、耐心安慰的语气说话，不要带嬉笑感")
@@ -420,6 +428,12 @@ func composeEN(in instructionInput) string {
 	if in.BaseManner != "" && sameLangText(in.BaseManner, "en") {
 		parts = append(parts, in.BaseManner)
 	}
+	switch in.Performance {
+	case "hum":
+		parts = append(parts, "Keep the character's natural voice and hum casually")
+	case "short_sing":
+		parts = append(parts, "Keep the character's natural voice and sing these short lines a cappella")
+	}
 	if in.EmpathyMode == empathyComfort {
 		parts = append(parts, "Speak softly, gently, and reassuringly to comfort the listener; avoid playful laughter")
 	} else {
@@ -475,6 +489,12 @@ func composeJA(in instructionInput) string {
 	var parts []string
 	if in.BaseManner != "" && sameLangText(in.BaseManner, "ja") {
 		parts = append(parts, in.BaseManner)
+	}
+	switch in.Performance {
+	case "hum":
+		parts = append(parts, "元の声質を保ちつつ、気楽に鼻歌を口ずさむ")
+	case "short_sing":
+		parts = append(parts, "元の声質を保ちつつ、短いフレーズをやさしくアカペラで歌う")
 	}
 	if in.EmpathyMode == empathyComfort {
 		parts = append(parts, "相手を安心させるように、優しく落ち着いたトーンで寄り添って話す")

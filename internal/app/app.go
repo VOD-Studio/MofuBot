@@ -60,6 +60,7 @@ type App struct {
 	Platforms   *platform.Service
 	Updates     *updates.Service
 	Covers      *cover.Service
+	Voice       *voice.Service
 
 	stickers *sticker.Service
 	coverURL string
@@ -126,8 +127,8 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	platforms := &platform.Service{DB: db, Box: box, Sites: sites, Chat: rooms, Settings: bot.Settings, Broker: calls, Version: cfg.Version}
 	rooms.Outlet, painter.Outlet = platforms, platforms
 	apps := &portal.Service{Sites: sites, Broker: calls, Platforms: platforms, Plugins: plugins, Address: cfg.PublicURL}
-	plugins.Outlet, rooms.Heard = outlet{bot, rooms, sites}, plugins.Heard
 	plugins.Link, platforms.Resume = apps.Link, apps.Resume
+	plugins.Delivery = &pluginDelivery{sites: sites, settings: siteSettings, rooms: rooms, bot: bot}
 	bot.Extensions = append(bot.Extensions, apps)
 	covers := &cover.Service{DB: db, Models: modelService, Songs: songs, Personas: bot.Personas, Sites: sites, Chat: rooms, Broker: calls, Timbre: voice.Of}
 	singer.Covers = covers
@@ -140,8 +141,8 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	}
 	plugins.UpgradeBundled(ctx)
 	return &App{
-		Sites: sites, Broker: calls, Assistant: bot, Plugins: plugins, Portal: apps, Memory: memories, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Updates: changes, Covers: covers, stickers: stickers, coverURL: cfg.CoverURL, db: db,
-		Handler: httpapi.New(httpapi.Deps{Sites: sites, Broker: calls, AdminToken: cfg.AdminToken, Assistant: bot, Plugins: plugins, Memory: memories, Stickers: stickers, Songs: songs, Covers: covers, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Portal: apps, Files: documents, Logs: cfg.Logs, DataDir: cfg.DataDir, Version: cfg.Version, Build: cfg.Build, Started: time.Now(), Assets: web.Files(), TrustProxy: cfg.TrustProxy}),
+		Sites: sites, Broker: calls, Assistant: bot, Plugins: plugins, Portal: apps, Memory: memories, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Updates: changes, Covers: covers, Voice: singer, stickers: stickers, coverURL: cfg.CoverURL, db: db,
+		Handler: httpapi.New(httpapi.Deps{Sites: sites, Broker: calls, AdminToken: cfg.AdminToken, Assistant: bot, Plugins: plugins, Memory: memories, Stickers: stickers, Songs: songs, Covers: covers, Voice: singer, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Portal: apps, Files: documents, Logs: cfg.Logs, DataDir: cfg.DataDir, Version: cfg.Version, Build: cfg.Build, Started: time.Now(), Assets: web.Files(), TrustProxy: cfg.TrustProxy}),
 	}, nil
 }
 
@@ -156,6 +157,7 @@ func (a *App) Run(ctx context.Context) {
 	go a.Assistant.Knowledge.Run(ctx)
 	go a.every(ctx, 10*time.Minute, "整理记忆", a.Memory.Sweep)
 	go a.every(ctx, 20*time.Second, "送达提醒", a.Reminders.Deliver)
+	go a.every(ctx, 10*time.Second, "插件定时任务", a.Plugins.TickSchedules)
 	go a.every(ctx, 5*time.Second, "做翻唱", a.Covers.Tick)
 	go a.every(ctx, 20*time.Second, "发出翻唱", a.Covers.Deliver)
 	go a.every(ctx, 5*time.Minute, "写日记", a.Journal.Tick)
@@ -164,6 +166,75 @@ func (a *App) Run(ctx context.Context) {
 	go a.every(ctx, 6*time.Hour, "清理聊天记录", a.Chat.Cleanup)
 	go a.every(ctx, 6*time.Hour, "清理过期心情", a.Assistant.Moods.Cleanup)
 	a.every(ctx, 6*time.Hour, "清理过期对话", a.Assistant.Cleanup)
+}
+
+type pluginDelivery struct {
+	sites    *site.Service
+	settings *settings.Service
+	rooms    *chat.Service
+	bot      *assistant.Assistant
+}
+
+func (d *pluginDelivery) DeliverRoom(ctx context.Context, siteID, roomID, mode, text string, now time.Time) (string, error) {
+	current, err := d.sites.Get(ctx, siteID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return "site_not_found", nil
+		}
+		return "", err
+	}
+	return d.rooms.DeliverProactive(ctx, current, roomID, mode, text, now)
+}
+
+func (d *pluginDelivery) DeliverUser(ctx context.Context, siteID, owner, mode, text string, now time.Time) (string, error) {
+	current, err := d.sites.Get(ctx, siteID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return "site_not_found", nil
+		}
+		return "", err
+	}
+	cfg, err := d.settings.Get(ctx, siteID)
+	if err != nil {
+		return "", err
+	}
+	if cfg.Chat.FrequencyAt(1.0, now.In(cfg.Location())) <= 0 {
+		return "quiet_hours", nil
+	}
+	if settings.Blocked(text, cfg.Chat.BlockedWords) {
+		return "blocked", nil
+	}
+	finalText := text
+	if mode == "in_character" && d.bot.Models.Ready(ctx, models.TaskChat) {
+		p, err := d.bot.Personas.Get(ctx, cfg.PersonaID)
+		if err == nil {
+			moodKey := mood.WidgetKey(siteID, owner, "")
+			spoken, err := d.bot.Speak(ctx, assistant.Speech{
+				Site: current, Persona: &p, Mood: moodKey, Direct: true, Scene: "proactive",
+				Rules:     "你正在给对方发一条主动通知或问候。请用你平时的口吻自然传达要点，不要编造事实，不超过两句话。",
+				Situation: "主动通知要点：" + text,
+				Text:      text,
+			})
+			if err == nil && spoken.Text != "" && !settings.Blocked(spoken.Text, cfg.Chat.BlockedWords) {
+				finalText = spoken.Text
+			}
+		}
+	}
+	convs, err := d.bot.Conversations(ctx, siteID, owner)
+	convID := ""
+	if err == nil && len(convs) > 0 {
+		convID = convs[0].ID
+	}
+	_, err = d.bot.Notify(ctx, siteID, owner, convID, finalText)
+	return "", err
+}
+
+func (d *pluginDelivery) SiteTimezone(ctx context.Context, siteID string) string {
+	cfg, err := d.settings.Get(ctx, siteID)
+	if err != nil || cfg.Timezone == "" {
+		return "UTC"
+	}
+	return cfg.Timezone
 }
 
 // every 立即执行一次任务，之后按间隔重复，直到 ctx 取消。

@@ -268,8 +268,7 @@ func Path(pluginID, ui, room string, to sdk.Route) string {
 
 // Link 给出能打开应用的网址。人在网站上时经过网站的页面，由那里的聊天窗口用本人的身份登录；
 // 在聊天平台上时，私聊里直接给本人的登录网址，群里给出到私聊去打开的网址。
-// later 表示可能过很久才打开：登录网址很快过期，因此都用到私聊去打开的，平台没有时返回错误。
-func (s *Service) Link(ctx context.Context, id string, info sdk.UIInfo, to sdk.Route, who sdk.Scope, later bool) (string, error) {
+func (s *Service) Link(ctx context.Context, id string, info sdk.UIInfo, to sdk.Route, who sdk.Scope) (string, error) {
 	room := ""
 	if info.Audience == sdk.ForRoom {
 		if room = strings.TrimPrefix(who.Owner, "room:"); !who.Room || room == "" {
@@ -281,7 +280,7 @@ func (s *Service) Link(ctx context.Context, id string, info sdk.UIInfo, to sdk.R
 		return "", fmt.Errorf("%w: 地址太长", ErrNoAddress)
 	}
 	if at := strings.TrimPrefix(who.Owner, "room:"); strings.HasPrefix(at, assistant.ExternalPrefix) {
-		return s.outside(ctx, at, path, who, later)
+		return s.outside(ctx, at, path, who)
 	}
 	current, err := s.Sites.Get(ctx, who.SiteID)
 	if err != nil {
@@ -295,7 +294,7 @@ func (s *Service) Link(ctx context.Context, id string, info sdk.UIInfo, to sdk.R
 	return cmp.Or(home.String(), "/") + "#" + Hash + "=" + url.QueryEscape(path), nil
 }
 
-func (s *Service) outside(ctx context.Context, room, path string, who sdk.Scope, later bool) (string, error) {
+func (s *Service) outside(ctx context.Context, room, path string, who sdk.Scope) (string, error) {
 	if s.Address == "" {
 		return "", fmt.Errorf("%w：没有设置 MOFUBOT_PUBLIC_URL", ErrNoAddress)
 	}
@@ -303,7 +302,7 @@ func (s *Service) outside(ctx context.Context, room, path string, who sdk.Scope,
 	if err != nil {
 		return "", err
 	}
-	if direct && who.Speaker != "" && !later {
+	if direct && who.Speaker != "" {
 		return s.Login(platform.Visitor{SiteID: who.SiteID, Owner: who.Speaker, Name: who.UserName, Account: platform.AccountOf(room)}, path), nil
 	}
 	payload := StartPrefix + rand.Text()

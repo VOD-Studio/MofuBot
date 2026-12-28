@@ -38,6 +38,14 @@ const (
 	MethodDecide = "hook/decide"
 	// MethodVoice 在语音合成前征询语音演绎插件的本次演绎建议。
 	MethodVoice = "hook/voice"
+	// MethodEventDeliver 宿主向插件投递异步事件，不阻塞对话主链路。
+	MethodEventDeliver = "event/deliver"
+	// MethodScheduleFire 宿主持久化定时任务到点后唤醒插件执行。
+	MethodScheduleFire = "schedule/fire"
+	// MethodServiceCall 宿主代其他已授权插件调用本插件公开的服务方法。
+	MethodServiceCall = "service/call"
+	// MethodHealth 让插件检查自己依赖的数据来源。
+	MethodHealth = "health/check"
 )
 
 // 插件调用 MofuBot 的方法。
@@ -63,6 +71,23 @@ const (
 	MethodHostMoodGet = "host/mood.get"
 	// MethodHostMoodNudge 向宿主提出温和的心情影响建议，需要 mood.nudge 权限。
 	MethodHostMoodNudge = "host/mood.nudge"
+	// MethodHostEventEmit 向订阅方发出插件命名空间事件（plugin.<id>.<name>）。
+	MethodHostEventEmit = "host/event.emit"
+	// 以下三个需要 schedule 权限。
+	MethodHostScheduleSet    = "host/schedule.set"
+	MethodHostScheduleDelete = "host/schedule.delete"
+	MethodHostScheduleList   = "host/schedule.list"
+	// 以下五个需要 notify 权限。
+	MethodHostNotifySend        = "host/notify.send"
+	MethodHostNotifySubscribe   = "host/notify.subscribe"
+	MethodHostNotifyUnsubscribe = "host/notify.unsubscribe"
+	MethodHostNotifyPublish     = "host/notify.publish"
+	MethodHostNotifyOptOut      = "host/notify.optout"
+	// MethodHostServiceCall 调用其他插件公开的服务方法，需要 service.call 或 service.call:<id> 权限。
+	MethodHostServiceCall = "host/service.call"
+	// MethodHostCallHold 让一次调用在返回以后继续有效，MethodHostCallRelease 表示做完了。
+	MethodHostCallHold    = "host/call.hold"
+	MethodHostCallRelease = "host/call.release"
 )
 
 // MofuBot 提供的能力，插件离不开时写进 Manifest.Requires，也可在 InitializeParams.Features 中软探测。
@@ -75,6 +100,13 @@ const (
 	FeatureState    = "state/1"
 	FeatureBehavior = "behavior/1"
 	FeatureVoice    = "voice/1"
+	FeatureEvents   = "events/1"
+	FeatureSchedule = "schedule/1"
+	FeatureNotify   = "notify/1"
+	FeatureServices = "services/1"
+	// FeatureBackground 是返回以后继续做，FeatureHealth 是检查数据来源。
+	FeatureBackground = "background/1"
+	FeatureHealth     = "health/1"
 )
 
 // 可以申请的权限。插件进程能自己联网和读写文件，权限只约束经过 MofuBot 的请求。
@@ -99,6 +131,16 @@ const (
 	PermissionMoodNudge = "mood.nudge"
 	// PermissionVoiceDirect 在语音合成前提供语气、重音与声音事件演绎建议。
 	PermissionVoiceDirect = "voice.direct"
+	// PermissionEventsLifecycle 订阅插件与角色生命周期事件及已授权的插件间事件。
+	PermissionEventsLifecycle = "events.lifecycle"
+	// PermissionEventsChat 订阅聊天消息、提及、回复与语音等对话事件。
+	PermissionEventsChat = "events.chat"
+	// PermissionSchedule 注册、查询与取消宿主持久化定时任务。
+	PermissionSchedule = "schedule"
+	// PermissionNotify 向已绑定或已订阅的聊天室与用户发送受控主动通知。
+	PermissionNotify = "notify"
+	// PermissionServiceCall 调用其他插件公开的服务方法（也可按最小权限写为 service.call:<plugin-id>）。
+	PermissionServiceCall = "service.call"
 )
 
 // 可以声明的钩子。
@@ -250,10 +292,10 @@ type Capabilities struct {
 	Commands []CommandInfo `json:"commands,omitempty"`
 	Hooks    []string      `json:"hooks,omitempty"`
 	Models   []ModelInfo   `json:"models,omitempty"`
-	// Schedules 是定时任务，Events 是订阅的事件，Health 表示可以检查依赖的数据来源。
-	Schedules []ScheduleInfo `json:"schedules,omitempty"`
-	Events    []string       `json:"events,omitempty"`
-	Health    bool           `json:"health,omitempty"`
+	Events   []string      `json:"events,omitempty"`
+	Services []ServiceInfo `json:"services,omitempty"`
+	// Health 表示可以检查依赖的数据来源。
+	Health bool `json:"health,omitempty"`
 }
 
 // ToolInfo 描述一个交给模型使用的工具。
@@ -323,7 +365,7 @@ type Scope struct {
 	CleanText string `json:"clean_text,omitempty"`
 	// Lang 是语言代码，如 zh、en、ja。
 	Lang string `json:"lang,omitempty"`
-	// Call 代表这一次调用，读写这个人、聊天室、角色或网站的数据时带上，调用结束后失效，call/hold 可以延长。Go 里不用管它。
+	// Call 代表这一次调用，读写这个人、聊天室、角色或网站的数据时带上，调用结束后失效，host/call.hold 可以延长。Go 里不用管它。
 	Call string `json:"call,omitempty"`
 }
 

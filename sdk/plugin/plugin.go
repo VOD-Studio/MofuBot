@@ -60,11 +60,14 @@ type Plugin struct {
 	Decide func(ctx context.Context, p DecideParams) (BehaviorAdvice, error)
 	// Voice 在语音合成前返回供应商无关的演绎建议，需要声明 voice.direct 权限。
 	Voice func(ctx context.Context, p VoiceParams) (VoiceAdvice, error)
-
-	// Schedules 是定时任务，需要 schedule 权限。
-	Schedules []Schedule
-	// OnMessage 在聊天室里有人说话时执行，按先后一条一条来，需要 rooms.read 权限。每次最长 10 秒。
-	OnMessage func(ctx context.Context, s Scope, messageID string) error
+	// Events 声明插件订阅的异步事件名或前缀（如 "character.woken"、"plugin.rhythm.*"）。
+	Events []string
+	// OnEvent 处理宿主投递的异步事件。
+	OnEvent func(ctx context.Context, e Event) error
+	// OnSchedule 处理宿主持久化定时任务触发。
+	OnSchedule func(ctx context.Context, p ScheduleFireParams) error
+	// Services 声明公开给其他已授权插件调用的服务方法。
+	Services []Service
 	// Health 检查依赖的数据来源，启动后和之后每 10 分钟执行一次，最长 1 分钟。
 	Health func(ctx context.Context) []Health
 }
@@ -146,11 +149,11 @@ func (p *Plugin) capabilities() Capabilities {
 	if p.Voice != nil {
 		c.Hooks = append(c.Hooks, HookVoice)
 	}
-	for _, s := range p.Schedules {
-		c.Schedules = append(c.Schedules, s.ScheduleInfo)
+	if p.OnEvent != nil && len(p.Events) > 0 {
+		c.Events = append([]string{}, p.Events...)
 	}
-	if p.OnMessage != nil {
-		c.Events = append(c.Events, EventMessage)
+	for _, s := range p.Services {
+		c.Services = append(c.Services, s.ServiceInfo)
 	}
 	c.Health = p.Health != nil
 	return c
@@ -250,6 +253,47 @@ func (p *Plugin) handle(ctx context.Context, h *Host, method string, raw json.Ra
 			return nil, err
 		}
 		return p.Voice(during(ctx, in.Scope), in)
+	case MethodEventDeliver:
+		if p.OnEvent == nil {
+			return nil, notFound("方法", MethodEventDeliver)
+		}
+		in, err := decode[Event](raw)
+		if err != nil {
+			return nil, err
+		}
+		return struct{}{}, p.OnEvent(during(ctx, in.Scope), in)
+	case MethodScheduleFire:
+		if p.OnSchedule == nil {
+			return nil, notFound("方法", MethodScheduleFire)
+		}
+		in, err := decode[ScheduleFireParams](raw)
+		if err != nil {
+			return nil, err
+		}
+		return struct{}{}, p.OnSchedule(during(ctx, in.Scope), in)
+	case MethodServiceCall:
+		in, err := decode[ServiceCallParams](raw)
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(p.Services, func(s Service) bool { return s.Name == in.Method })
+		if i < 0 || p.Services[i].Run == nil {
+			return nil, &rpc.Error{Code: CodeServiceUnavailable, Message: fmt.Sprintf("服务方法 %q 不存在", in.Method)}
+		}
+		res, err := p.Services[i].Run(during(ctx, in.Scope), in.Caller, in.Params, in.Scope)
+		if err != nil {
+			return nil, err
+		}
+		data, err := json.Marshal(res)
+		if err != nil {
+			return nil, err
+		}
+		return HostServiceCallResult{Result: data}, nil
+	case MethodHealth:
+		if p.Health == nil {
+			return nil, notFound("方法", MethodHealth)
+		}
+		return p.Health(ctx), nil
 	case MethodGenerate:
 		in, err := decode[GenerateParams](raw)
 		if err != nil {
@@ -292,8 +336,6 @@ func (p *Plugin) handle(ctx context.Context, h *Host, method string, raw json.Ra
 			return nil, errors.New("这个页面没有按钮可以执行")
 		}
 		return run(ctx, in)
-	case MethodSchedule, MethodEvent, MethodHealth:
-		return p.handleTask(ctx, method, raw)
 	}
 	return p.handleUI(ctx, method, raw)
 }

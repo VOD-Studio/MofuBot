@@ -64,8 +64,6 @@ type Service struct {
 	Memory *memory.Service
 	// Outlet 连接网站以外的平台，可以为空。
 	Outlet Outlet
-	// Heard 得知群里每个人说的话，不能阻塞，可以为空。
-	Heard func(t assistant.Scope, messageID string)
 	// Scale 缩放所有等待时间，供测试加速，0 表示不缩放。
 	Scale float64
 	// Roll 返回 [0, 1) 的随机数，决定是否看一眼聊天，供测试固定结果。
@@ -360,14 +358,29 @@ func (s *Service) Receive(ctx context.Context, current *site.Site, in protocol.C
 	}
 	said := m
 	said.Text = own
+	if !m.Sender.Self {
+		evScope := assistant.Scope{
+			SiteID: current.ID, Owner: "room:" + room.ID, Persona: p,
+			Room: true, RoomID: room.ID, Direct: room.Direct, Comments: room.Comments,
+			Scene: "overheard", Text: own, CleanText: assistant.CleanText(own),
+			Speaker: s.speaker(ctx, room.ID, m.Sender.ID, m.Sender.Name), Admin: m.Sender.Admin,
+		}
+		if room.Direct {
+			evScope.Scene = "direct"
+		} else if m.Mentioned || toSelf {
+			evScope.Scene = "mentioned"
+		}
+		evData := map[string]any{"message_id": m.ID, "automated": m.Sender.Automated, "mentioned": m.Mentioned || toSelf}
+		s.Assistant.EmitEvent(assistant.HostEvent{Name: "message.received", Scope: evScope, Data: evData, At: m.SentAt})
+		if m.Mentioned || room.Direct || toSelf {
+			s.Assistant.EmitEvent(assistant.HostEvent{Name: "mentioned", Scope: evScope, Data: evData, At: m.SentAt})
+		}
+	}
 	if !room.Comments && (room.Direct || m.Mentioned) && !m.Sender.Automated && !m.Sender.Self && s.command(ctx, current, *room, said) {
 		return nil
 	}
 	if !room.Comments && !m.Sender.Automated && !m.Sender.Self && !time.Now().Before(room.PausedUntil) && s.extended(ctx, current, *room, p, config.Chat, said) {
 		return nil
-	}
-	if s.Heard != nil && !room.Comments && !room.Direct && !m.Sender.Automated && !m.Sender.Self {
-		s.Heard(assistant.Scope{SiteID: current.ID, Owner: "room:" + room.ID, Persona: p, Text: own, Room: true, RoomID: room.ID, Admin: m.Sender.Admin, Speaker: s.speaker(ctx, room.ID, m.Sender.ID, m.Sender.Name)}, m.ID)
 	}
 	level := notice(*room, said, toSelf || (m.Quote != nil && m.Quote.Self), append([]string{p.Name}, p.Aliases...), config.Chat, time.Now())
 	if len(m.Images) > 0 && !m.Sender.Automated && !m.Sender.Self && !room.Direct && s.reach(current, room.ID).Stickers {
@@ -981,6 +994,11 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 			whyWake = beh.Silence.Reason
 		}
 		behaviorNotes = append(behaviorNotes, "你刚才"+whyWake+"，刚被对方叫醒，回应时可以自然带一点刚醒的迷糊，但不要敷衍或拒绝正事。")
+		s.Assistant.EmitEvent(assistant.HostEvent{
+			Name:  "character.woken",
+			Scope: decideScope,
+			Data:  map[string]any{"reason": beh.Silence.Reason, "source": beh.Silence.Source, "mode": beh.Silence.Mode},
+		})
 	}
 	var asker *protocol.ChatAsker
 	actions, emojis := current.Hello.ChatActions && reach.Platform == "", current.Hello.Emojis
@@ -1036,6 +1054,18 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 				slog.Warn("记录今天聊了几次失败", "site", current.ID, "error", err)
 			}
 		}
+		s.Assistant.EmitEvent(assistant.HostEvent{
+			Name:  "reply.sent",
+			Scope: decideScope,
+			Data:  map[string]any{"has_voice": said.Voice != nil, "has_sticker": said.Sticker != "", "duration_ms": time.Since(started).Milliseconds()},
+		})
+		if said.Voice != nil {
+			s.Assistant.EmitEvent(assistant.HostEvent{
+				Name:  "voice.sent",
+				Scope: decideScope,
+				Data:  map[string]any{"bytes": len(said.Voice.Data)},
+			})
+		}
 		s.wg.Go(func() {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), speakTimeout)
 			defer cancel()
@@ -1047,6 +1077,11 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 		case said.TurnEmotion.Feeling != "" || said.TurnEmotion.Tone != "":
 			// 本轮工具（如 mofu_say）已带回即时情绪，直接平滑融合，省去额外模型请求。
 			s.Assistant.Moods.ApplyTurn(ctx, moodKey, p, said.TurnEmotion)
+			s.Assistant.EmitEvent(assistant.HostEvent{
+				Name:  "mood.changed",
+				Scope: decideScope,
+				Data:  map[string]any{"source": "turn", "feeling": said.TurnEmotion.Feeling},
+			})
 		case level == called:
 			s.wg.Go(func() { s.feel(current.ID, *room, p, t) })
 		}
@@ -1058,9 +1093,19 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 func (s *Service) feel(siteID string, room Room, p persona.Persona, t transcript) {
 	ctx, cancel := context.WithTimeout(context.Background(), speakTimeout)
 	defer cancel()
-	if err := s.Assistant.Moods.Feel(ctx, siteID, s.moodKey(ctx, siteID, room, p), p, t.text); err != nil {
+	moodKey := s.moodKey(ctx, siteID, room, p)
+	if err := s.Assistant.Moods.Feel(ctx, siteID, moodKey, p, t.text); err != nil {
 		slog.Warn("更新心情失败", "site", siteID, "room", room.ID, "error", err)
+		return
 	}
+	s.Assistant.EmitEvent(assistant.HostEvent{
+		Name: "mood.changed",
+		Scope: assistant.Scope{
+			SiteID: siteID, Owner: "room:" + room.ID, Persona: p,
+			Room: true, RoomID: room.ID, Direct: room.Direct, MoodKey: moodKey,
+		},
+		Data: map[string]any{"source": "feel"},
+	})
 }
 
 // accountNote 在聊天账号的名字和人设不一样时说明，免得它不知道别人 @ 的就是自己。

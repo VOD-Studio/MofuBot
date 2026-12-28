@@ -9,19 +9,26 @@ import type { Observation } from "../model/types.ts";
 
 type Message = Observation["messages"][number] & { why?: string };
 
+function reasonText(look: Observation["looks"][number]) {
+	const from =
+		look.source && look.source !== "llm" && look.source !== "host" ? look.source : look.reasons?.map((r) => r.plugin).join("、");
+	return from ? `${look.why}（来源：${from}）` : look.why;
+}
+
 /** 把每次“看一眼”的理由放到对应的消息旁边：开口的写在它说的话下面，没开口的写在当时最后一条消息之后 */
 function timeline({ messages, looks }: Observation) {
 	const list: Message[] = messages.map((m) => ({ ...m }));
 	const silent = new Map<string, string>();
 	for (const look of looks) {
 		const at = Date.parse(look.at);
+		const text = reasonText(look);
 		if (look.spoke) {
 			const said = list.find((m) => m.self && !m.why && Date.parse(m.at) >= at - 2000);
-			if (said) said.why = look.why;
+			if (said) said.why = text;
 			continue;
 		}
 		const before = list.findLast((m) => Date.parse(m.at) <= at);
-		if (before) silent.set(before.id, look.why);
+		if (before) silent.set(before.id, text);
 	}
 	return { list, silent };
 }

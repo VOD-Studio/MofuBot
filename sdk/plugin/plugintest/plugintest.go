@@ -38,8 +38,6 @@ type Options struct {
 	Host func(ctx context.Context, method string, params json.RawMessage) (any, error)
 	// Push 收到插件推送的界面更新，返回更新了几个，留空时当作没有人开着界面。
 	Push func(plugin.UIPushParams) int
-	// Notify 收到插件的通知，返回有没有送达，留空时都当作送达了。Owner 已经填好。
-	Notify func(plugin.NotifyParams) plugin.NotifyResult
 }
 
 // Session 是一个正在运行的插件，测试结束时停下。
@@ -91,29 +89,16 @@ func Run(t testing.TB, p *plugin.Plugin, o Options) (*Session, error) {
 				out.Reached = o.Push(in)
 			}
 			return out, nil
-		case plugin.MethodNotify:
-			var in plugin.NotifyParams
-			if err := json.Unmarshal(raw, &in); err != nil {
-				return nil, err
-			}
-			if in.Owner == nil {
-				who, ok := s.find(in.Call)
-				if !ok {
-					return nil, errors.New("这次调用已经结束，不知道要通知谁")
-				}
-				in.Owner = &plugin.Owner{SiteID: who.SiteID, ID: who.Speaker}
-				if in.Scope == plugin.PerRoom {
-					in.Owner.ID = who.Owner
-				}
-			}
-			if o.Notify != nil {
-				return o.Notify(in), nil
-			}
-			return plugin.NotifyResult{Sent: true}, nil
-		case plugin.MethodHold:
+		case plugin.MethodHostCallHold, plugin.MethodHostCallRelease:
 			var in plugin.CallParams
 			if err := json.Unmarshal(raw, &in); err != nil {
 				return nil, err
+			}
+			if method == plugin.MethodHostCallRelease {
+				s.mu.Lock()
+				delete(s.calls, in.Call)
+				s.mu.Unlock()
+				return nil, nil
 			}
 			who, ok := s.find(in.Call)
 			if !ok {
@@ -121,8 +106,6 @@ func Run(t testing.TB, p *plugin.Plugin, o Options) (*Session, error) {
 			}
 			s.begin(&who)
 			return plugin.CallParams{Call: who.Call}, nil
-		case plugin.MethodRelease:
-			return nil, nil
 		}
 		if o.Host == nil {
 			return nil, errors.New("测试没有提供 " + method)
@@ -142,13 +125,18 @@ func Run(t testing.TB, p *plugin.Plugin, o Options) (*Session, error) {
 			t.Error(err)
 		}
 	})
-	granted := append([]string{plugin.PermissionStorage, plugin.PermissionSchedule, plugin.PermissionNotify, plugin.PermissionRooms}, o.Granted...)
+	granted := append([]string{plugin.PermissionStorage}, o.Granted...)
 	if o.Users {
 		granted = append(granted, plugin.PermissionUsers)
 	}
 	feats := o.Features
 	if feats == nil {
-		feats = []string{plugin.FeatureStorage, plugin.FeatureTree, plugin.FeatureApp, plugin.FeatureTasks, plugin.FeatureState, plugin.FeatureBehavior, plugin.FeatureVoice}
+		feats = []string{
+			plugin.FeatureStorage, plugin.FeatureTree, plugin.FeatureApp,
+			plugin.FeatureState, plugin.FeatureBehavior, plugin.FeatureVoice,
+			plugin.FeatureEvents, plugin.FeatureSchedule, plugin.FeatureNotify, plugin.FeatureServices,
+			plugin.FeatureBackground, plugin.FeatureHealth,
+		}
 	}
 	err := s.conn.Call(t.Context(), plugin.MethodInitialize, plugin.InitializeParams{
 		Protocol: plugin.ProtocolVersion, Host: "plugintest", Config: o.Config, DataDir: cmp.Or(o.DataDir, t.TempDir()),
@@ -240,6 +228,50 @@ func (s *Session) Voice(ctx context.Context, p plugin.VoiceParams) (out plugin.V
 	return out, err
 }
 
+// DeliverEvent 向插件投递一条异步事件。
+func (s *Session) DeliverEvent(ctx context.Context, e plugin.Event) error {
+	defer s.begin(&e.Scope)()
+	return s.conn.Call(ctx, plugin.MethodEventDeliver, e, nil)
+}
+
+// FireSchedule 触发插件的定时任务回调。
+func (s *Session) FireSchedule(ctx context.Context, p plugin.ScheduleFireParams) error {
+	defer s.begin(&p.Scope)()
+	return s.conn.Call(ctx, plugin.MethodScheduleFire, p, nil)
+}
+
+// CallService 调用插件公开的服务方法，params 会编码成 JSON，结果解码到 out。
+func (s *Session) CallService(ctx context.Context, caller string, who plugin.Scope, method string, params, out any) error {
+	var raw json.RawMessage
+	if params != nil {
+		b, err := json.Marshal(params)
+		if err != nil {
+			return err
+		}
+		raw = b
+	}
+	defer s.begin(&who)()
+	var res plugin.HostServiceCallResult
+	if err := s.conn.Call(ctx, plugin.MethodServiceCall, plugin.ServiceCallParams{
+		Method: method, Caller: caller, Params: raw, Scope: who,
+	}, &res); err != nil {
+		if e, ok := errors.AsType[*rpc.Error](err); ok && e.Code == plugin.CodeServiceUnavailable {
+			return errors.Join(plugin.ErrServiceUnavailable, e)
+		}
+		return err
+	}
+	if out != nil && len(res.Result) > 0 {
+		return json.Unmarshal(res.Result, out)
+	}
+	return nil
+}
+
+// Health 让插件检查依赖的数据来源。
+func (s *Session) Health(ctx context.Context) (out []plugin.Health, err error) {
+	err = s.conn.Call(ctx, plugin.MethodHealth, struct{}{}, &out)
+	return out, err
+}
+
 // Open 打开一个界面，r.Viewer 是看的人。界面写得不对时返回与 MofuBot 相同的错误。
 func (s *Session) Open(ctx context.Context, r plugin.UIRequest) (out ui.View, err error) {
 	if err := s.ask(ctx, plugin.MethodUIOpen, r, &out); err != nil {
@@ -262,23 +294,6 @@ func (s *Session) Call(ctx context.Context, r plugin.AppRequest, out any) error 
 	defer s.begin(&who)()
 	r.Call = who.Call
 	return s.conn.Call(ctx, plugin.MethodAppCall, r, out)
-}
-
-// Schedule 执行一项定时任务。
-func (s *Session) Schedule(ctx context.Context, id string) error {
-	return s.conn.Call(ctx, plugin.MethodSchedule, plugin.ScheduleParams{ID: id}, nil)
-}
-
-// Message 告诉插件聊天室里有人说了 who.Text。
-func (s *Session) Message(ctx context.Context, who plugin.Scope, messageID string) error {
-	defer s.begin(&who)()
-	return s.conn.Call(ctx, plugin.MethodEvent, plugin.EventParams{Type: plugin.EventMessage, Scope: who, MessageID: messageID}, nil)
-}
-
-// Health 让插件检查依赖的数据来源。
-func (s *Session) Health(ctx context.Context) (out []plugin.Health, err error) {
-	err = s.conn.Call(ctx, plugin.MethodHealth, struct{}{}, &out)
-	return out, err
 }
 
 func (s *Session) ask(ctx context.Context, method string, r plugin.UIRequest, out any) error {

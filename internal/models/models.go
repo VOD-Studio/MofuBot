@@ -954,6 +954,24 @@ func (s *Service) SpeechProfile(ctx context.Context) (caps llm.SpeechCapabilitie
 	return list[0].Speech, p.Kind, true
 }
 
+// SupportsSpeechPerformance 探测当前语音路由中是否存在支持指定发声形态（如 hum、short_sing）且覆盖目标语言的模型。
+func (s *Service) SupportsSpeechPerformance(ctx context.Context, performance, lang string) bool {
+	list, err := s.routed(ctx, TaskSpeech)
+	if err != nil {
+		return false
+	}
+	for _, m := range list {
+		client, err := s.client(ctx, m.ProviderID)
+		if err != nil {
+			continue
+		}
+		if checker, ok := client.(llm.PerformanceCapable); ok && checker.SupportsPerformance(m.Speech, performance, lang) {
+			return true
+		}
+	}
+	return false
+}
+
 // Speak 朗读一段文字，前一个模型失败时换下一个，音色随模型更换。
 func (s *Service) Speak(ctx context.Context, call Call, text string, as Timbre) (*llm.Sound, error) {
 	return first(ctx, s, call, func(client llm.Provider, m Model) (*llm.Sound, llm.Usage, error) {
@@ -1000,6 +1018,13 @@ func (s *Service) speak(ctx context.Context, client llm.Provider, m Model, text 
 	speaker, ok := client.(llm.Speaker)
 	if !ok {
 		return nil, llm.Usage{}, fmt.Errorf("%w: %s 不支持语音合成", ErrInvalid, m.Name)
+	}
+	if as.Direction != nil && (as.Direction.Performance == "hum" || as.Direction.Performance == "short_sing") {
+		caps := mergeSpeechCaps(m.Speech, as.Direction.Caps)
+		checker, ok := client.(llm.PerformanceCapable)
+		if !ok || !checker.SupportsPerformance(caps, as.Direction.Performance, as.Direction.Language) {
+			return nil, llm.Usage{}, fmt.Errorf("%w: %s 不支持轻量化哼唱或短句清唱", ErrInvalid, m.Name)
+		}
 	}
 	extra, err := s.timbre(ctx, client, m, as)
 	if err != nil {

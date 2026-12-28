@@ -196,7 +196,7 @@ export function ModelDialog({ value, data: config, onClose }: { value: Partial<M
 					/>
 					<Field label="声音表现力" note="保真自然会优先稳定音色，更强表现可能略微改变原音色。">
 						<Choice
-							value={speech.expressiveness || "steady"}
+							value={speech.expressiveness === "vivid" ? "vivid" : "steady"}
 							onChange={(expressiveness) =>
 								patchSpeech({ expressiveness: expressiveness as SpeechCapabilities["expressiveness"] })
 							}

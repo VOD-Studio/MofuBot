@@ -779,7 +779,7 @@ func TestPlatformDailyLimit(t *testing.T) {
 		t.Fatalf("上限以内应照常回答：%v", m)
 	}
 	room := chat.ExternalPrefix + v.ID + ":5"
-	day := time.Now().Format(time.DateOnly)
+	day := settings.Default().Today().Format(time.DateOnly)
 	r.eventually("记下用了一次", func() bool {
 		over, err := r.app.Platforms.UsedUp(t.Context(), room, "telegram:5", chat.UseMessage, day)
 		return err == nil && over

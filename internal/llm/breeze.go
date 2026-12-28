@@ -176,10 +176,11 @@ func (p *breeze) SpeakDirected(ctx context.Context, model, text string, dir Spee
 		addedDirected = true
 	}
 
+	isPerform := dir.Performance == "hum" || dir.Performance == "short_sing"
 	billedText := sendText
 	sound, _, err := p.sound(text, func() (*http.Response, error) {
 		resp, err := p.say(ctx, model, sendText, instructions, directedExtra)
-		if !isBadParam(err) {
+		if !isBadParam(err) || isPerform {
 			return resp, err
 		}
 		if addedDirected {
@@ -199,6 +200,25 @@ func (p *breeze) SpeakDirected(ctx context.Context, model, text string, dir Spee
 		return nil, Usage{}, err
 	}
 	return sound, Usage{Chars: billedChars(billedText)}, nil
+}
+
+// SupportsPerformance 判断当前 Breeze Blue 语音模型配置与目标语言是否支持轻量化哼唱/短句清唱。
+func (p *breeze) SupportsPerformance(caps SpeechCapabilities, performance, lang string) bool {
+	if !caps.AllowAudioTags(true) {
+		return false
+	}
+	lang = NormalizeLang(lang)
+	if len(caps.Languages) > 0 && !slices.Contains(caps.Languages, lang) {
+		return false
+	}
+	switch performance {
+	case "hum":
+		return BreezeTag(lang, "hum") != ""
+	case "short_sing":
+		return BreezeTag(lang, "sing") != ""
+	default:
+		return false
+	}
 }
 
 func isBadParam(err error) bool {

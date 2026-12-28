@@ -32,6 +32,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/songbook"
 	"github.com/VOD-Studio/mofubot/internal/sticker"
 	"github.com/VOD-Studio/mofubot/internal/store"
+	"github.com/VOD-Studio/mofubot/internal/voice"
 	"github.com/VOD-Studio/mofubot/protocol"
 )
 
@@ -46,6 +47,7 @@ type Deps struct {
 	Stickers    *sticker.Service
 	Songs       *songbook.Service
 	Covers      *cover.Service
+	Voice       *voice.Service
 	Chat        *chat.Service
 	Connections *connect.Service
 	Reminders   *reminder.Service

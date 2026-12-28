@@ -52,6 +52,11 @@ type ExpressiveSpeaker interface {
 	SpeakDirected(ctx context.Context, model, text string, dir SpeechDirection, extra map[string]any) (*Sound, Usage, error)
 }
 
+// PerformanceCapable 由支持轻量化哼唱或短句清唱的语音来源实现，不按模型名称硬编码判断。
+type PerformanceCapable interface {
+	SupportsPerformance(caps SpeechCapabilities, performance, lang string) bool
+}
+
 // AllowInstructions 返回该能力配置是否允许发送演绎指令，defaultOn 是来源的默认能力。
 func (c SpeechCapabilities) AllowInstructions(defaultOn bool) bool {
 	if c.Instructions != nil {

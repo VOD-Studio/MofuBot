@@ -7,6 +7,7 @@ import { Loading } from "#admin/shared/ui/display.tsx";
 import { Page } from "#admin/shared/ui/page.tsx";
 import { Tabs } from "#admin/shared/ui/tabs.tsx";
 import { ContentTab } from "#admin/widgets/site-content/ui/ContentTab.tsx";
+import { DiagnosticsTab } from "#admin/widgets/site-diagnostics/ui/DiagnosticsTab.tsx";
 import { FunctionsTab } from "#admin/widgets/site-functions/ui/FunctionsTab.tsx";
 import { GrantsTab } from "#admin/widgets/site-grants/ui/GrantsTab.tsx";
 import { SettingsTab } from "#admin/widgets/site-settings/ui/SettingsTab.tsx";
@@ -18,6 +19,7 @@ const TABS: Record<TabId, { label: string; Tab: ComponentType<{ base: string; si
 	functions: { label: "功能", Tab: FunctionsTab },
 	grants: { label: "权限", Tab: GrantsTab },
 	content: { label: "内容检索", Tab: ContentTab },
+	diagnostics: { label: "诊断", Tab: DiagnosticsTab },
 };
 
 export function SitePage() {

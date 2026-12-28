@@ -16,8 +16,10 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/knowledge"
 	"github.com/VOD-Studio/mofubot/internal/llm"
 	"github.com/VOD-Studio/mofubot/internal/models"
+	"github.com/VOD-Studio/mofubot/internal/mood"
 	"github.com/VOD-Studio/mofubot/internal/overview"
 	"github.com/VOD-Studio/mofubot/internal/persona"
+	"github.com/VOD-Studio/mofubot/internal/plugin"
 	"github.com/VOD-Studio/mofubot/internal/settings"
 	"github.com/VOD-Studio/mofubot/internal/site"
 	"github.com/VOD-Studio/mofubot/internal/store"
@@ -450,4 +452,87 @@ func (s *Server) assistantAdminRoutes() {
 		}, `SELECT id, function, user_id, risk, arguments, status, message, created_at, finished_at FROM call_log WHERE site_id = ? ORDER BY created_at DESC, id LIMIT 200`, r.PathValue("id"))
 		respond(w, r, map[string]any{"calls": list}, err)
 	})
+	s.admin("GET /v1/admin/sites/{id}/diagnostics", s.siteDiagnostics)
+}
+
+// SiteDiagnostics 是站点级脱敏运行诊断，聚合公开心情、安静时段、插件活跃状态、群聊决策、语音演绎与主动通知。
+// 严格排除私聊房间、私聊心情与个人私有状态。
+type SiteDiagnostics struct {
+	SiteID        string                    `json:"site_id"`
+	PersonaID     string                    `json:"persona_id"`
+	PersonaName   string                    `json:"persona_name"`
+	Timezone      string                    `json:"timezone"`
+	ChatEnabled   bool                      `json:"chat_enabled"`
+	QuietNow      bool                      `json:"quiet_now"`
+	Mood          mood.Mood                 `json:"mood"`
+	States        []plugin.DiagnosticState  `json:"states"`
+	Decisions     []chat.RoomLook           `json:"decisions"`
+	Voices        []voice.VoiceTrace        `json:"voices"`
+	Notifications []plugin.DiagnosticNotify `json:"notifications"`
+}
+
+func (s *Server) siteDiagnostics(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	siteID := r.PathValue("id")
+	if _, err := s.Sites.Get(ctx, siteID); err != nil {
+		fail(w, r, err)
+		return
+	}
+	cfg, err := s.Assistant.Settings.Get(ctx, siteID)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	p, err := s.Assistant.Personas.Get(ctx, cfg.PersonaID)
+	if err != nil {
+		p = persona.Persona{ID: cfg.PersonaID}
+	}
+	loc := cfg.Location()
+	nowLocal := time.Now().In(loc)
+	out := SiteDiagnostics{
+		SiteID:        siteID,
+		PersonaID:     p.ID,
+		PersonaName:   p.Name,
+		Timezone:      loc.String(),
+		ChatEnabled:   cfg.Chat.Enabled,
+		QuietNow:      cfg.Chat.FrequencyAt(1.0, nowLocal) <= 0,
+		States:        []plugin.DiagnosticState{},
+		Decisions:     []chat.RoomLook{},
+		Voices:        []voice.VoiceTrace{},
+		Notifications: []plugin.DiagnosticNotify{},
+	}
+	if s.Assistant.Moods != nil {
+		// 只读取公开站点心情（键为 siteID），绝不读取私聊或个人窗口心情。
+		out.Mood = s.Assistant.Moods.Current(ctx, siteID, p)
+	}
+	var directRooms map[string]bool
+	if s.Chat != nil {
+		if directRooms, err = s.Chat.DirectRoomIDs(ctx, siteID); err != nil {
+			fail(w, r, err)
+			return
+		}
+		if looks, err := s.Chat.RecentLooks(ctx, siteID, 20); err != nil {
+			fail(w, r, err)
+			return
+		} else {
+			out.Decisions = looks
+		}
+	}
+	if s.Plugins != nil {
+		out.States = s.Plugins.SiteStates(siteID, p.ID, directRooms)
+		if notifies, err := s.Plugins.SiteNotifications(ctx, siteID, 20, directRooms); err != nil {
+			fail(w, r, err)
+			return
+		} else {
+			out.Notifications = notifies
+		}
+	}
+	if s.Voice != nil {
+		traces := s.Voice.Traces(siteID)
+		if len(traces) > 20 {
+			traces = traces[:20]
+		}
+		out.Voices = traces
+	}
+	writeJSON(w, http.StatusOK, out)
 }

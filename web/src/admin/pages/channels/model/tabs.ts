@@ -4,6 +4,7 @@ const NEEDS = {
 	functions: ["functions", "settings"],
 	grants: ["grants", "functions", "settings", "personas"],
 	content: ["documents"],
+	diagnostics: ["diagnostics"],
 };
 const SHARED = new Set(["personas", "prompts", "plugins"]);
 

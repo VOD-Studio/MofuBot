@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -23,8 +24,13 @@ import (
 	"github.com/VOD-Studio/mofubot/protocol"
 )
 
-// maxSpeech 约合一分钟。更长的内容打字更合适。
-const maxSpeech = 300
+// maxSpeech 约合一分钟；轻量化哼唱与短句清唱严格限制长度，完整歌曲交由 mofu_sing 处理。
+const (
+	maxSpeech    = 300
+	maxHum       = 24
+	maxShortSing = 40
+	keepTraces   = 50
+)
 
 // Service 作为扩展提供说话和唱歌的工具。
 type Service struct {
@@ -39,8 +45,37 @@ type Service struct {
 	// OnTrace 在每次构造语音演绎方向后收到脱敏诊断记录，供管理端或测试观测。
 	OnTrace func(VoiceTrace)
 
-	cues cueLimiter
-	now  func() time.Time
+	cues    cueLimiter
+	now     func() time.Time
+	traceMu sync.Mutex
+	traces  []VoiceTrace
+}
+
+// Traces 返回指定站点最近的脱敏语音演绎记录（新到旧）；siteID 为空时返回全部站点。
+func (s *Service) Traces(siteID string) []VoiceTrace {
+	s.traceMu.Lock()
+	defer s.traceMu.Unlock()
+	out := make([]VoiceTrace, 0, len(s.traces))
+	for _, tr := range slices.Backward(s.traces) {
+		if siteID == "" || tr.SiteID == siteID {
+			out = append(out, tr)
+		}
+	}
+	return out
+}
+
+func (s *Service) recordTrace(private bool, tr VoiceTrace) {
+	if !private {
+		s.traceMu.Lock()
+		s.traces = append(s.traces, tr)
+		if len(s.traces) > keepTraces {
+			s.traces = slices.Clone(s.traces[len(s.traces)-keepTraces:])
+		}
+		s.traceMu.Unlock()
+	}
+	if s.OnTrace != nil {
+		s.OnTrace(tr)
+	}
 }
 
 var _ assistant.Extension = (*Service)(nil)
@@ -89,21 +124,37 @@ func (s *Service) Tools(ctx context.Context, t assistant.Scope) []assistant.Tool
 		}
 		tools = append(tools, once(assistant.Tool{
 			Name: "mofu_say", Title: "发语音", Icon: protocol.IconVoice, Last: true, Commits: true, Hint: wantsVoice, Claim: posted, Settles: true, Alone: true, Regret: "语音发不出来，先打字",
-			Description: "发一条说话的语音，每次最多一条。对方想听你的声音、让你读一段话，或者打招呼、道早晚安、喊人、安慰、撒娇、起哄这类说出来更有感觉的话时使用，不用等对方开口要；当前情况提示适合时也用。其余时候打字。要你唱歌时用 mofu_sing。代码、链接和长篇内容念不出来，一律打字。发完这次就说完了，还有别的事要办就先办完再发。",
-			Parameters:  json.RawMessage(`{"type":"object","properties":{"text":{"type":"string","description":"要说出口的话。像平时发语音那样一两句就好，越长对方等得越久；对方要你读长一点的内容时才写长，最多 300 字。只写能念出来的内容，不要表情符号、链接和动作描写"},"emotion":{"type":"string","description":"可选：说这句话时此刻的简短情绪感受（例如“被夸得有点不好意思又开心”），不超过 24 字"},"tone":{"type":"string","enum":["bright","warm","gentle","shy","teasing","sleepy","sad","annoyed","comforting","surprised"],"description":"可选：本次语气倾向"},"cue":{"type":"string","enum":["chuckle","sigh","yawn","sniff","cough","whisper"],"description":"可选：贴合当前情绪或状态的声音细节"}},"required":["text"]}`),
+			Description: "发一条说话的语音，每次最多一条。对方想听你的声音、让你读一段话，或者打招呼、道早晚安、喊人、安慰、撒娇、起哄这类说出来更有感觉的话时使用，不用等对方开口要；当前情况提示适合时也用。其余时候打字。开心时随口哼几声或用本音即兴清唱一两句原创短词时，可设置 performance 为 hum（≤24字）或 short_sing（≤40字）；唱完整带伴奏歌曲或翻唱必须用 mofu_sing。代码、链接和长篇内容念不出来，一律打字。发完这次就说完了，还有别的事要办就先办完再发。",
+			Parameters:  json.RawMessage(`{"type":"object","properties":{"text":{"type":"string","description":"要说出口或轻唱的话。普通说话一两句就好，最多 300 字；hum 最多 24 字；short_sing 最多 40 字。只写能念出来的内容，不要表情符号、链接和动作描写"},"performance":{"type":"string","enum":["speech","hum","short_sing"],"description":"可选：speech（默认正常说话）、hum（随口轻哼几声，≤24字）、short_sing（用自己原音即兴清唱一两句原创短词，≤40字；完整歌曲请用 mofu_sing）"},"emotion":{"type":"string","description":"可选：说这句话时此刻的简短情绪感受（例如“被夸得有点不好意思又开心”），不超过 24 字"},"tone":{"type":"string","enum":["bright","warm","gentle","shy","teasing","sleepy","sad","annoyed","comforting","surprised"],"description":"可选：本次语气倾向"},"cue":{"type":"string","enum":["chuckle","sigh","yawn","sniff","cough","whisper"],"description":"可选：贴合当前情绪或状态的声音细节"}},"required":["text"]}`),
 			Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var in struct {
-					Text    string `json:"text"`
-					Emotion string `json:"emotion"`
-					Tone    string `json:"tone"`
-					Cue     string `json:"cue"`
+					Text        string `json:"text"`
+					Performance string `json:"performance"`
+					Emotion     string `json:"emotion"`
+					Tone        string `json:"tone"`
+					Cue         string `json:"cue"`
 				}
 				text := ""
 				if json.Unmarshal(args, &in) == nil {
 					text = strings.TrimSpace(in.Text)
 				}
-				if n := len([]rune(text)); n == 0 || n > maxSpeech {
-					return "", failure("text 需要 1 到 300 字")
+				perf := strings.ToLower(strings.TrimSpace(in.Performance))
+				switch perf {
+				case "", "speech":
+					perf = ""
+					if n := len([]rune(text)); n == 0 || n > maxSpeech {
+						return "", failure("text 需要 1 到 300 字")
+					}
+				case "hum":
+					if n := len([]rune(text)); n == 0 || n > maxHum {
+						return "", failure("轻哼内容需要 1 到 24 字，完整歌曲请改用 mofu_sing")
+					}
+				case "short_sing":
+					if n := len([]rune(text)); n == 0 || n > maxShortSing {
+						return "", failure("短句清唱需要 1 到 40 字，完整歌曲请改用 mofu_sing")
+					}
+				default:
+					return "", failure("performance 只能是 speech、hum 或 short_sing")
 				}
 				if unspeakable.MatchString(text) {
 					return "", failure("代码和链接念不出来，改成打字发出去")
@@ -116,7 +167,7 @@ func (s *Service) Tools(ctx context.Context, t assistant.Scope) []assistant.Tool
 				if t.RecordEmotion != nil && (turn.Feeling != "" || turn.Tone != "" || turn.Cue != "") {
 					t.RecordEmotion(turn.Feeling, turn.Tone, turn.Cue)
 				}
-				return s.speak(ctx, t, text, turn, "")
+				return s.speak(ctx, t, text, turn, perf)
 			},
 		}))
 	}
@@ -148,6 +199,13 @@ func (s *Service) speak(ctx context.Context, t assistant.Scope, text string, tur
 	if settings.Blocked(text, config.Chat.BlockedWords) || settings.Blocked(cleanText, config.Chat.BlockedWords) {
 		return "", failure("内容含有不能发送的词")
 	}
+	// 轻量化哼唱/短句清唱先探测当前语音模型与语言是否支持，不支持时诚实反馈，绝不假装已经唱过。
+	if performance == "hum" || performance == "short_sing" {
+		lang := llm.DetectSpeechLanguage(cleanText, t.Lang)
+		if !s.Models.SupportsSpeechPerformance(ctx, performance, lang) {
+			return "", failure("当前语音模型或语言不支持轻量化哼唱或短句清唱；唱完整歌曲请改用 mofu_sing，否则如实说明现在唱不了")
+		}
+	}
 	release, ok, err := s.Quota.Reserve(ctx, t.SiteID, models.TaskSpeech, config.Limits.Voices, config.Today())
 	if err != nil {
 		return "", err
@@ -157,19 +215,27 @@ func (s *Service) speak(ctx context.Context, t assistant.Scope, text string, tur
 	}
 	defer release()
 	dir, trace := s.buildDirection(ctx, t, cleanText, turn, performance)
-	if s.OnTrace != nil {
-		s.OnTrace(trace)
-	}
+	private := t.Direct || (!t.Room && !t.Comments)
+	s.recordTrace(private, trace)
 	timbre := Of(t.Persona)
 	timbre.Direction = &dir
 	sound, err := s.Models.Speak(ctx, models.Call{Task: models.TaskSpeech, SiteID: t.SiteID}, cleanText, timbre)
 	if err != nil {
 		slog.Warn("合成语音失败", "site", t.SiteID, "error", err)
+		if performance == "hum" || performance == "short_sing" {
+			return "", &assistant.ToolError{Status: "error", Message: "这次没唱出来，不要假装已经唱过；可以改用 mofu_sing 或如实说明", Cause: err}
+		}
 		return "", &assistant.ToolError{Status: "error", Message: "现在说不出话，改成打字", Cause: err}
 	}
 	// 写入聊天记录与历史的正文始终是 cleanText，绝不泄漏任何音频控制标签。
 	t.AddVoice(cleanText, sound.MIME, sound.Data)
 	// 同时调用了别的工具时模型还会接着写。
+	if performance == "hum" {
+		return "哼唱语音会发出去。没有别的要说就只输出 [语音]，不要把词再打一遍", nil
+	}
+	if performance == "short_sing" {
+		return "清唱语音会发出去。没有别的要说就只输出 [语音]，不要把歌词再打一遍", nil
+	}
 	return "语音会发出去。没有别的要说就只输出 [语音]，不要把说过的话再打一遍", nil
 }
 

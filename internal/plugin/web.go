@@ -5,7 +5,6 @@ import (
 	"crypto/hmac"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"io/fs"
 	"os"
 	"path"
@@ -113,47 +112,34 @@ func (m *media) addressed(owner, base string, v any) any {
 	return v
 }
 
-// link 给出能打开应用的网址，交给正在处理的这次调用里的人。
+// link 给插件一个能打开应用的网址，归谁由正在处理的调用决定。
 func (m *Manager) link(ctx context.Context, i *instance, in plugin.HostLinkParams) (any, error) {
-	m.mu.Lock()
-	who, ok := m.calls[in.Call]
-	m.mu.Unlock()
-	if !ok || !strings.HasPrefix(in.Call, i.manifest.ID+"/") {
-		return nil, refuse("只能在处理命令、工具和钩子时取应用的网址")
-	}
-	address, err := m.address(ctx, i, in.UI, in.Route, who.scope, false)
-	if err != nil {
-		if _, ok := errors.AsType[*rpc.Error](err); !ok {
-			err = refuse("%s", err)
-		}
-		return nil, err
-	}
-	return plugin.HostLinkResult{URL: address}, nil
-}
-
-// errNoLink 表示写得没错，只是现在没有网址可以给。
-var errNoLink = errors.New("现在没有能打开应用的地址")
-
-// address 给出打开应用的网址，later 表示对方可能过很久才打开。应用不存在或位置写错时返回 rpc.Error。
-func (m *Manager) address(ctx context.Context, i *instance, name string, to plugin.Route, who plugin.Scope, later bool) (string, error) {
+	refuse := func(text string) error { return &rpc.Error{Code: rpc.CodeInvalidParams, Message: text} }
 	at := slices.IndexFunc(i.manifest.UI, func(u plugin.UIInfo) bool {
-		return u.ID == name && u.At == plugin.AtApp && u.Audience != plugin.ForAdmin
+		return u.ID == in.UI && u.At == plugin.AtApp && u.Audience != plugin.ForAdmin
 	})
 	if at < 0 {
-		return "", refuse("没有给用户、网站或聊天室看的应用 %s", name)
+		return nil, refuse("没有给用户、网站或聊天室看的应用 " + in.UI)
 	}
-	check := Screen{Route: to}
+	check := Screen{Route: in.Route}
 	if err := check.valid(); err != nil {
-		return "", refuse("%s", err)
+		return nil, refuse(err.Error())
 	}
 	m.mu.Lock()
+	who, ok := m.calls[in.Call]
 	closed := m.closed(i.manifest.ID, i.manifest.UI[at])
 	m.mu.Unlock()
 	switch {
+	case !ok || !strings.HasPrefix(in.Call, i.manifest.ID+"/"):
+		return nil, refuse("只能在处理命令、工具和钩子时取应用的网址")
 	case closed:
-		return "", errors.New("管理员没有开放这个应用")
+		return nil, refuse("管理员没有开放这个应用")
 	case m.Link == nil:
-		return "", errNoLink
+		return nil, refuse("现在没有能打开应用的地址")
 	}
-	return m.Link(ctx, i.manifest.ID, i.manifest.UI[at], check.Route, who, later)
+	address, err := m.Link(ctx, i.manifest.ID, i.manifest.UI[at], check.Route, who.scope)
+	if err != nil {
+		return nil, refuse(err.Error())
+	}
+	return plugin.HostLinkResult{URL: address}, nil
 }

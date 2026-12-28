@@ -32,7 +32,6 @@ type active struct {
 	name string
 	// manager 登记正在处理的调用，只用于需要归属的调用。
 	manager *Manager
-	of      *instance
 	*process
 }
 
@@ -43,7 +42,7 @@ func (m *Manager) available(s assistant.Scope) []active {
 	var out []active
 	for id, i := range m.items {
 		if i.process != nil && m.usable(i, s) {
-			out = append(out, active{id, chatName(i.manifest), m, i, i.process})
+			out = append(out, active{id, chatName(i.manifest), m, i.process})
 		}
 	}
 	slices.SortFunc(out, func(a, b active) int { return strings.Compare(a.id, b.id) })
@@ -94,7 +93,6 @@ func (a active) call(ctx context.Context, timeout time.Duration, method string, 
 func (a active) run(ctx context.Context, s assistant.Scope, method string, params func(plugin.Scope) any) (string, error) {
 	who, end := a.manager.beginCall(a.id, ScopeOf(s), s.MoodKey)
 	defer end()
-	a.manager.met(ctx, a.of, who)
 	var out plugin.Result
 	err := a.call(ctx, callTimeout, method, params(who), &out)
 	if err != nil {
@@ -179,12 +177,13 @@ func (m *Manager) Tools(_ context.Context, s assistant.Scope) []assistant.Tool {
 			})
 		}
 	}
+	out = append(out, m.notifyManageTool(s)...)
 	return out
 }
 
 // Commands 实现 assistant.Commander。
-func (m *Manager) Commands(ctx context.Context, s assistant.Scope) []assistant.Command {
-	out := m.notices(ctx, s)
+func (m *Manager) Commands(_ context.Context, s assistant.Scope) []assistant.Command {
+	var out []assistant.Command
 	for _, a := range m.available(s) {
 		for _, c := range a.caps.Commands {
 			if c.Admin && !isAdmin(s) {

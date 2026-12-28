@@ -112,7 +112,7 @@ func (s *Service) visit(ctx context.Context, r *running, account Account, in pro
 		address = s.Resume(Visitor{SiteID: account.SiteID, Owner: owner, Name: clip(in.Message.Sender.Name, 80), Account: account.ID}, payload)
 	}
 	if address == "" {
-		s.say(ctx, r, in, "这个链接过期了，发 /apps 可以重新打开")
+		s.say(ctx, r, in, "这个链接过期了，回群里再点一次吧")
 		return nil
 	}
 	s.say(ctx, r, in, "点下面打开。这个链接只给你用，10 分钟内有效，不要转发。", button{Text: "打开 ↗", URL: address})

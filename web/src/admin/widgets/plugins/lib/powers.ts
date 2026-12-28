@@ -19,14 +19,16 @@ const KNOWN: Record<string, Pick<Power, "icon" | "tone" | "title">> = {
 	models: { icon: "sparkle", tone: "lilac", title: "用你配置的模型" },
 	search: { icon: "search", tone: "sky", title: "查网站公开的内容" },
 	render: { icon: "image", tone: "lemon", title: "把网页画成图片" },
-	schedule: { icon: "clock", tone: "lemon", title: "到时间自己做事" },
-	notify: { icon: "bell", tone: "peach", title: "主动通知用过它的人和群" },
-	"rooms.read": { icon: "chat", tone: "pink", title: "看群里每个人说的话" },
 	uploads: { icon: "upload", tone: "sky", title: "收下上传的文件" },
 	"state.read": { icon: "info", tone: "sky", title: "查看其他插件的角色状态" },
 	"mood.read": { icon: "heart", tone: "pink", title: "查看机器人的当前心情" },
 	"mood.nudge": { icon: "sliders", tone: "peach", title: "温和地影响机器人的心情" },
 	"voice.direct": { icon: "volume", tone: "lilac", title: "调整语音的语气与演绎细节" },
+	"events.lifecycle": { icon: "bell", tone: "sky", title: "接收角色与插件的状态事件" },
+	"events.chat": { icon: "mail", tone: "peach", title: "接收聊天室的消息与回复事件" },
+	schedule: { icon: "clock", tone: "lemon", title: "在后台按计划定时运行任务" },
+	notify: { icon: "bell", tone: "pink", title: "向已绑定或订阅的对象发主动提醒" },
+	"service.call": { icon: "server", tone: "mint", title: "调用其他插件公开的服务" },
 };
 /** 没有写权限的插件能用的 */
 const BASICS: Permission[] = [{ id: "models" }, { id: "search" }, { id: "render" }];
@@ -34,8 +36,13 @@ const BASICS: Permission[] = [{ id: "models" }, { id: "search" }, { id: "render"
 const allowed = (p: Permission, language: Language): Power => {
 	// 后面可能还要接一句，插件写的句号去掉
 	const reason = said(language, p.reason, p.locales).replace(/[。.]$/, "");
+	const base =
+		KNOWN[p.id] ??
+		(p.id.startsWith("service.call:")
+			? { icon: "server", tone: "mint" as Tone, title: `调用插件 ${p.id.slice("service.call:".length)} 的服务` }
+			: { icon: "lock", tone: "off" as Tone, title: p.id });
 	return {
-		...(KNOWN[p.id] ?? { icon: "lock", tone: "off", title: p.id }),
+		...base,
 		id: p.id,
 		note: [reason, p.optional && "可以不给"].filter(Boolean).join("，") || undefined,
 		optional: p.optional,

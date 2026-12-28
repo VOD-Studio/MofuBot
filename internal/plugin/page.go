@@ -34,7 +34,7 @@ func (m *Manager) Page(ctx context.Context, id string, p plugin.PageParams) (plu
 		return plugin.Page{}, fmt.Errorf("%w: 插件没有这个页面", ErrInvalid)
 	}
 	m.mu.Lock()
-	running := active{id: id, name: i.manifest.Name, manager: m, of: i, process: i.process}
+	running := active{id: id, name: i.manifest.Name, process: i.process}
 	m.mu.Unlock()
 	if running.process == nil {
 		return plugin.Page{}, ErrSilent

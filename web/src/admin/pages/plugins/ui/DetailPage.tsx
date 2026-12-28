@@ -20,6 +20,7 @@ import { useOffers } from "#admin/widgets/plugins/lib/offers.ts";
 import { Access } from "#admin/widgets/plugins/ui/Access.tsx";
 import { Config } from "#admin/widgets/plugins/ui/Config.tsx";
 import { useInstall } from "#admin/widgets/plugins/ui/Consent.tsx";
+import { Diagnostics } from "#admin/widgets/plugins/ui/Diagnostics.tsx";
 import { Logs } from "#admin/widgets/plugins/ui/Logs.tsx";
 import { Setback } from "#admin/widgets/plugins/ui/Setback.tsx";
 import { Uninstall } from "#admin/widgets/plugins/ui/Uninstall.tsx";
@@ -93,6 +94,7 @@ function Detail({ plugin }: { plugin: Plugin }) {
 		access: { label: "权限", body: () => <Access plugin={plugin} /> },
 		usage: { label: "用法", body: () => <Usage plugin={plugin} /> },
 		versions: { label: "版本", body: () => <Versions plugin={plugin} offer={offer} onInstall={install} /> },
+		diagnostics: { label: "诊断", body: () => <Diagnostics id={id} /> },
 		logs: { label: "日志", body: () => <Logs id={id} /> },
 	};
 	const tab = chosen && Object.hasOwn(bodies, chosen) ? chosen : (Object.keys(bodies)[0] ?? "config");
@@ -155,7 +157,7 @@ function Detail({ plugin }: { plugin: Plugin }) {
 				</div>
 				{error && <Problem>{error}</Problem>}
 				<Setback plugin={plugin} offer={offer} onInstall={install} />
-				<div className="-ml-1">
+				<div className="md:-ml-1">
 					<Tabs
 						label={name}
 						value={tab}

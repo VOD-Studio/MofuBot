@@ -2,8 +2,8 @@ package plugintest_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/VOD-Studio/mofubot/sdk/plugin"
@@ -73,59 +73,6 @@ func TestScreen(t *testing.T) {
 	}
 }
 
-// 定时检查全部用户，提醒该看的人；导入在返回以后继续，写的仍是本人的数据。
-func TestTasks(t *testing.T) {
-	var host *plugin.Host
-	done := make(chan struct{})
-	p := &plugin.Plugin{
-		Init: func(_ context.Context, h *plugin.Host, _ plugin.InitializeParams) error { host = h; return nil },
-		Commands: []plugin.Command{{CommandInfo: plugin.CommandInfo{Name: "import"}, Run: func(ctx context.Context, _ string, _ plugin.Scope) (plugin.Result, error) {
-			return plugin.Result{Text: "开始导入"}, host.Background(ctx, func(ctx context.Context) {
-				defer close(done)
-				if err := watched.Put(ctx, host, "frieren", 5); err != nil {
-					t.Error(err)
-				}
-			})
-		}}},
-		Schedules: []plugin.Schedule{{ScheduleInfo: plugin.ScheduleInfo{ID: "remind", Every: 10}, Run: func(ctx context.Context) error {
-			list, _, err := watched.All(ctx, host, "")
-			for _, e := range list {
-				_, err = host.Notify(ctx, plugin.NotifyParams{StorageRef: plugin.StorageRef{Scope: plugin.PerUser, Owner: &e.Owner}, Text: "更新了"})
-			}
-			return err
-		}}},
-		OnMessage: func(ctx context.Context, s plugin.Scope, id string) error {
-			_, err := host.Notify(ctx, plugin.NotifyParams{StorageRef: plugin.StorageRef{Scope: plugin.PerRoom}, Text: s.Text + id})
-			return err
-		},
-		Health: func(context.Context) []plugin.Health { return []plugin.Health{{Name: "来源", OK: true}} },
-	}
-	var sent []string
-	s := plugintest.Start(t, p, plugintest.Options{Users: true, Notify: func(n plugin.NotifyParams) plugin.NotifyResult {
-		sent = append(sent, n.Owner.ID+" "+n.Text)
-		return plugin.NotifyResult{Sent: true}
-	}})
-	if out, err := s.Command(t.Context(), plugin.Scope{SiteID: "site", Speaker: "user:alice"}, "import", ""); err != nil || out.Text != "开始导入" {
-		t.Fatal(out, err)
-	}
-	<-done
-	if err := s.Schedule(t.Context(), "remind"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Message(t.Context(), plugin.Scope{SiteID: "site", Room: true, Owner: "room:r1", Speaker: "user:bob", Text: "早"}, "m1"); err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Join(sent, "|"); got != "user:alice 更新了|room:r1 早m1" {
-		t.Error(got)
-	}
-	if out, err := s.Health(t.Context()); err != nil || len(out) != 1 || !out[0].OK {
-		t.Error(out, err)
-	}
-	if c := s.Capabilities; len(c.Schedules) != 1 || len(c.Events) != 1 || !c.Health {
-		t.Errorf("%+v", c)
-	}
-}
-
 func TestBehaviorHooks(t *testing.T) {
 	factor := 0.5
 	var afterReply string
@@ -180,5 +127,92 @@ func TestBehaviorHooks(t *testing.T) {
 	va, err := s.Voice(t.Context(), plugin.VoiceParams{Scope: who, Text: "你怎么才回来呀", Language: "zh"})
 	if err != nil || va.VocalState != "轻微鼻音:zh" || len(va.Emphasis) != 1 || len(va.Events) != 1 || va.Events[0].Kind != plugin.VoiceEventSniff {
 		t.Fatalf("Voice 失败：%+v %v", va, err)
+	}
+}
+
+func TestAutomationProtocol(t *testing.T) {
+	var gotEvent plugin.Event
+	var gotSchedule plugin.ScheduleFireParams
+	p := &plugin.Plugin{
+		Events: []string{plugin.EventCharacterWoken},
+		OnEvent: func(_ context.Context, e plugin.Event) error {
+			gotEvent = e
+			return nil
+		},
+		OnSchedule: func(_ context.Context, in plugin.ScheduleFireParams) error {
+			gotSchedule = in
+			return nil
+		},
+		Services: []plugin.Service{{
+			ServiceInfo: plugin.ServiceInfo{Name: "get_status", Description: "return status"},
+			Run: func(_ context.Context, caller string, params json.RawMessage, _ plugin.Scope) (any, error) {
+				var req struct {
+					Key string `json:"key"`
+				}
+				_ = json.Unmarshal(params, &req)
+				return map[string]string{"caller": caller, "key": req.Key, "value": "warm"}, nil
+			},
+		}},
+	}
+	s := plugintest.Start(t, p, plugintest.Options{})
+	if len(s.Capabilities.Events) != 1 || s.Capabilities.Events[0] != plugin.EventCharacterWoken {
+		t.Fatalf("事件能力未声明：%+v", s.Capabilities.Events)
+	}
+	if len(s.Capabilities.Services) != 1 || s.Capabilities.Services[0].Name != "get_status" {
+		t.Fatalf("服务能力未声明：%+v", s.Capabilities.Services)
+	}
+	who := plugin.Scope{SiteID: "s1", PersonaID: "p1", Room: true, RoomID: "r1"}
+	if err := s.DeliverEvent(t.Context(), plugin.Event{Name: plugin.EventCharacterWoken, Scope: who, At: 100}); err != nil {
+		t.Fatalf("DeliverEvent 失败：%v", err)
+	}
+	if gotEvent.Name != plugin.EventCharacterWoken || gotEvent.Scope.PersonaID != "p1" {
+		t.Fatalf("事件内容不符：%+v", gotEvent)
+	}
+	if err := s.FireSchedule(t.Context(), plugin.ScheduleFireParams{ID: "daily", Scope: who, Payload: json.RawMessage(`{"x":1}`), FiredAt: 200}); err != nil {
+		t.Fatalf("FireSchedule 失败：%v", err)
+	}
+	if gotSchedule.ID != "daily" || string(gotSchedule.Payload) != `{"x":1}` {
+		t.Fatalf("定时任务参数不符：%+v", gotSchedule)
+	}
+	var res map[string]string
+	if err := s.CallService(t.Context(), "caller-a", who, "get_status", map[string]string{"key": "temp"}, &res); err != nil {
+		t.Fatalf("CallService 失败：%v", err)
+	}
+	if res["caller"] != "caller-a" || res["key"] != "temp" || res["value"] != "warm" {
+		t.Fatalf("服务返回值不符：%+v", res)
+	}
+	if err := s.CallService(t.Context(), "caller-a", who, "missing", nil, &res); !errors.Is(err, plugin.ErrServiceUnavailable) {
+		t.Fatalf("未知方法应返回 ErrServiceUnavailable，实际为：%v", err)
+	}
+}
+
+// 导入在返回以后继续，写的仍是本人的数据，做完就收回；数据来源的检查能直接执行。
+func TestBackground(t *testing.T) {
+	var host *plugin.Host
+	done := make(chan context.Context, 1)
+	p := &plugin.Plugin{
+		Init: func(_ context.Context, h *plugin.Host, _ plugin.InitializeParams) error { host = h; return nil },
+		Commands: []plugin.Command{{CommandInfo: plugin.CommandInfo{Name: "import"}, Run: func(ctx context.Context, _ string, _ plugin.Scope) (plugin.Result, error) {
+			return plugin.Result{Text: "开始导入"}, host.Background(ctx, func(ctx context.Context) {
+				if err := watched.Put(ctx, host, "frieren", 5); err != nil {
+					t.Error(err)
+				}
+				done <- ctx
+			})
+		}}},
+		Health: func(context.Context) []plugin.Health { return []plugin.Health{{Name: "来源", OK: true}} },
+	}
+	s := plugintest.Start(t, p, plugintest.Options{Users: true})
+	if out, err := s.Command(t.Context(), plugin.Scope{SiteID: "site", Speaker: "user:alice"}, "import", ""); err != nil || out.Text != "开始导入" {
+		t.Fatal(out, err)
+	}
+	ctx := <-done
+	list, _, err := watched.All(t.Context(), host, "")
+	if err != nil || len(list) != 1 || list[0].Owner.ID != "user:alice" {
+		t.Error(list, err)
+	}
+	<-ctx.Done()
+	if out, err := s.Health(t.Context()); err != nil || len(out) != 1 || !out[0].OK || !s.Capabilities.Health {
+		t.Error(out, err)
 	}
 }
