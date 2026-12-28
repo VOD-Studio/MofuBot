@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { updateConnections } from "#admin/entities/connection/api/settings.ts";
 import type { Connections, McpServer, WebAccess } from "#admin/entities/connection/model/types.ts";
 import type { Site } from "#admin/entities/site/model/types.ts";
-import { amend, change, useData } from "#admin/shared/api/query.ts";
+import { useData } from "#admin/shared/api/query.ts";
 import { idFrom } from "#admin/shared/lib/pairs.ts";
 import { Button, Mini } from "#admin/shared/ui/button.tsx";
 import { Dialog } from "#admin/shared/ui/dialog.tsx";
@@ -21,14 +22,16 @@ export function ToolsTab() {
 		return waiting && 3000;
 	});
 	const { sites } = useData<{ sites: Site[] }>("sites");
-	const [editing, setEditing] = useState<{ form: Form; index: number } | null>(null);
+	const [editing, setEditing] = useState<Form | null>(null);
 	const [web, setWeb] = useState<WebAccess | null>(null);
 	const { settings } = data;
-	const save = (patch: Partial<Connections["settings"]>) => change("PUT", "connections", { ...settings, ...patch });
-	const flip = (patch: Partial<WebAccess>) =>
-		amend<Connections>("connections", ({ settings: now }) => ({ ...now, web: { ...now.web, ...patch } }));
-	const saveServer = (index: number, value: McpServer | null) =>
-		save({ servers: settings.servers.toSpliced(index, 1, ...(value ? [value] : [])) });
+	const flip = (patch: Partial<WebAccess>) => updateConnections(({ web }) => ({ web: { ...web, ...patch } }));
+	const saveServer = (id: string, value: McpServer | null) =>
+		updateConnections(({ servers }) => ({
+			servers: value
+				? servers.map((server) => (server.id === id ? value : server))
+				: servers.filter((server) => server.id !== id),
+		}));
 	return (
 		<>
 			<Columns className="lg:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_28rem]">
@@ -37,7 +40,7 @@ export function ToolsTab() {
 					<FilesCard sites={sites} />
 					{settings.servers.length > 0 && (
 						<ul aria-label="MCP 服务" className="flex flex-col gap-3">
-							{settings.servers.map((s, i) => {
+							{settings.servers.map((s) => {
 								const status = data.status.find((v) => v.id === s.id);
 								const state = !s.enabled
 									? "已停用"
@@ -58,7 +61,7 @@ export function ToolsTab() {
 												<Tag tone={!s.enabled ? "paper" : status?.connected ? "mint" : status?.error ? "pink" : "lemon"}>
 													{state}
 												</Tag>
-												<Mini icon="edit" label={`设置 ${s.name}`} onClick={() => setEditing({ form: formOf(s), index: i })} />
+												<Mini icon="edit" label={`设置 ${s.name}`} onClick={() => setEditing(formOf(s))} />
 											</>
 										}
 									>
@@ -73,39 +76,47 @@ export function ToolsTab() {
 					<AddServer
 						sites={sites}
 						onAdd={(form) =>
-							save({
+							updateConnections(({ servers }) => ({
 								servers: [
-									...settings.servers,
+									...servers,
 									{
 										...serverOf(form),
 										id:
 											form.value.id ||
 											idFrom(
 												form.value.name,
-												settings.servers.map((s) => s.id),
+												servers.map((s) => s.id),
 												"mcp",
 											),
 									},
 								],
-							})
+							}))
 						}
 					/>
 				</Column>
 			</Columns>
-			{web && <WebDialog value={web} data={data} sites={sites} onClose={() => setWeb(null)} onSave={(web) => save({ web })} />}
+			{web && (
+				<WebDialog
+					value={web}
+					data={data}
+					sites={sites}
+					onClose={() => setWeb(null)}
+					onSave={(web) => updateConnections(() => ({ web }))}
+				/>
+			)}
 			{editing && (
 				<Dialog
-					title={editing.form.value.name}
+					title={editing.value.name}
 					onClose={() => setEditing(null)}
-					onSave={() => saveServer(editing.index, serverOf(editing.form))}
+					onSave={() => saveServer(editing.value.id, serverOf(editing))}
 					actions={
 						<Button
 							kind="danger"
 							icon="trash"
 							label="删除"
-							confirm={`删除“${editing.form.value.name}”？`}
+							confirm={`删除“${editing.value.name}”？`}
 							onClick={async () => {
-								await saveServer(editing.index, null);
+								await saveServer(editing.value.id, null);
 								setEditing(null);
 							}}
 						/>
@@ -113,12 +124,10 @@ export function ToolsTab() {
 				>
 					<Check
 						label="启用"
-						value={editing.form.value.enabled}
-						onChange={(enabled) =>
-							setEditing({ ...editing, form: { ...editing.form, value: { ...editing.form.value, enabled } } })
-						}
+						value={editing.value.enabled}
+						onChange={(enabled) => setEditing({ ...editing, value: { ...editing.value, enabled } })}
 					/>
-					<ServerFields sites={sites} form={editing.form} onChange={(form) => setEditing({ ...editing, form })} />
+					<ServerFields sites={sites} form={editing} onChange={setEditing} />
 				</Dialog>
 			)}
 		</>

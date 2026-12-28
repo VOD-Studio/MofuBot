@@ -1,8 +1,9 @@
 import { Suspense, useState } from "react";
 import { AudienceFields } from "#admin/entities/audience/ui/AudienceFields.tsx";
+import { updateConnections } from "#admin/entities/connection/api/settings.ts";
 import type { Connections, ExternalAgent } from "#admin/entities/connection/model/types.ts";
 import type { Site } from "#admin/entities/site/model/types.ts";
-import { amend, useData } from "#admin/shared/api/query.ts";
+import { useData } from "#admin/shared/api/query.ts";
 import { lines } from "#admin/shared/lib/lines.ts";
 import { idFrom, pairs } from "#admin/shared/lib/pairs.ts";
 import { useAction } from "#admin/shared/ui/action.ts";
@@ -61,8 +62,7 @@ export function AgentsTab() {
 	const { sites } = useData<{ sites: Site[] }>("sites");
 	const { agents } = settings;
 	const [editing, setEditing] = useState<{ form: Form; index: number } | null>(null);
-	const save = (edit: (now: ExternalAgent[]) => ExternalAgent[]) =>
-		amend<Connections>("connections", ({ settings: now }) => ({ ...now, agents: edit(now.agents) }));
+	const save = (edit: (now: ExternalAgent[]) => ExternalAgent[]) => updateConnections(({ agents }) => ({ agents: edit(agents) }));
 	const add = (form: Form) =>
 		save((now) => {
 			const value = agentOf(form);

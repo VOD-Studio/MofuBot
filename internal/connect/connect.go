@@ -35,6 +35,7 @@ type Settings struct {
 	Web     Web      `json:"web"`
 	Servers []Server `json:"servers"`
 	Agents  []Agent  `json:"agents"`
+	Skills  []Skill  `json:"skills"`
 }
 
 // Web 是联网能力的设置。
@@ -110,7 +111,10 @@ func New(db *store.DB, box *secret.Box) *Service {
 
 // defaults 默认就能联网，不需要填写密钥。
 func defaults() Settings {
-	return Settings{Web: Web{Audience: assistant.Audience{Access: assistant.AccessAll, Sites: []string{}}, Read: true, Search: searchAuto}, Servers: []Server{}, Agents: []Agent{}}
+	return Settings{
+		Web:     Web{Audience: assistant.Audience{Access: assistant.AccessAll, Sites: []string{}}, Read: true, Search: searchAuto},
+		Servers: []Server{}, Agents: []Agent{}, Skills: []Skill{personaSkill},
+	}
 }
 
 // Open 读取设置并开始连接。
@@ -129,6 +133,9 @@ func (s *Service) Open(ctx context.Context) error {
 	}
 	v := defaults()
 	if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		return err
+	}
+	if v.Skills, err = prepareSkills(v.Skills); err != nil {
 		return err
 	}
 	if v.Web.Search == "exa" && v.Web.APIKey == "" && v.Web.BaseURL == "" {
@@ -237,6 +244,11 @@ func (s *Service) Settings() Settings {
 	for i := range v.Servers {
 		v.Servers[i].Headers, v.Servers[i].Env = hide(v.Servers[i].Headers), hide(v.Servers[i].Env)
 	}
+	v.Skills = slices.Clone(v.Skills)
+	for i := range v.Skills {
+		a := &v.Skills[i].Audience
+		a.Sites, a.People, a.Rooms = slices.Clone(a.Sites), slices.Clone(a.People), slices.Clone(a.Rooms)
+	}
 	v.Agents = append([]Agent{}, v.Agents...)
 	for i := range v.Agents {
 		v.Agents[i].Headers, v.Agents[i].Env = hide(v.Agents[i].Headers), hide(v.Agents[i].Env)
@@ -272,6 +284,14 @@ func (s *Service) Save(ctx context.Context, v Settings) (Settings, error) {
 	s.mu.Lock()
 	old := s.settings
 	s.mu.Unlock()
+	if v.Skills == nil {
+		v.Skills = old.Skills // 旧客户端只更新外部连接
+	} else {
+		var err error
+		if v.Skills, err = prepareSkills(v.Skills); err != nil {
+			return v, err
+		}
+	}
 	if v.Web.APIKey == keep {
 		v.Web.APIKey = old.Web.APIKey
 	}
@@ -331,15 +351,43 @@ func (s *Service) Save(ctx context.Context, v Settings) (Settings, error) {
 			}
 		}
 	}
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return v, err
-	}
-	if err := s.db.SetSetting(ctx, settingKey, s.box.Seal(string(raw))); err != nil {
+	if err := s.persist(ctx, v); err != nil {
 		return v, err
 	}
 	s.apply(v)
 	return s.Settings(), nil
+}
+
+// SaveSkills 只替换技能，不把浏览器里的旧连接写回，也不重新试连外部服务。
+func (s *Service) SaveSkills(ctx context.Context, list []Skill) error {
+	if list == nil {
+		return ErrInvalid
+	}
+	prepared, err := prepareSkills(list)
+	if err != nil {
+		return err
+	}
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	s.mu.Lock()
+	v := s.settings
+	s.mu.Unlock()
+	v.Skills = prepared
+	if err := s.persist(ctx, v); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.settings.Skills = prepared
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Service) persist(ctx context.Context, v Settings) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return s.db.SetSetting(ctx, settingKey, s.box.Seal(string(raw)))
 }
 
 // Status 返回各 MCP 服务的连接情况。
@@ -373,6 +421,9 @@ func (s *Service) Tools(_ context.Context, scope assistant.Scope) []assistant.To
 		if c := s.servers[v.ID]; c != nil && v.Allows(scope) {
 			out = append(out, c.list(v.Name)...)
 		}
+	}
+	if tool, ok := s.skillTool(scope); ok {
+		out = append(out, tool)
 	}
 	return append(out, s.agentTools(scope)...)
 }

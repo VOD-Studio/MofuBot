@@ -20,6 +20,7 @@ export const MORE = {
 			models: { label: "模型", icon: "model" },
 			tools: { label: "联网与工具", icon: "web" },
 			agents: { label: "智能体", icon: "program" },
+			guides: { label: "技能", icon: "doc" },
 			plugins: { label: "插件", icon: "plugin" },
 		},
 	},

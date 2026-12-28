@@ -60,10 +60,21 @@ export const reset = () => {
 
 let last: Promise<unknown> = Promise.resolve();
 /**
- * 重新读取 path，改一处再整份保存到 to，省略时存回原处。依次执行，连着改几处、或者其他标签页也在改时不会互相覆盖
+ * 依次执行：每次先读取 path 的当前值，改一处，再整份保存到 to，省略时存回原处
+ * cacheResponse 用于读取和保存接口的返回形状一致时，直接使用保存结果
  */
-export function amend<T>(path: string, edit: (now: T) => unknown, to = path) {
-	const run = async () => change("PUT", to, edit(await api<T>("GET", path)));
+export function amend<T>(path: string, edit: (now: T) => unknown, target: string | { to?: string; cacheResponse: true } = path) {
+	const run = async () => {
+		const body = edit(await api<T>("GET", path));
+		if (typeof target === "string") return change("PUT", target, body);
+		// 写入接口回送的完整数据直接覆盖旧缓存，包括服务端规范化过的值。
+		const result = await api<T>("PUT", target.to ?? path, body);
+		const queryKey = [path];
+		await queryClient.cancelQueries({ queryKey, exact: true });
+		queryClient.setQueryData(queryKey, result);
+		await queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== path });
+		return result;
+	};
 	const next = last.then(run, run);
 	last = next;
 	return next;
