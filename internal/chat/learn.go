@@ -27,12 +27,12 @@ const (
 	maxLearnedUse = 6
 )
 
-// Learned 是从聊天里学到的一条说法或一个词。
+// Learned 是待审核的一条说法、词语或人格教学。
 type Learned struct {
 	ID       string `json:"id"`
 	RoomID   string `json:"room_id"`
 	RoomName string `json:"room_name"`
-	// Kind 为 expression 或 term。
+	// Kind 为 expression、term 或 lesson。
 	Kind string `json:"kind"`
 	// Subject 是使用的情境，或者词语本身。
 	Subject string `json:"subject"`
@@ -42,6 +42,13 @@ type Learned struct {
 	Status    string    `json:"status"`
 	Seen      int       `json:"seen"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// 审核时可以定位来源消息，历史到期后不另留一份发言人资料。
+	Source      string `json:"source,omitempty"`
+	MessageID   string `json:"message_id,omitempty"`
+	Author      string `json:"author,omitempty"`
+	Scope       string `json:"scope,omitempty"`
+	PersonaID   string `json:"persona_id,omitempty"`
+	PersonaName string `json:"persona_name,omitempty"`
 }
 
 const learnPrompt = `
@@ -163,15 +170,29 @@ func scanLearned(r *sql.Rows) (v Learned, err error) {
 const learnedQuery = `SELECT l.id, l.room_id, COALESCE(r.name, ''), l.kind, l.subject, l.content, l.status, l.seen, l.updated_at
 	FROM learned l LEFT JOIN chat_rooms r ON r.site_id = l.site_id AND r.id = l.room_id WHERE l.site_id = ? `
 
-// Learned 列出学到的内容，常见的在前。
+// Learned 列出待审核的人格教学和学到的说法与词语。
 func (s *Service) Learned(ctx context.Context, siteID string) ([]Learned, error) {
-	return store.Query(ctx, s.DB.Read, scanLearned, learnedQuery+`ORDER BY l.seen DESC, l.updated_at DESC LIMIT 1000`, siteID)
+	lessons, err := s.lessonsForReview(ctx, siteID)
+	if err != nil {
+		return nil, err
+	}
+	list, err := store.Query(ctx, s.DB.Read, scanLearned, learnedQuery+`ORDER BY l.seen DESC, l.updated_at DESC LIMIT 1000`, siteID)
+	if err != nil {
+		return nil, err
+	}
+	return append(lessons, list...), nil
 }
 
 // SaveLearned 修改内容或审核状态。
 func (s *Service) SaveLearned(ctx context.Context, siteID string, v Learned) (*Learned, error) {
+	if !slices.Contains([]string{"pending", "approved", "rejected"}, v.Status) {
+		return nil, ErrInvalid
+	}
+	if isLesson(v.ID) {
+		return s.saveLesson(ctx, siteID, v)
+	}
 	v.Subject, v.Content = strings.TrimSpace(v.Subject), strings.TrimSpace(v.Content)
-	if v.Subject == "" || v.Content == "" || utf8.RuneCountInString(v.Subject) > 100 || utf8.RuneCountInString(v.Content) > 200 || !slices.Contains([]string{"pending", "approved", "rejected"}, v.Status) {
+	if v.Subject == "" || v.Content == "" || utf8.RuneCountInString(v.Subject) > 100 || utf8.RuneCountInString(v.Content) > 200 {
 		return nil, ErrInvalid
 	}
 	return &v, store.MustAffect(s.DB.Write.ExecContext(ctx, `UPDATE learned SET subject = ?, content = ?, status = ?, updated_at = ? WHERE site_id = ? AND id = ?`,
@@ -180,6 +201,9 @@ func (s *Service) SaveLearned(ctx context.Context, siteID string, v Learned) (*L
 
 // DeleteLearned 删除一条学到的内容。以后还可能再次学到，不想再用时应当拒绝它。
 func (s *Service) DeleteLearned(ctx context.Context, siteID, id string) error {
+	if isLesson(id) {
+		return store.MustAffect(s.DB.Write.ExecContext(ctx, `DELETE FROM persona_lessons WHERE site_id = ? AND id = ?`, siteID, id))
+	}
 	return store.MustAffect(s.DB.Write.ExecContext(ctx, `DELETE FROM learned WHERE site_id = ? AND id = ?`, siteID, id))
 }
 

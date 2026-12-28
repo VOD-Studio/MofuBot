@@ -1,13 +1,20 @@
-export interface Learned {
+interface ReviewItem {
 	id: string;
 	room_id: string;
 	room_name: string;
-	kind: "expression" | "term";
-	subject: string;
 	content: string;
 	status: "pending" | "approved" | "rejected";
-	seen: number;
 }
+export interface Lesson extends ReviewItem {
+	kind: "lesson";
+	source: "group_command";
+	message_id: string;
+	author?: string;
+	scope: "room" | "persona";
+	persona_id: string;
+	persona_name: string;
+}
+export type Learned = Lesson | (ReviewItem & { kind: "expression" | "term"; subject: string; seen: number });
 /** 聊天室里记住的一件事，person 为空表示大家共同的事。 */
 export interface RoomMemory {
 	id: string;

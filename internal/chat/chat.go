@@ -368,16 +368,18 @@ func (s *Service) ReceiveFull(ctx context.Context, current *site.Site, in protoc
 	}
 	// 转发的内容只用来理解，里面的名字和命令不算在叫它。
 	own := m.Text
-	m = withForward(m)
+	if _, teaching := teachingCommand(own); !teaching {
+		m = withForward(m)
+	}
 	ref := plugin.RoomRef{SiteID: current.ID, RoomID: in.Room.ID}
 	if full != nil && !in.Room.Comments {
 		s.identify(ctx, ref, full)
 	}
-	fresh, toSelf, err := s.save(ctx, current.ID, in.Room, m, detailsOf(full))
+	edited := full != nil && full.Edited
+	fresh, toSelf, err := s.save(ctx, current.ID, in.Room, m, full)
 	if err != nil {
 		return err
 	}
-	edited := full != nil && full.Edited
 	if !fresh && !edited {
 		return nil // 重复提交的消息只更新内容
 	}
@@ -410,7 +412,7 @@ func (s *Service) ReceiveFull(ctx context.Context, current *site.Site, in protoc
 		if s.Watcher != nil && !room.Comments && !full.Sender.Self && s.Watcher.Watch(ctx, evScope, *full) {
 			return nil
 		}
-		if edited {
+		if edited || s.teach(ctx, current, *room, p, config.Chat, in.Message) {
 			return nil
 		}
 		evData := map[string]any{"message_id": m.ID, "automated": m.Sender.Automated, "mentioned": m.Mentioned || toSelf}
@@ -707,8 +709,11 @@ func (s *Service) extended(ctx context.Context, current *site.Site, room Room, p
 	}
 	picture := ""
 	var files []protocol.ChatFile
-	scope := assistant.Scope{SiteID: current.ID, Owner: "room:" + room.ID, Persona: p, Text: m.Text, Room: true, RoomID: room.ID, Admin: m.Sender.Admin, Speaker: s.speaker(ctx, room.ID, m.Sender.ID, m.Sender.Name), Message: full,
-		SetSticker: func(path string, _ *assistant.Source) { picture = path }}
+	scope := assistant.Scope{
+		SiteID: current.ID, Owner: "room:" + room.ID, Persona: p, Text: m.Text, Room: true, RoomID: room.ID, Admin: m.Sender.Admin, Speaker: s.speaker(ctx, room.ID, m.Sender.ID, m.Sender.Name),
+		Direct: room.Direct, Comments: room.Comments, Message: full,
+		SetSticker: func(path string, _ *assistant.Source) { picture = path },
+	}
 	if reach.Files {
 		scope.AddFile = func(_ context.Context, name, mime string, data []byte) error {
 			if len(data) == 0 || len(data) > protocol.MaxFileSize {
@@ -732,7 +737,7 @@ func (s *Service) extended(ctx context.Context, current *site.Site, room Room, p
 		idle := s.typing(ctx, current.ID, room.ID)
 		text, err := commands[i].Run(ctx, strings.TrimSpace(match[2]))
 		if commands[i].Name == assistant.HelpCommand {
-			list := append(slices.Clone(controls), commands...)
+			list := append(roomControls(scope), commands...)
 			for i := range list {
 				list[i].Mention = list[i].Mention && !room.Direct
 			}

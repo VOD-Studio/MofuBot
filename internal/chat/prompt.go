@@ -182,6 +182,9 @@ func (s *Service) consider(ctx context.Context, current *site.Site, r Room, p pe
 	feeling := s.Assistant.Moods.Line(ctx, s.moodKey(ctx, current.ID, r, p), p)
 	system := assistant.ParticipationPrompt(p) + "\n<场景>\n" + config.Prompt(settings.PromptConsider, ConsiderRules) + considerFormat
 	extra := feeling
+	if note := s.lessonNote(ctx, current.ID, r.ID, p.ID); note != "" {
+		extra += "\n" + note
+	}
 	if len(behaviorNotes) > 0 {
 		if extra != "" {
 			extra += "\n"

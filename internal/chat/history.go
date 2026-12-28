@@ -205,7 +205,16 @@ func (s *Service) Tools(ctx context.Context, t assistant.Scope) []assistant.Tool
 }
 
 // Context 实现 assistant.Extension。
-func (s *Service) Context(context.Context, assistant.Scope) string { return "" }
+func (s *Service) Context(ctx context.Context, t assistant.Scope) string {
+	roomID := t.RoomID
+	if strings.HasPrefix(roomID, ExternalPrefix) {
+		return ""
+	}
+	if t.Direct || t.Comments {
+		roomID = ""
+	}
+	return s.lessonNote(ctx, t.SiteID, roomID, t.Persona.ID)
+}
 
 // After 实现 assistant.Extension。
 func (s *Service) After(context.Context, assistant.Scope, string) {}
