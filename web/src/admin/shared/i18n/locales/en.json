@@ -106,6 +106,7 @@
 		"来源：{0}": "Source: {0}",
 		"人设：{0} · 适用范围：{1}": "Persona: {0} · Applies to: {1}",
 		"消息：{0}": "Message: {0}",
+		"只和{0}在这里的约定": "Only with {0} in this room",
 		"聊天室": "Chat rooms",
 		"记住的事和说法": "Memories and phrases",
 		"还没有加入聊天室": "Not in any chat room yet",
@@ -1963,6 +1964,7 @@
 		"这不是 MofuBot 后台的主题文件": "This isn't a MofuBot admin theme file"
 	},
 	"server": {
+		"相处约定需要本人这次说的原话": "Use the user’s exact words from this message for an interaction preference",
 		"观察习惯最多 1000 字": "What it notices can be at most 1,000 characters.",
 		"幽默与创意、熟悉过程各最多 500 字": "The “Humor and creativity” and “Getting to know people” fields have a 500-character limit each.",
 		"群聊参与的每一项最多 500 字": "Each group chat participation field can be at most 500 characters.",

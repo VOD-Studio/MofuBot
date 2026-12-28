@@ -55,6 +55,8 @@ type Message struct {
 	Quote     string
 	SentAt    time.Time
 	Mentioned bool
+	// 只用本人当时直接找的角色，不凭名字倒推。编辑、遗忘后为空。
+	addressedPersona string
 }
 
 func scanRoom(r *sql.Rows) (v Room, err error) {
@@ -122,18 +124,21 @@ func (s *Service) pause(ctx context.Context, siteID, id string, until time.Time)
 	return err
 }
 
-func (s *Service) save(ctx context.Context, siteID string, room protocol.ChatRoom, m protocol.ChatMessage, full *plugin.ChatMessage) (fresh, toSelf bool, err error) {
+func (s *Service) save(ctx context.Context, siteID string, room protocol.ChatRoom, m protocol.ChatMessage, personaID string, full *plugin.ChatMessage) (fresh, toSelf bool, err error) {
 	var teaching string
 	if _, command := teachingCommand(m.Text); command {
 		teaching = teachingFingerprint(m)
 		// 平台详情里也有一份原文，不能从插件的历史接口读回教学命令。
-		m.Text, m.ReplyTo, m.Quote, full = "", "", nil, nil
+		m.Text, m.ReplyTo, m.Quote, personaID, full = "", "", nil, "", nil
 	}
 	err = s.DB.Tx(ctx, func(tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM chat_messages WHERE site_id = ?1 AND room_id = ?2 AND id = ?3)
 			AND NOT EXISTS (SELECT 1 FROM persona_lessons WHERE site_id = ?1 AND room_id = ?2 AND message_id = ?3),
 			EXISTS (SELECT 1 FROM chat_messages WHERE site_id = ?1 AND room_id = ?2 AND id = ?4 AND self = 1)`, siteID, room.ID, m.ID, m.ReplyTo).Scan(&fresh, &toSelf); err != nil {
 			return err
+		}
+		if !room.Direct && !m.Mentioned && !toSelf {
+			personaID = ""
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO chat_rooms (site_id, id, name, direct, comments, listen, active_at) VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (site_id, id) DO UPDATE SET name = COALESCE(NULLIF(excluded.name, ''), name), direct = excluded.direct, comments = excluded.comments, active_at = excluded.active_at`, siteID, room.ID, room.Name, room.Direct, room.Comments, !room.Direct && !room.Comments, time.Now().Unix()); err != nil {
@@ -163,10 +168,12 @@ func (s *Service) save(ctx context.Context, siteID string, room protocol.ChatRoo
 				full = &redacted
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO chat_messages (site_id, room_id, id, sender_id, sender_name, automated, self, admin, text, reply_to, quote, sent_at, teaching_source, details)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (site_id, room_id, id) DO UPDATE SET text = excluded.text, details = excluded.details, teaching_source = excluded.teaching_source`,
-			siteID, room.ID, m.ID, m.Sender.ID, m.Sender.Name, m.Sender.Automated, m.Sender.Self, m.Sender.Admin, m.Text, m.ReplyTo, quote, m.SentAt.Unix(), teaching, detailsOf(full)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO chat_messages (site_id, room_id, id, sender_id, sender_name, automated, self, admin, text, reply_to, quote, sent_at, teaching_source, addressed_persona, details)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+				CASE WHEN ?14 <> '' AND (SELECT remember FROM chat_rooms WHERE site_id = ?1 AND id = ?2) THEN ?14 ELSE '' END, ?15)
+			ON CONFLICT (site_id, room_id, id) DO UPDATE SET text = excluded.text, details = excluded.details, teaching_source = excluded.teaching_source,
+				addressed_persona = CASE WHEN text = excluded.text AND teaching_source = excluded.teaching_source THEN addressed_persona ELSE '' END`,
+			siteID, room.ID, m.ID, m.Sender.ID, m.Sender.Name, m.Sender.Automated, m.Sender.Self, m.Sender.Admin, m.Text, m.ReplyTo, quote, m.SentAt.Unix(), teaching, personaID, detailsOf(full)); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM chat_messages WHERE site_id = ? AND room_id = ? AND seq <= (SELECT seq FROM chat_messages WHERE site_id = ? AND room_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)`, siteID, room.ID, siteID, room.ID, keepMessages)
@@ -233,7 +240,7 @@ func quoted(q *protocol.ChatQuote) string {
 func (s *Service) recent(ctx context.Context, siteID, roomID string, limit int) ([]Message, error) {
 	list, err := store.Query(ctx, s.DB.Read, func(r *sql.Rows) (m Message, err error) {
 		var sent int64
-		err = r.Scan(&m.Seq, &m.ID, &m.Sender.ID, &m.Sender.Name, &m.Sender.Automated, &m.Sender.Self, &m.Sender.Admin, &m.Text, &m.Images, &m.Files, &m.ReplyTo, &m.Quote, &sent)
+		err = r.Scan(&m.Seq, &m.ID, &m.Sender.ID, &m.Sender.Name, &m.Sender.Automated, &m.Sender.Self, &m.Sender.Admin, &m.Text, &m.Images, &m.Files, &m.ReplyTo, &m.Quote, &sent, &m.addressedPersona)
 		m.SentAt = time.Unix(sent, 0)
 		return m, err
 	}, `SELECT seq, id, sender_id, sender_name, automated, self, admin, text, images, files, reply_to,
@@ -241,7 +248,11 @@ func (s *Service) recent(ctx context.Context, siteID, roomID string, limit int) 
 			(CASE WHEN q.self THEN '你' ELSE q.sender_name END) || '：' || q.text ||
 			CASE WHEN q.images = '' THEN '' ELSE '［图片：' || q.images || '］' END ||
 			CASE WHEN q.files = '' THEN '' ELSE '［文件：' || q.files || '］' END END
-			FROM chat_messages q WHERE q.site_id = m.site_id AND q.room_id = m.room_id AND q.id = m.reply_to), m.quote), sent_at
+			FROM chat_messages q WHERE q.site_id = m.site_id AND q.room_id = m.room_id AND q.id = m.reply_to), m.quote), sent_at,
+		CASE WHEN m.addressed_persona <> '' AND NOT EXISTS (
+			SELECT 1 FROM forgotten_people f WHERE f.site_id = m.site_id AND f.person = m.sender_id
+				AND (f.resumed_seq IS NULL OR m.seq <= f.resumed_seq)
+		) THEN m.addressed_persona ELSE '' END
 		FROM chat_messages m WHERE site_id = ? AND room_id = ? ORDER BY seq DESC LIMIT ?`, siteID, roomID, limit)
 	slices.Reverse(list)
 	return list, err

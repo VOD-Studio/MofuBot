@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	mathrand "math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 
@@ -106,7 +107,7 @@ func rules(r Room, config settings.Settings, actions bool) string {
 const onlyThese = "有结果的只有上面「」里写的这几项。对方要的事如果不止这些，其余的都还没有做，要直说还没做成，不能说成已经办好。\n"
 
 // situation 说明现在的情况。platform 是网站以外的平台名称，在网站上时为空。
-func situation(platform string, r Room, config settings.Settings, t transcript, target int, level attention, why occasion) string {
+func situation(platform string, r Room, config settings.Settings, t transcript, target int, level attention, why occasion, personaID string) string {
 	now := time.Now().In(config.Location())
 	var b strings.Builder
 	fmt.Fprintf(&b, "现在是 %s。", now.Format("2006-01-02 15:04"))
@@ -121,6 +122,22 @@ func situation(platform string, r Room, config settings.Settings, t transcript, 
 	}
 	b.WriteString("\n\n<聊天记录>\n" + t.text + "</聊天记录>\n\n")
 	news := results(why.decided)
+	if !r.Comments && (news == "" || why.called) {
+		pairs := t.exchanges(target, personaID, config, r.Remember)
+		if len(pairs) > 0 {
+			fmt.Fprintf(&b, "与第 %d 条发言人能确认的往返（对方→你）：", target)
+			for _, pair := range pairs {
+				fmt.Fprintf(&b, " %d→%d", pair.ask, pair.reply)
+			}
+			b.WriteString("。只从这些往返找共同经历，不串用旁人的故事。\n")
+		}
+		exchanges := assistant.Exchanges{Current: t.messages[target-1].Text}
+		for _, pair := range slices.Backward(pairs) {
+			exchanges.Add(pair.ask, t.messages[pair.ask-1].Text, t.messages[pair.reply-1].Text)
+		}
+		b.WriteString(exchanges.Note())
+		b.WriteByte('\n')
+	}
 	switch {
 	case news != "" && !why.called:
 		if why.decided[len(why.decided)-1].MessageID == t.messages[target-1].ID {

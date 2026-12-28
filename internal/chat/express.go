@@ -15,6 +15,8 @@ import (
 type transcript struct {
 	messages []Message
 	text     string
+	index    map[string]int
+	since    time.Time
 }
 
 // newTranscript 写出聊天记录。since 是换成现在这个人设的时间，它在那之前说的话会注明。
@@ -52,7 +54,7 @@ func newTranscript(messages []Message, loc *time.Location, since time.Time) tran
 		}
 		b.WriteByte('\n')
 	}
-	return transcript{messages, b.String()}
+	return transcript{messages: messages, text: b.String(), index: index, since: since}
 }
 
 func clip(s string, n int) string {

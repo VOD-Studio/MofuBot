@@ -165,10 +165,11 @@ func weekday(t time.Time) string {
 const historyRunes = 24_000
 
 // history 把保存的消息转换为模型消息，从最近的开始保留到长度上限。
-func history(stored []StoredMessage) []llm.Message {
+func history(stored []StoredMessage, since time.Time, current string) ([]llm.Message, Exchanges) {
 	var out []llm.Message
+	exchanges := Exchanges{Current: current}
 	total := 0
-	for _, m := range slices.Backward(stored) {
+	for i, m := range slices.Backward(stored) {
 		text := m.words()
 		total += utf8.RuneCountInString(text)
 		if total > historyRunes && len(out) > 0 {
@@ -194,6 +195,15 @@ func history(stored []StoredMessage) []llm.Message {
 			if text == "" {
 				text = "（没有文字回答）"
 			}
+			if m.CreatedAt.Before(since) {
+				text = "（换人设之前）" + text
+			}
+		} else if !m.CreatedAt.Before(since) && m.Text != "" && i+1 < len(stored) {
+			// 原话和实际回答都留在上下文中才算；工具回执、附件和中断不另算一轮。
+			next := stored[i+1]
+			if next.Role == string(llm.RoleAssistant) && next.Text != "" && !next.CreatedAt.Before(since) {
+				exchanges.Add(0, m.Text, next.Text)
+			}
 		}
 		out = append(out, llm.Message{Role: role, Parts: []llm.Part{{Text: text}}})
 	}
@@ -201,7 +211,7 @@ func history(stored []StoredMessage) []llm.Message {
 	for len(out) > 0 && out[0].Role != llm.RoleUser {
 		out = out[1:]
 	}
-	return mergeUsers(out)
+	return mergeUsers(out), exchanges
 }
 
 func writes(actions []Action) string {

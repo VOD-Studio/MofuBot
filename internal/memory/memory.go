@@ -140,13 +140,18 @@ func (s *Service) said(ctx context.Context, o Owner) ([]Memory, error) {
 		return m, err
 	}, `SELECT m.id, m.content, m.things, m.importance, m.vector, m.vector_model, m.updated_at
 		FROM room_memories m JOIN chat_rooms r ON r.site_id = m.site_id AND r.id = m.room_id
-		WHERE m.site_id = ?1 AND r.remember = 1 AND r.comments = 0 AND (m.person = ?2
+		WHERE m.site_id = ?1 AND r.remember = 1 AND r.comments = 0 AND m.persona_id = '' AND (m.person = ?2
 			OR m.person IN (SELECT p.kind || ':' || l.person FROM platform_links l JOIN platforms p ON p.id = l.platform_id WHERE p.site_id = ?1 AND l.owner = ?3))
 		ORDER BY m.updated_at DESC, m.id`, o.SiteID, strings.TrimPrefix(o.ID, "user:"), o.ID)
 }
 
-// List 按更新时间倒序列出用户的记忆。
+// List 供本人查看和删除，包含所有角色的相处约定。
 func (s *Service) List(ctx context.Context, o Owner) ([]Memory, error) {
+	return s.list(ctx, o, "", true)
+}
+
+// list 不向模型透露与其他角色的约定。空 personaID 只取通常的事实，供归纳、画像和互通使用。
+func (s *Service) list(ctx context.Context, o Owner, personaID string, all bool) ([]Memory, error) {
 	return store.Query(ctx, s.db.Read, func(r *sql.Rows) (m Memory, err error) {
 		var entities string
 		var created, updated, recalled int64
@@ -155,7 +160,8 @@ func (s *Service) List(ctx context.Context, o Owner) ([]Memory, error) {
 		}
 		m.CreatedAt, m.UpdatedAt, m.recalledAt = time.Unix(created, 0).UTC(), time.Unix(updated, 0).UTC(), time.Unix(recalled, 0).UTC()
 		return m, err
-	}, `SELECT id, kind, content, importance, entities, vector, vector_model, created_at, updated_at, recalled_at FROM memories WHERE site_id = ? AND owner = ? ORDER BY updated_at DESC, id`, o.SiteID, o.ID)
+	}, `SELECT id, kind, content, importance, entities, vector, vector_model, created_at, updated_at, recalled_at FROM memories
+		WHERE site_id = ? AND owner = ? AND (? OR persona_id = ?) ORDER BY updated_at DESC, rowid DESC`, o.SiteID, o.ID, all, personaID)
 }
 
 func (m *Memory) normalize() error {
@@ -179,9 +185,11 @@ func (m *Memory) normalize() error {
 
 // change 是对一个用户记忆的一组修改，在同一个事务中生效。
 type change struct {
-	add    []Memory
-	update []Memory
-	remove []string
+	personaID string
+	sourceID  int64
+	add       []Memory
+	update    []Memory
+	remove    []string
 	// profile 为 nil 时保持不变。
 	profile *string
 	// learned 大于 0 时把整理进度从 from 推进到 learned。
@@ -196,7 +204,9 @@ func (s *Service) apply(ctx context.Context, o Owner, c change) error {
 				return err
 			}
 		}
-		s.embed(ctx, o, list)
+		if c.personaID == "" {
+			s.embed(ctx, o, list)
+		}
 	}
 	return s.db.Tx(ctx, func(tx *sql.Tx) error {
 		exec := func(query string, args ...any) error {
@@ -216,22 +226,35 @@ func (s *Service) apply(ctx context.Context, o Owner, c change) error {
 				return err
 			}
 		}
+		if c.personaID != "" {
+			// 这句话已经单独记给当值角色，不再交给所有角色共用的画像归纳。
+			if err := store.MustAffect(tx.ExecContext(ctx, `UPDATE messages SET data = json_set(data, '$.rapport', 1)
+				WHERE id = ? AND role = 'user' AND EXISTS (SELECT 1 FROM conversations
+					WHERE id = messages.conversation_id AND site_id = ? AND owner = ?)`, c.sourceID, o.SiteID, o.ID)); err != nil {
+				return err
+			}
+		}
 		for _, id := range c.remove {
-			if err := exec(`DELETE FROM memories WHERE id = ? AND site_id = ? AND owner = ?`, id, o.SiteID, o.ID); err != nil {
+			res, err := tx.ExecContext(ctx, `DELETE FROM memories WHERE id = ? AND site_id = ? AND owner = ? AND persona_id = ?`, id, o.SiteID, o.ID, c.personaID)
+			// 手动更正必须命中原记录，不能把其他角色的约定改存成共享事实。
+			if c.learned == 0 {
+				err = store.MustAffect(res, err)
+			}
+			if err != nil {
 				return err
 			}
 		}
 		for _, m := range c.update {
 			entities, _ := json.Marshal(m.Entities)
-			if err := exec(`UPDATE memories SET kind = ?, content = ?, importance = ?, entities = ?, vector = ?, vector_model = ?, updated_at = ? WHERE id = ? AND site_id = ? AND owner = ?`,
+			if err := exec(`UPDATE memories SET kind = ?, content = ?, importance = ?, entities = ?, vector = ?, vector_model = ?, updated_at = ? WHERE id = ? AND site_id = ? AND owner = ? AND persona_id = ''`,
 				m.Kind, m.Content, m.Importance, string(entities), m.vector, m.vectorModel, now, m.ID, o.SiteID, o.ID); err != nil {
 				return err
 			}
 		}
 		for _, m := range c.add {
 			entities, _ := json.Marshal(m.Entities)
-			if err := exec(`INSERT INTO memories (id, site_id, owner, kind, content, importance, entities, vector, vector_model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				cmp.Or(m.ID, newID()), o.SiteID, o.ID, m.Kind, m.Content, m.Importance, string(entities), m.vector, m.vectorModel, now, now); err != nil {
+			if err := exec(`INSERT INTO memories (id, site_id, owner, kind, content, importance, entities, vector, vector_model, created_at, updated_at, persona_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				cmp.Or(m.ID, newID()), o.SiteID, o.ID, m.Kind, m.Content, m.Importance, string(entities), m.vector, m.vectorModel, now, now, c.personaID); err != nil {
 				return err
 			}
 		}
@@ -265,8 +288,13 @@ func (s *Service) embed(ctx context.Context, o Owner, list []Memory) {
 
 // Delete 删除一条记忆。画像由记忆归纳而来，一并清空以免继续使用已删除的内容。
 func (s *Service) Delete(ctx context.Context, o Owner, id string) error {
+	return s.delete(ctx, o, id, "", true)
+}
+
+func (s *Service) delete(ctx context.Context, o Owner, id, personaID string, all bool) error {
 	return s.db.Tx(ctx, func(tx *sql.Tx) error {
-		if err := store.MustAffect(tx.ExecContext(ctx, `DELETE FROM memories WHERE id = ? AND site_id = ? AND owner = ?`, id, o.SiteID, o.ID)); err != nil {
+		if err := store.MustAffect(tx.ExecContext(ctx, `DELETE FROM memories WHERE id = ? AND site_id = ? AND owner = ?
+			AND (? OR persona_id = '' OR persona_id = ?)`, id, o.SiteID, o.ID, all, personaID)); err != nil {
 			return err
 		}
 		return forget(ctx, tx, o)
@@ -294,7 +322,7 @@ const recallLimit = 6
 
 // Recall 找出与文本相关的记忆，并沿共同的实体补充关联内容。
 func (s *Service) Recall(ctx context.Context, o Owner, text string, limit int) ([]Memory, error) {
-	all, err := s.List(ctx, o)
+	all, err := s.list(ctx, o, "", false)
 	if err != nil {
 		return nil, err
 	}

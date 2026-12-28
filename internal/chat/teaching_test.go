@@ -47,7 +47,7 @@ func TestTeachingRequiresDirectWebsiteAdminMessage(t *testing.T) {
 			r := protocol.ChatRoom{ID: tc.name}
 			m := teachingMessage("same", "本群", "简短说晚安")
 			tc.edit(&r, &m)
-			if fresh, _, err := s.save(ctx, current.ID, r, m, nil); err != nil || !fresh {
+			if fresh, _, err := s.save(ctx, current.ID, r, m, p.ID, nil); err != nil || !fresh {
 				t.Fatalf("保存发言：%v %v", fresh, err)
 			}
 			room, err := s.room(ctx, current.ID, r.ID)
@@ -157,7 +157,7 @@ func TestTeachingSourceSurvivesHistoryCleanupButNotEditsOrWithdrawal(t *testing.
 		}
 	}
 	quote := protocol.ChatMessage{ID: "response", ReplyTo: source.ID, Sender: protocol.ChatSender{ID: "user"}, Text: "我看到了", Quote: &protocol.ChatQuote{Text: "别用敬语结尾"}, SentAt: time.Now()}
-	if _, _, err := s.save(ctx, current.ID, group, quote, nil); err != nil {
+	if _, _, err := s.save(ctx, current.ID, group, quote, p.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	history, err := s.recent(ctx, current.ID, group.ID, 4)
@@ -179,7 +179,7 @@ func TestTeachingSourceSurvivesHistoryCleanupButNotEditsOrWithdrawal(t *testing.
 	if note := s.lessonNote(ctx, current.ID, group.ID, p.ID); !strings.Contains(note, "敬语结尾") || !strings.Contains(note, "夸张的语气词") {
 		t.Fatalf("定期清理不会使教学失效：%q", note)
 	}
-	if fresh, _, err := s.save(ctx, current.ID, group, source, nil); err != nil || fresh {
+	if fresh, _, err := s.save(ctx, current.ID, group, source, p.ID, nil); err != nil || fresh {
 		t.Fatalf("原话过期后原样重送也不是新命令：%v %v", fresh, err)
 	}
 	if note := s.lessonNote(ctx, current.ID, group.ID, p.ID); !strings.Contains(note, "敬语结尾") {
@@ -189,7 +189,7 @@ func TestTeachingSourceSurvivesHistoryCleanupButNotEditsOrWithdrawal(t *testing.
 		t.Fatal(err)
 	}
 	source.Text = "@Mofu /teach 本群 原来的规则写错了"
-	if fresh, _, err := s.save(ctx, current.ID, group, source, nil); err != nil || fresh {
+	if fresh, _, err := s.save(ctx, current.ID, group, source, p.ID, nil); err != nil || fresh {
 		t.Fatalf("原话过期后收到编辑不能作为新命令：%v %v", fresh, err)
 	}
 	if note := s.lessonNote(ctx, current.ID, group.ID, p.ID); strings.Contains(note, "敬语结尾") || !strings.Contains(note, "夸张的语气词") {
@@ -210,12 +210,12 @@ func TestTeachingStaysOutOfPlatformHistory(t *testing.T) {
 	ref := plugin.RoomRef{SiteID: current.ID, RoomID: room.ID}
 	m := teachingMessage("m1", "本群", "不要再讲那个笑话")
 	full := plugin.ChatMessage{Text: m.Text}
-	if _, _, err := s.save(ctx, current.ID, room, m, &full); err != nil {
+	if _, _, err := s.save(ctx, current.ID, room, m, "", &full); err != nil {
 		t.Fatal(err)
 	}
 	response := protocol.ChatMessage{ID: "m2", ReplyTo: m.ID, Text: "收到", Sender: protocol.ChatSender{ID: "other"}, SentAt: time.Now()}
 	reply := plugin.ChatMessage{Text: "原始回复", Quote: "不要再讲那个笑话", Album: "album"}
-	if _, _, err := s.save(ctx, current.ID, room, response, &reply); err != nil {
+	if _, _, err := s.save(ctx, current.ID, room, response, "", &reply); err != nil {
 		t.Fatal(err)
 	}
 	history, err := s.History(ctx, plugin.ChatMessagesParams{Room: ref})
@@ -254,7 +254,7 @@ func teachingMessage(id, scope, text string) protocol.ChatMessage {
 func submitTeaching(t *testing.T, s *Service, current *site.Site, r protocol.ChatRoom, p persona.Persona, m protocol.ChatMessage) Learned {
 	t.Helper()
 	ctx := t.Context()
-	if fresh, _, err := s.save(ctx, current.ID, r, m, nil); err != nil || !fresh {
+	if fresh, _, err := s.save(ctx, current.ID, r, m, p.ID, nil); err != nil || !fresh {
 		t.Fatalf("保存发言：%v %v", fresh, err)
 	}
 	room, err := s.room(ctx, current.ID, r.ID)

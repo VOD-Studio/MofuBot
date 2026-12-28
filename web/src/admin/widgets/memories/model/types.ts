@@ -22,6 +22,7 @@ export interface RoomMemory {
 	room_name: string;
 	person: string;
 	person_name: string;
+	persona_name?: string;
 	content: string;
 	/** 内容里提到的人、事、物，提到同一样东西的记忆互相关联 */
 	things: string[];
