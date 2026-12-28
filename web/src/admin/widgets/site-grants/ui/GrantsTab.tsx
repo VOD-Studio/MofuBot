@@ -45,13 +45,15 @@ export function GrantsTab({ base, site }: { base: string; site: Site }) {
 	const askers = <Policy path={`${base}/settings`} name={name} chat={settings.chat} peer={peer?.id} />;
 	const list = (
 		<List label="在哪里">
+			<li className="px-3.5 pb-1 font-cute text-base text-mut">接入网站</li>
 			<Item
 				media={<Die name={name} size={42} />}
 				title={name}
-				hint="本站"
+				hint="本站默认设置"
 				selected={viewed === HOME}
 				onClick={() => pick(HOME)}
 			/>
+			<li className="px-3.5 pt-4 pb-1 font-cute text-base text-mut">互通站点</li>
 			{peers.map((s) => {
 				const waiting = pendingRooms(s, now);
 				return (
@@ -128,17 +130,16 @@ export function GrantsTab({ base, site }: { base: string; site: Site }) {
 				</Column>
 			) : (
 				<Column label="能做的事" view="" className="gap-5">
-					<Card tone="mint" tape title={`${robot}在${name}能做的事`} hint="直接接入的网站不用申请。">
-						<Hint>不想让机器人使用某项功能，可以到“功能”里关掉。</Hint>
-						<ButtonLink
-							to="/channels/site/$site/{-$tab}"
-							params={{ site: site.id, tab: "functions" }}
-							kind="plain"
-							className="self-start"
-						>
-							管理本站功能
-						</ButtonLink>
-					</Card>
+					<Card
+						title={`${robot}在${name}能做的事`}
+						hint="直接接入的网站不用申请。"
+						help="不想让机器人使用某项功能，可以到“功能”里关掉。"
+						actions={
+							<ButtonLink to="/channels/site/$site/{-$tab}" params={{ site: site.id, tab: "functions" }}>
+								管理本站功能
+							</ButtonLink>
+						}
+					/>
 					{askers}
 					<Abilities
 						functions={own.map((f) => ({
@@ -161,7 +162,8 @@ function standing(site: GrantSite & { stale?: number }, now: number) {
 	if (site.problem !== undefined && site.stale === undefined) return "现在查不到";
 	if (site.stale !== undefined) return "上次查询记录";
 	if (ticketStatus(site.request, now) === "pending") return "全站申请中";
-	if (!site.functions?.length) return "没有列出功能";
+	if (site.functions === null) return "未查到功能清单";
+	if (!site.functions.length) return "未开放功能";
 	const count = countGrants(site, now);
 	return count === 0 ? "未获全站授权" : `全站已授权 ${count} 项`;
 }

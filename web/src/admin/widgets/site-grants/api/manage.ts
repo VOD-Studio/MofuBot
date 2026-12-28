@@ -49,7 +49,8 @@ export function useGrantManagement({
 		setWorking(true);
 		try {
 			if (action === "release") {
-				const target = selected.length === 1 ? selected[0]?.title || selected[0]?.name : `${selected.length} 项授权`;
+				const target = `${selected.length} 项授权`;
+				const names = selected.map((f) => f.title || f.name).join("、");
 				const impact =
 					site.room_id === undefined
 						? "各群继承的这部分权限也会失去，本群单独获准的不受影响。"
@@ -58,7 +59,7 @@ export function useGrantManagement({
 					!(await ask(
 						{
 							title: `交还 ${place} 的 ${target}？`,
-							text: `${impact}这些功能在此范围会暂停，手动恢复也不会取回已交还的授权。未答复的申请不会被撤回。`,
+							text: `交还后会暂停以下功能：${names}。${impact}恢复使用不会取回已交还的授权，也不会撤回待答复的申请。`,
 							label: "确认交还",
 						},
 						true,

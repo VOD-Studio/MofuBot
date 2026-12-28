@@ -1,15 +1,24 @@
 import { useQueries } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { read, refresh } from "#admin/shared/api/query.ts";
+import { Button } from "#admin/shared/ui/button.tsx";
 import { Choice } from "#admin/shared/ui/choice.tsx";
 import { Hint, Skeleton, Tag } from "#admin/shared/ui/display.tsx";
-import { Card } from "#admin/shared/ui/page.tsx";
 import { Column } from "#admin/shared/ui/scroll.tsx";
 import { useGrantManagement } from "../api/manage.ts";
 import { useGrants } from "../api/query.ts";
-import { countGrants, matchesRoom, roomPending, sortRooms, ticketStatus } from "../model/permissions.ts";
+import {
+	countGrants,
+	hasGrant,
+	isPaused,
+	matchesRoom,
+	roomPending,
+	siteRequestOptions,
+	sortRooms,
+	ticketStatus,
+} from "../model/permissions.ts";
 import type { GrantRoom, GrantSite } from "../model/types.ts";
-import { Abilities, type GrantLookup, Refresh, Stale, Unknown } from "./Abilities.tsx";
+import { Abilities, type GrantLookup, Stale, Unknown } from "./Abilities.tsx";
 import { GrantButtons } from "./GrantButtons.tsx";
 import { AdvanceRequest, Request } from "./Request.tsx";
 
@@ -40,6 +49,8 @@ export function PeerGrants({
 	const roomPath = ({ id }: GrantRoom) => `${peerPath}/rooms/${encodeURIComponent(id)}`;
 	// 有群在等答复时先看它。之后由管理员选，刷新时不换掉正在看的。
 	const [selected, setSelected] = useState(() => rooms.find((r) => roomPending(r, now)));
+	const [applying, setApplying] = useState<string[]>();
+	const [viewRequest, setViewRequest] = useState(false);
 	const room = rooms.find(({ id }) => id === selected?.id);
 	const choices = selected && !room ? [...rooms, selected] : rooms;
 	// 只标出查过的群有几项权限，不为了列表逐群查询。
@@ -49,11 +60,11 @@ export function PeerGrants({
 		const data = read?.isSuccess ? read.data : undefined;
 		const seen = data && !data.problem && matchesRoom(data, peer.id, r.id) ? data : undefined;
 		if (seen ? ticketStatus(seen.request, now) === "pending" : roomPending(r, now)) return <Tag tone="lemon">等授权</Tag>;
-		return seen && <Granted count={countGrants(seen, now)} />;
+		return seen && seen.functions !== null && <Granted count={countGrants(seen, now)} />;
 	};
 	const options = [
 		...choices.map((r, i) => ({ value: r.id, label: r.name, note: mark(r, i) })),
-		{ value: ALL, label: "全站", note: !problem && <Granted count={countGrants(peer, now)} /> },
+		{ value: ALL, label: "全站", note: !problem && peer.functions !== null && <Granted count={countGrants(peer, now)} /> },
 	];
 	const scopePath = room ? roomPath(room) : peerPath;
 	const { query: roomQuery, sites, stale: failed } = useGrants<GrantSite>(scopePath, one, !!room);
@@ -78,7 +89,7 @@ export function PeerGrants({
 	const lastKnown = room ? (local?.stale ?? failed) : stale;
 	const issue = room ? local?.problem || roomQuery.error?.message : problem;
 	const visible = scope && (!issue || lastKnown !== undefined) ? scope : undefined;
-	const place = room?.name ?? peer.name;
+	const place = `${peer.name} · ${room?.name ?? "全站"}`;
 	const management = useGrantManagement({
 		listPath: path,
 		path: scopePath,
@@ -88,50 +99,82 @@ export function PeerGrants({
 			!policy.sourceOnline || !!issue || lastKnown !== undefined || activeLookup.isFetching || visible?.functions === null,
 	});
 	const functions = visible?.functions ?? null;
+	const requestable = visible && !selected && !issue && lastKnown === undefined ? siteRequestOptions(visible, now) : [];
+	const pending = ticketStatus(visible?.request, now) === "pending";
 	return (
 		<Column
 			label="能做的事"
 			view={JSON.stringify([peer.id, selected?.id])}
-			className="gap-5 lg:pt-4"
+			className="gap-5"
 			pin={
 				<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-					<h2 className="wrap-anywhere min-w-0 flex-1 font-cute text-2xl/8 max-lg:hidden">{peer.name}</h2>
-					<span className="max-lg:hidden">查看范围</span>
-					<div className="min-w-0 max-lg:w-full lg:w-100">
+					<h2 className="min-w-0 max-w-[40%] truncate font-cute text-2xl max-lg:hidden" title={peer.name}>
+						{peer.name}
+					</h2>
+					<div className="min-w-0 max-w-xs flex-1 basis-32 lg:max-w-56">
 						<Choice
 							label="查看范围"
-							tall
 							value={selected?.id ?? ALL}
-							onChange={(value) => setSelected(choices.find(({ id }) => id === value))}
+							onChange={(value) => {
+								setSelected(choices.find(({ id }) => id === value));
+								setApplying(undefined);
+								setViewRequest(false);
+							}}
 							options={options}
 						/>
 					</div>
+					{visible && lastKnown === undefined && !issue && (
+						<div className="ml-auto flex items-center gap-2">
+							{pending ? (
+								<Button onClick={() => setViewRequest(true)}>查看申请</Button>
+							) : requestable.length > 0 ? (
+								<Button kind="primary" disabled={management.disabled} onClick={() => setApplying([])}>
+									申请权限
+								</Button>
+							) : null}
+							<GrantButtons
+								key={scopePath}
+								site={visible}
+								management={management}
+								now={now}
+								lookup={activeLookup}
+								label={place}
+							/>
+						</div>
+					)}
 				</div>
-			}
-			tools={
-				visible &&
-				lastKnown === undefined && (
-					<div className="flex min-w-0 flex-wrap items-start gap-2">
-						{functions && (
-							<GrantButtons key={scopePath} site={visible} functions={functions} management={management} now={now} bulk />
-						)}
-						<Refresh lookup={activeLookup} />
-					</div>
-				)
 			}
 		>
 			{visible ? (
 				<>
 					{lastKnown !== undefined && <Stale at={lastKnown} problem={issue} lookup={activeLookup} />}
 					{!policy.sourceOnline && <Hint>本站未连接，权限管理暂不可用。</Hint>}
-					{visible.request ? (
-						<Request site={visible} place={place} robot={robot} withdrawPath={scopePath} disabled={management.disabled} />
-					) : room && functions?.length ? (
-						<Card tone="sky" tape title="不用提前申请">
-							<p>{`有资格的人在跨站群里 @${robot}，说出要做的事。缺权限时，机器人可在群里申请本群权限。`}</p>
-						</Card>
-					) : null}
-					{functions?.length && !issue ? <ManagementHint site={visible} /> : null}
+					{!!functions?.length && (
+						<Hint>{`对方开放了 ${functions.length} 项功能，机器人已获得其中 ${countGrants(visible, now)} 项授权`}</Hint>
+					)}
+					{visible.request && (
+						<Request
+							site={visible}
+							place={place}
+							robot={robot}
+							withdrawPath={scopePath}
+							disabled={management.disabled}
+							open={viewRequest}
+							onOpenChange={setViewRequest}
+						/>
+					)}
+					{room && !pending && functions?.some((f) => !f.site_only && !hasGrant(f, now) && !isPaused(f)) && (
+						<Hint>{`有资格的人在跨站群里 @${robot}，说出要做的事。缺权限时，机器人可在群里申请本群权限。`}</Hint>
+					)}
+					{applying && !selected && (
+						<AdvanceRequest
+							path={path}
+							site={visible}
+							initial={applying}
+							disabled={management.disabled}
+							onClose={() => setApplying(undefined)}
+						/>
+					)}
 				</>
 			) : room && roomQuery.isPending ? (
 				<div role="status" aria-label="正在读取">
@@ -144,32 +187,22 @@ export function PeerGrants({
 					lookup={activeLookup}
 				/>
 			)}
-			<div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18.75rem),1fr))] items-start gap-3">
+			<fieldset disabled={!!issue || lastKnown !== undefined} className="min-w-0">
 				{policy.node}
-				{visible && !selected && !issue && lastKnown === undefined && (
-					<AdvanceRequest path={path} site={visible} robot={robot} disabled={management.disabled} />
-				)}
-			</div>
-			{visible && <Abilities functions={functions} site={visible} adminsOnly={policy.adminsOnly} management={management} />}
+			</fieldset>
+			{visible && (
+				<Abilities
+					functions={functions}
+					site={visible}
+					adminsOnly={policy.adminsOnly}
+					management={management}
+					requestable={requestable}
+					onApply={(name) => setApplying([name])}
+				/>
+			)}
 		</Column>
 	);
 }
 
 const Granted = ({ count }: { count: number }) =>
 	count > 0 ? <Tag tone="mint">{`已授权 ${count} 项`}</Tag> : <Tag tone="paper">未授权</Tag>;
-
-function ManagementHint({ site }: { site: GrantSite }) {
-	return (
-		<div className="flex flex-col gap-1 px-1">
-			{site.can_pause ? (
-				<Hint>暂停不收回授权，但会停止调用和自动申请。恢复后仍要遵守对方的授权和发起人规则。</Hint>
-			) : (
-				<Hint>当前连接未提供暂停或恢复操作。</Hint>
-			)}
-			{!site.can_release && <Hint>对方未提供在线交还操作，不能在这里交还已有授权。</Hint>}
-			{site.room_id !== undefined && (
-				<Hint>本群只能交还直接授权；继承来的全站权限须切换到全站管理。全站暂停不能在群里解除。</Hint>
-			)}
-		</div>
-	);
-}
