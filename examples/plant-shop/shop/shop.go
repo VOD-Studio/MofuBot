@@ -55,7 +55,8 @@ type Shop struct {
 	OnChatFunction func(context.Context, protocol.Call) (any, error)
 	// OnSong 在有人点歌时提供原曲，需要在 Connect 之前设置。留空表示不提供。
 	OnSong func(context.Context, protocol.SongRequest) (*protocol.SongResult, error)
-	// OnGrants 办理在其他网站的权限，需要在 Connect 之前设置。留空表示不和别的网站互通。
+	// OnGrants 办理在其他网站的权限，需要在 Connect 之前设置。
+	// 样例店铺不主动互通；提供回调时，由接入方区分申请、撤回申请和交还已获授权。
 	OnGrants func(context.Context, protocol.GrantsRequest) ([]protocol.GrantSite, error)
 	// OnRoom 说明一个用户能不能看某个聊天室，需要在 Connect 之前设置。留空表示聊天室里不能打开应用。
 	OnRoom func(context.Context, protocol.RoomRequest) (protocol.RoomResult, error)

@@ -567,6 +567,8 @@ func (s *Service) receive(ctx context.Context, r *running, in protocol.ChatIncom
 	}
 	in.Room.ID, in.Room.Comments = roomID(account.ID, room), false
 	in.Room.Name = clip(in.Room.Name, 80)
+	// 只有接入网站可以标明对端群归属和网站的功能限制。
+	in.Peer, in.FunctionNotes = "", ""
 	// 不同平台的编号可能相同，加上平台避免认成同一个人。
 	in.Message.Sender = protocol.ChatSender{ID: account.Kind + ":" + person, Name: clip(in.Message.Sender.Name, 80), Automated: in.Message.Sender.Automated}
 	if in.Message.Sender.Name == "" {

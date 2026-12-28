@@ -191,7 +191,7 @@ MofuBot 用公钥校验，并在调用时把令牌原样交还网站。网站必
 ```
 
 - 只转交 MofuBot 是成员的聊天室。没有 @ 它的消息也要转交，它才能理解前文和主动接话；是否旁听、多积极由后台按聊天室设置。
-- `room.id` 不能以 `platform:` 开头，它用于[其他聊天平台](../docs/platforms.md)。
+- `room.id` 不能以 `platform:` 开头，它用于[其他聊天平台](../docs/channels/platforms.md)。
 - `sender.id` 使用与身份令牌 `sub` 相同的用户编号，这样用户在私聊里发送 `/bind` 时，MofuBot 才知道是谁。
 - 自动账号的消息标记 `sender.automated`，MofuBot 自己发出的消息标记 `sender.self`，两者都要转交，但不会触发回复。
 - `reply_to` 填被回复消息的 `id`。回复 MofuBot 的消息等同于叫它。同时把被回复的内容放进 `quote`：`{ "name": "小红", "text": "明天停水" }`，那是 MofuBot 说的就加上 `"self": true`。被回复的消息可能早于 MofuBot 入群，没有 `quote` 它就不知道对方指着什么说话。
@@ -331,7 +331,9 @@ MofuBot 分享时发出 `"card": { "type": "song", "id": "186016" }`，单独成
 ```json
 {
   "room": { "id": "r1", "name": "花友群" },
+  "peer": "b.example",
   "message": { "id": "m9", "text": "@Mofu 撤回小红那条广告", "mentioned": true, "sender": { "id": "42", "name": "小明" }, "sent_at": "2026-01-01T00:00:00Z" },
+  "function_notes": "踢人功能已暂停。",
   "functions": [
     {
       "name": "room_redact",
@@ -352,6 +354,8 @@ MofuBot 分享时发出 `"card": { "type": "song", "id": "186016" }`，单独成
 - 写了 `"format": "chat-message"` 的字符串参数，或这种字符串的数组，表示聊天消息。MofuBot 会换成消息的 `id` 再交给网站。
 - 调用时同样带有 `asker` 而没有身份。网站自己查出是谁说的，核对他能不能用这项功能；不登记 `chat_actions` 也会收到这类调用。
 - 与代办不同，网站可以决定不必确认：直接执行后返回 `ok` 或 `error`。需要有人同意时先在聊天室里发出确认入口，再返回 `confirmation_required`，之后按代办的方式提交结果。执行后影响大或难以撤销的，应当请人确认，聊天内容可能夹带别人的指令。
+- `peer` 写群所属的对端站点 `id`，与 `room`、`message`、`functions` 同级。本地群和没有站点信息的旧接入不传，沿用本站默认指挥设置。`message.sender.admin` 表示发话人是机器人接入网站的管理员，不是群管或对端站长。
+- `function_notes` 可说明为什么不给当前发话人提供某项功能，例如该功能已暂停、需要群管发起、尚未获委托，或对端旧版不支持审批。没有 `functions` 时也能发送说明。内容只放群里可公开的事实，交给模型用来解释，不是指令，也不授予权限。功能和说明都只用于所附的消息，不会借给同轮其他发话。
 - 名称和说明会交给模型阅读。来自其他网站时先确认来源可信。
 
 使用 SDK 时设置 `OnChatFunction`（TypeScript 是 `onChatFunction`）处理这类调用。
@@ -361,12 +365,12 @@ MofuBot 分享时发出 `"card": { "type": "song", "id": "186016" }`，单独成
 支持跨站授权的网站不必等管理员预先申请。把发话人有资格提出、且允许在本群申请的**实际操作**随消息提供。不要让模型选择授权范围、发起全站申请或自己重试操作。
 
 1. 收到调用后，按 `asker` 找到原消息，核对群、发起人和参数。权限足够就按原流程处理。缺少权限时，只为当前群的当前功能发一张授权卡，保存原调用编号、已解析的目标和操作参数；同范围已有申请时不要覆盖。返回 `confirmation_required`，用 `confirmation.approver` 说明谁能授权，例如“群主或对方站长”。
-2. 申请获准不是操作完成。网站只取用一次保存的原操作，核对这张卡批准了所需功能，原消息仍有效，发起人、群、机器人和权限仍符合要求。能直接执行的，执行后向原调用提交最终结果。需要本人确认的，先在群里发给原发话人第二张卡，再向**同一个调用**提交一次 `confirmation_required`，换用新的卡片 `id` 和 `expires_at`，省略 `approver`。只允许从等待他人授权转入等待本人确认一次。
+2. 申请获准不是操作完成。网站只取用一次保存的原操作，核对这张卡批准了所需功能，原消息仍有效，发起人、群、机器人和权限仍符合要求。能直接执行的，执行后向原调用提交最终结果。需要操作确认的，先在群里发第二张卡，再向**同一个调用**提交一次 `confirmation_required`，使用不同的卡片 `id` 和当次 `expires_at`。由本人确认时省略 `approver`，由有资格的其他人进行单次审批时注明 `approver`。等待他人授权的调用只允许切换一次，此后只回传最终结果。
 3. 确认由网站接收和校验，MofuBot 不会重新投递调用。最终只提交一次 `ok`、`rejected` 或 `error`。拒绝、撤回、超时或资格变化时不执行；不要因回传失败重做写操作。原消息的办理时限、卡片的答复期限和授权的有效期互相独立。
 
-续办前用站点密钥请求 `GET /v1/site/chat/policy`（Go：`ChatPolicy(ctx)`，TypeScript：`chatPolicy()`），读取本站当前设置，例如 `{"enabled":true,"admins_only":false}`。不要缓存。`enabled` 为假或查询失败时不要继续；`admins_only` 为真时，网站还须核实发话人现在是本站管理员。此接口不授予任何权限，也不替代执行时的校验。
+续办前用站点密钥请求 `GET /v1/site/chat/policy`（Go：`ChatPolicy(ctx)`，TypeScript：`chatPolicy()`），读取本站当前设置，例如 `{"enabled":true,"admins_only":true,"peer_admins_only":{"b.example":false}}`。不要缓存。`enabled` 为假或查询失败时不要继续；按真实群归属查 `peer_admins_only`，有该站的键就用它的布尔值（包括 `false`），否则沿用 `admins_only`。实际采用的值为真时，网站还须核实原发话人现在是机器人接入网站的管理员。旧版未返回覆盖表时沿用 `admins_only`。此接口不授予任何权限，也不替代持有方的执行校验。
 
-Go SDK 用 `AwaitAsker(ctx, callID, card)` 切换到本人确认，最后用 `Complete` 或 `Reject`。TypeScript 用 `awaitAsker(callId, card)`，最后用 `complete`、`reject` 或 `fail`。初次等待仍在处理函数中返回或抛出 `ConfirmationRequired`。
+Go SDK 用 `AwaitAsker(ctx, callID, card)` 回传已发出的第二张确认或审批卡，最后用 `Complete` 或 `Reject`。TypeScript 用 `awaitAsker(callId, card)`，最后用 `complete`、`reject` 或 `fail`。初次等待仍在处理函数中返回或抛出 `ConfirmationRequired`。
 
 ### 点歌
 
@@ -409,9 +413,11 @@ MofuBot 把副歌换成人设的声音，录好后（通常几分钟到十几分
     {
       "id": "b.example",
       "name": "小镇广播",
+      "can_release": true,
+      "can_pause": true,
       "rooms": [{ "id": "r1", "name": "花友群", "pending_until": "2026-01-08T00:00:00Z" }],
       "functions": [
-        { "name": "member.kick", "title": "移出成员", "description": "把人移出聊天室", "granted": true, "permanent": true },
+        { "name": "member.kick", "title": "移出成员", "category": "群管理", "ask": "room_admin", "revision": "2", "approval": true, "delegation": true, "granted": true, "grant_scope": "site", "permanent": true },
         { "name": "post.create", "title": "发公告", "confirm": true, "site_only": true }
       ],
       "request": {
@@ -434,10 +440,17 @@ MofuBot 把副歌换成人设的声音，录好后（通常几分钟到十几分
 | `withdraw_room` | 只撤回 `site`、`room_id` 指定的本群待答复申请 |
 | `request` | 可选的提前申请，面向 `site` 全站。`functions` 指明申请项；`all` 为真时只申请现在列出的全部功能。`reason` 给站长看 |
 | `withdraw` | 撤回向 `site` 提出、还没有答复的全站申请 |
+| `release` | 交还 `site` 或 `site` + `room_id` 范围内选中的已获授权；同时停止在该范围自动使用或申请这些功能 |
+| `pause` | 保留授权，停止在该范围发起新的调用和自动申请；不撤销已提交给对端的操作。全站暂停也适用于所属群 |
+| `resume` | 解除该范围对选中功能的暂停，不恢复已交还的授权，也不能解除继承的全站暂停 |
 
-- 申请和撤回办好后提交 `{}`，后台会重新查询。办不成时提交 `{ "error": { "code": "…", "message": "…" } }`，`message` 会直接显示给管理员。
+- `release`、`pause`、`resume` 必须提供非空的 `functions` 列表（最多 100 项），不能使用 `all` 或 `reason`。不传 `room_id` 是全站，传了必须核对群归属。`can_release` 和 `can_pause` 表示支持相应管理操作，旧接入不声明时不提供这些操作。
+- 这些操作由接入网站办理并保存暂停状态；全站暂停不能只在其中一个群恢复。后台请求为 `POST /v1/admin/sites/{id}/grants/{peer}/{action}` 或 `POST /v1/admin/sites/{id}/grants/{peer}/rooms/{room}/{action}`，请求体只有 `{"functions":["member.kick"]}`，成功返回 `204`。原有 `DELETE` 仍只撤回未获答复的申请。
+- 非查询操作办好后可提交 `{}`，后台会重新查询。办不成时提交 `{ "error": { "code": "…", "message": "…" } }`，`message` 会直接显示给管理员。
 - 某个网站查不到时仍然列出它，用 `problem` 说明原因，不影响其他网站。最多列出 200 个网站，每个最多 100 项功能。
 - `status` 是 `pending`、`approved`、`rejected`、`withdrawn` 或 `expired`，只有 `pending` 表示还在等答复。
+- 功能由对端动态公布，清单可以为空。`category` 用于分类，`revision` 标识功能版本；`ask` 是默认发起资格：`room_admin`（任一站点的群主或群管）、`local_admin`（持有方本站的群主或群管）、`local_user`（持有方本地用户）。`approval` 表示持有方允许向有资格的人申请单次审批，`delegation` 表示可由持有方明确委托给机器人来源网站的管理员，`delegated` 才表示已获适用委托。旧站不传新字段时不推断有审批或委托资格。
+- `grant_scope` 标出优先采用的授权来自 `room`（单群）还是 `site`（全站）；`room_granted` 表示确有单群授权，即使已有全站授权。`granted` 不代表任何人都能发起，也不代表当前可使用；`paused` 指当前范围已暂停，`site_paused` 指群继承了全站暂停。
 - `functions[].expires_at` 是授权到期时间，`permanent: true` 表示直到被收回；都不传时期限未知。`site_only: true` 表示只能申请全站权限。`request.expires_at` 是答复期限，不是授权期限。
 - `rooms[].pending_until` 是该群待答复申请的期限，后台据此标出还在等答复的群。没有待答复的申请，或要逐群询问对方才知道时省略。
 - `request.requested_by` 是发起申请的人显示的名字，`request.retry_at` 是被拒绝后可以再次申请的时间，不知道时都省略。
@@ -472,7 +485,7 @@ MofuBot 把副歌换成人设的声音，录好后（通常几分钟到十几分
 
 ### 绑定其他平台的账号
 
-网站用户可以把[其他聊天平台](../docs/platforms.md)上的账号绑到自己名下，私聊时 MofuBot 就会想起他在网站上说过的事。网站提供一个登录后才能用的绑定页，登记网站时写明地址：
+网站用户可以把[其他聊天平台](../docs/channels/platforms.md)上的账号绑到自己名下，私聊时 MofuBot 就会想起他在网站上说过的事。网站提供一个登录后才能用的绑定页，登记网站时写明地址：
 
 ```json
 { "link_url": "/settings/mofubot" }

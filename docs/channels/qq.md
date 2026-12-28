@@ -19,4 +19,4 @@
 
 ## 用普通 QQ 号接入
 
-想用普通 QQ 号接入时，可以让自己的程序通过[对外接口](platform-api.md)收发消息。
+想用普通 QQ 号接入时，可以让自己的程序通过[对外接口](../development/platform-api.md)收发消息。

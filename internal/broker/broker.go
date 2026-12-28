@@ -255,7 +255,7 @@ func (b *Broker) enqueue(siteID string, e protocol.Event) error {
 // Do 发出调用并等待最终结果。
 func (b *Broker) Do(ctx context.Context, req Request) (*protocol.CallResult, error) {
 	id := "call_" + b.newID()
-	// 群里可能先发授权卡，再发本人确认卡，最后才有执行结果。
+	// 群里可能先发授权卡，再发操作确认卡，最后才有执行结果。
 	p := &pending{siteID: req.SiteID, page: req.Page != nil, owner: req.UserID, result: make(chan protocol.CallResult, 3)}
 	call := protocol.Call{ID: id, Function: req.Function.Name, Arguments: req.Arguments, Identity: req.Identity, Own: req.Function.Own, Asker: req.Asker, Images: req.Images, ExpiresAt: b.now().Add(callTimeout).UTC()}
 

@@ -13,6 +13,7 @@ export function Dialog({
 	onClose,
 	onSave,
 	saveLabel = "保存",
+	saveDisabled,
 	actions,
 	children,
 }: {
@@ -22,6 +23,7 @@ export function Dialog({
 	onClose: () => void;
 	onSave?: () => Promise<unknown>;
 	saveLabel?: string;
+	saveDisabled?: boolean;
 	/** 放在底部左侧的操作，例如删除 */
 	actions?: ReactNode;
 	children: ReactNode;
@@ -43,6 +45,7 @@ export function Dialog({
 					onSubmit={(event) => {
 						event.preventDefault();
 						event.stopPropagation();
+						if (saveDisabled) return;
 						void run(async () => {
 							await onSave?.();
 							onClose();
@@ -57,7 +60,7 @@ export function Dialog({
 					<footer className="flex flex-wrap justify-end gap-2.5 px-6 pt-3 pb-[max(--spacing(6),env(safe-area-inset-bottom))]">
 						{actions && <div className="mr-auto flex gap-2">{actions}</div>}
 						{onSave && <Button onClick={onClose}>取消</Button>}
-						<Button type="submit" kind="primary" state={state}>
+						<Button type="submit" kind="primary" state={state} disabled={saveDisabled}>
 							{onSave ? saveLabel : "好"}
 						</Button>
 					</footer>

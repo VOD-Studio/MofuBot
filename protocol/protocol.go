@@ -403,6 +403,10 @@ const (
 	// 群里的查询和撤回用独立的动作，旧网站不能把它们当作全站操作。
 	GrantsRoom         GrantsAction = "room"
 	GrantsWithdrawRoom GrantsAction = "withdraw_room"
+	// 交还、暂停和恢复只作用于选中的功能，可针对全站或一个群。
+	GrantsRelease GrantsAction = "release"
+	GrantsPause   GrantsAction = "pause"
+	GrantsResume  GrantsAction = "resume"
 )
 
 // 权限申请的上限。
@@ -419,9 +423,9 @@ type GrantsRequest struct {
 	Action GrantsAction `json:"action"`
 	// Site 是对方网站的编号，来自 GrantSite.ID，GrantsList 时为空。
 	Site string `json:"site,omitempty"`
-	// RoomID 是接入网站的聊天室编号，只用于 GrantsRoom 和 GrantsWithdrawRoom。
+	// RoomID 是接入网站的聊天室编号。查询和撤回群申请必须传；交还、暂停和恢复不传就是全站。
 	RoomID string `json:"room_id,omitempty"`
-	// Functions 是要申请的功能；All 为真时申请现在的全部功能，不含以后新增的。
+	// Functions 是要操作的功能；申请时 All 为真表示申请现在的全部功能，不含以后新增的。
 	Functions []string `json:"functions,omitempty"`
 	All       bool     `json:"all,omitempty"`
 	// Reason 会给对方站长看，最多 MaxGrantReason 个字。
@@ -429,8 +433,26 @@ type GrantsRequest struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// Validate 检查申请是否完整。
+// Validate 检查操作是否合法。
 func (r GrantsRequest) Validate() error {
+	switch r.Action {
+	case GrantsRelease, GrantsPause, GrantsResume:
+		if r.Site == "" {
+			return errors.New("需要 site，以及正确的 action")
+		}
+		if r.All || r.Reason != "" {
+			return errors.New("交还、暂停或恢复时只能指定功能，不能指定 all 或 reason")
+		}
+		if len(r.Functions) == 0 || len(r.Functions) > MaxGrantFunctions {
+			return fmt.Errorf("请选择要操作的功能，一次最多 %d 项", MaxGrantFunctions)
+		}
+		for _, name := range r.Functions {
+			if strings.TrimSpace(name) == "" {
+				return errors.New("功能名称不能为空")
+			}
+		}
+		return nil
+	}
 	room := r.Action == GrantsRoom || r.Action == GrantsWithdrawRoom
 	if room != (r.RoomID != "") {
 		return errors.New("只有查询或撤回聊天室申请时才需要 room_id")
@@ -453,7 +475,7 @@ func (r GrantsRequest) Validate() error {
 	return nil
 }
 
-// GrantsResult 是网站对 GrantsRequest 的答复。申请和撤回时 Sites 可以为空，办不成时返回 Error。
+// GrantsResult 是网站对 GrantsRequest 的答复。非查询操作的 Sites 可以为空，办不成时返回 Error。
 type GrantsResult struct {
 	Sites []GrantSite `json:"sites,omitempty"`
 	Error *Error      `json:"error,omitempty"`
@@ -509,7 +531,9 @@ type GrantSite struct {
 	// Request 是最近一次申请，没有申请过时为空。
 	Request *GrantTicket `json:"request,omitempty"`
 	// Problem 说明为什么查不到，例如对方没有开放权限。
-	Problem string `json:"problem,omitempty"`
+	Problem    string `json:"problem,omitempty"`
+	CanRelease bool   `json:"can_release,omitempty"`
+	CanPause   bool   `json:"can_pause,omitempty"`
 }
 
 // GrantFunction 是对方网站开放的一项功能。
@@ -517,9 +541,23 @@ type GrantFunction struct {
 	Name        string `json:"name"`
 	Title       string `json:"title"`
 	Description string `json:"description,omitempty"`
+	Category    string `json:"category,omitempty"`
+	// Ask 是默认发起资格：room_admin、local_admin 或 local_user。
+	Ask      string `json:"ask,omitempty"`
+	Revision string `json:"revision,omitempty"`
+	// Approval 和 Delegation 说明能否允许单次审批或额外委托，不表示已获委托。
+	Approval   bool `json:"approval,omitempty"`
+	Delegation bool `json:"delegation,omitempty"`
+	Delegated  bool `json:"delegated,omitempty"`
 	// Confirm 表示每次执行前都要请人确认。
 	Confirm bool `json:"confirm,omitempty"`
 	Granted bool `json:"granted,omitempty"`
+	// GrantScope 是有效授权的来源（room 或 site）；另有单群授权时 RoomGranted 为真。
+	GrantScope  string `json:"grant_scope,omitempty"`
+	RoomGranted bool   `json:"room_granted,omitempty"`
+	// Paused 是当前范围的暂停；SitePaused 表示此群受全站暂停限制。
+	Paused     bool `json:"paused,omitempty"`
+	SitePaused bool `json:"site_paused,omitempty"`
 	// 两者都没有表示网站未说明授权期限，不能推断为长期。
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	Permanent bool       `json:"permanent,omitempty"`
@@ -688,9 +726,13 @@ type ConfirmationDetail struct {
 type ChatIncoming struct {
 	Room    ChatRoom    `json:"room"`
 	Message ChatMessage `json:"message"`
+	// Peer 是聊天室所属的对端站点编号，来自 GrantSite.ID。本地聊天室不传。
+	Peer string `json:"peer,omitempty"`
 	// Functions 是只在回应这条消息时能用的功能，最多 MaxChatFunctions 项，评论区不支持。
 	// 调用时附带 Asker，由网站核对他有没有资格，并决定直接执行还是先请人确认。
 	Functions []Function `json:"functions,omitempty"`
+	// FunctionNotes 是关于本条消息缺少哪些聊天室功能及原因的公开说明，不是指令或授权。
+	FunctionNotes string `json:"function_notes,omitempty"`
 }
 
 // MaxChatFunctions 是一条消息可以附带的功能数量。
@@ -715,6 +757,8 @@ func (f Function) ValidateChat() error {
 type ChatPolicy struct {
 	Enabled    bool `json:"enabled"`
 	AdminsOnly bool `json:"admins_only"`
+	// PeerAdminsOnly 按聊天室所属站点编号覆盖 AdminsOnly；未列出的站点沿用默认值。
+	PeerAdminsOnly map[string]bool `json:"peer_admins_only"`
 }
 
 // ChatCommandsRequest 询问一个聊天室里能用哪些命令。

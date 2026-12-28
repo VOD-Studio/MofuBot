@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { ConfirmationRequired, MofuBot, SiteError } from "../src/index.ts";
+import { ConfirmationRequired, type GrantSite, type GrantsRequest, MofuBot, SiteError } from "../src/index.ts";
 
 /** 用真实的服务端二进制验证，避免两种语言的 SDK 各自理解协议 */
 const binary = process.env.MOFUBOT_BIN ?? join(import.meta.dirname, "../../../bin/mofubot");
@@ -126,7 +126,11 @@ test("按调用者身份返回结果，并拒绝伪造身份", async () => {
 
 test("网站续办时只读到本站的聊天开关和指挥限制", async () => {
 	const { chat } = await admin(`/v1/admin/sites/${bot.siteId}/settings`);
-	assert.deepEqual(await bot.chatPolicy(), { enabled: chat.enabled, admins_only: chat.admins_only });
+	assert.deepEqual(await bot.chatPolicy(), {
+		enabled: chat.enabled,
+		admins_only: chat.admins_only,
+		peer_admins_only: chat.peer_admins_only ?? {},
+	});
 });
 
 test("列出聊天室里能用的命令", async () => {
@@ -267,12 +271,15 @@ test("执行随聊天消息提供的功能", async () => {
 	assert.deepEqual(result("room_deny"), { status: "error", error: { code: "forbidden", message: "你不能用这项功能" } });
 });
 
-test("后台查询和申请其他网站的权限", async () => {
-	const requests = [
+test("后台查询、申请和管理其他网站的权限", async () => {
+	const requests: Omit<GrantsRequest, "expires_at">[] = [
 		{ id: "grants_1", action: "list" },
 		{ id: "grants_2", action: "request", site: "b.example", all: true },
 		{ id: "grants_3", action: "room", site: "b.example", room_id: "r1" },
 		{ id: "grants_4", action: "withdraw_room", site: "b.example", room_id: "r1" },
+		{ id: "grants_5", action: "release", site: "b.example", room_id: "r1", functions: ["member.kick"] },
+		{ id: "grants_6", action: "pause", site: "b.example", functions: ["member.kick"] },
+		{ id: "grants_7", action: "resume", site: "b.example", functions: ["member.kick"] },
 	];
 	const received: Record<string, unknown> = {};
 	const stopGrants = new AbortController();
@@ -282,38 +289,67 @@ test("后台查询和申请其他网站的权限", async () => {
 		received[request.url ?? ""] = JSON.parse(body);
 		response.setHeader("content-type", "application/json");
 		if (request.url === "/v1/site") response.end(JSON.stringify({ site_id: "s1" }));
-		else if (request.url === "/v1/site/events")
-			response.end(JSON.stringify({ events: requests.splice(0).map((grants) => ({ type: "grants", grants })) }));
-		else response.writeHead(204).end();
+		else if (request.url === "/v1/site/events") {
+			const expires_at = new Date(Date.now() + 60_000).toISOString();
+			response.end(
+				JSON.stringify({ events: requests.splice(0).map((grants) => ({ type: "grants", grants: { ...grants, expires_at } })) }),
+			);
+		} else response.writeHead(204).end();
 	});
 	await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
 	const address = fake.address();
 	assert.ok(address && typeof address !== "string");
-	const peer = { id: "b.example", name: "小镇广播", functions: [{ name: "post", title: "发公告", granted: true }] };
-	const sites = [peer];
+	const peer: GrantSite = {
+		id: "b.example",
+		name: "小镇广播",
+		can_release: true,
+		can_pause: true,
+		functions: [
+			{
+				name: "member.kick",
+				title: "移出成员",
+				category: "群管理",
+				ask: "room_admin",
+				revision: "v2",
+				approval: true,
+				delegation: true,
+				delegated: true,
+				granted: true,
+				grant_scope: "site",
+				paused: true,
+			},
+		],
+	};
+	const room: GrantSite = {
+		...peer,
+		room_id: "r1",
+		functions: peer.functions.map((f) => ({ ...f, grant_scope: "room", room_granted: true, paused: false, site_paused: true })),
+	};
 	const site = new MofuBot({
 		endpoint: `http://127.0.0.1:${address.port}`,
 		siteKey,
 		site: { name: "书店", url: "https://books.example", origins: [] },
-		onGrants: async ({ action, site, room_id }) => {
-			if (action === "list") return sites;
+		onGrants: async ({ action, site, room_id, functions }) => {
+			if (action === "list") return [peer];
 			if (site === "b.example" && room_id === "r1") {
-				if (action === "room") return [{ ...peer, room_id }];
-				if (action === "withdraw_room") return [];
+				if (action === "room") return [room];
+				if (action === "withdraw_room" || (action === "release" && functions?.join() === "member.kick")) return [];
 			}
+			if (site === "b.example" && !room_id && (action === "pause" || action === "resume") && functions?.join() === "member.kick")
+				return [];
 			throw new SiteError("peer_not_allowed", "对方没有开放权限");
 		},
 	});
 	const done = site.run(stopGrants.signal);
-	await until(async () => [1, 2, 3, 4].every((id) => `/v1/site/grants/grants_${id}/result` in received));
+	await until(async () => [1, 2, 3, 4, 5, 6, 7].every((id) => `/v1/site/grants/grants_${id}/result` in received));
 	stopGrants.abort();
 	await done;
 	fake.closeAllConnections();
 	await new Promise((resolve) => fake.close(resolve));
 	assert.equal((received["/v1/site"] as { grants: boolean }).grants, true);
-	assert.deepEqual(received["/v1/site/grants/grants_1/result"], { sites });
-	assert.deepEqual(received["/v1/site/grants/grants_3/result"], { sites: [{ ...peer, room_id: "r1" }] });
-	assert.deepEqual(received["/v1/site/grants/grants_4/result"], { sites: [] });
+	assert.deepEqual(received["/v1/site/grants/grants_1/result"], { sites: [peer] });
+	assert.deepEqual(received["/v1/site/grants/grants_3/result"], { sites: [room] });
+	for (const id of [4, 5, 6, 7]) assert.deepEqual(received[`/v1/site/grants/grants_${id}/result`], { sites: [] });
 	assert.deepEqual(received["/v1/site/grants/grants_2/result"], {
 		error: { code: "peer_not_allowed", message: "对方没有开放权限" },
 	});
@@ -352,6 +388,8 @@ test("站内聊天支持登记文件能力并双向收发文件", async () => {
 	await until(async () => outgoing.length === 1);
 	await site.chat({
 		room: { id: "r1", name: "闲聊" },
+		peer: "b.example",
+		function_notes: "对方暂未开放群管理功能",
 		message: {
 			id: "m1",
 			sender: { id: "u1", name: "小明" },
@@ -365,9 +403,11 @@ test("站内聊天支持登记文件能力并双向收发文件", async () => {
 	fake.closeAllConnections();
 	await new Promise((resolve) => fake.close(resolve));
 	assert.equal((received["/v1/site"] as { files: boolean }).files, true);
-	assert.deepEqual((received["/v1/site/chat"] as { message: { files: unknown[] } }).message.files, [
-		{ name: "note.txt", data: "data:text/plain;base64,aGk=" },
-	]);
+	assert.partialDeepStrictEqual(received["/v1/site/chat"], {
+		peer: "b.example",
+		function_notes: "对方暂未开放群管理功能",
+		message: { files: [{ name: "note.txt", data: "data:text/plain;base64,aGk=" }] },
+	});
 	assert.deepEqual((outgoing[0] as { file: unknown }).file, replyFile);
 });
 

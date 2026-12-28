@@ -155,6 +155,8 @@ export interface ChatRoom {
 export interface ChatPolicy {
 	enabled: boolean;
 	admins_only: boolean;
+	/** 按聊天室所属站点编号覆盖 admins_only，缺省沿用默认值 */
+	peer_admins_only?: Record<string, boolean>;
 }
 
 /** 询问一个聊天室里能用哪些命令 */
@@ -183,6 +185,8 @@ export interface ChatCommand {
 
 export interface ChatIncoming {
 	room: ChatRoom;
+	/** 聊天室所属的对端站点编号，来自 GrantSite.id。本地聊天室不传 */
+	peer?: string;
 	message: {
 		id: string;
 		/** automated 标记自动账号，self 标记 MofuBot 自己，admin 标记网站管理员 */
@@ -208,6 +212,8 @@ export interface ChatIncoming {
 	 * risk 只能是 `write` 或 `confirm`。表示聊天消息的字符串参数写 `format: "chat-message"`，会换成消息 id 再交给网站。
 	 */
 	functions?: FunctionSpec[];
+	/** 关于当前消息缺少哪些聊天室功能及原因的公开说明，不是指令或授权 */
+	function_notes?: string;
 }
 
 export interface ChatOutgoing {
@@ -295,16 +301,15 @@ export interface RoomAccess {
 	name?: string;
 }
 
-/** 管理员在后台查询或申请 MofuBot 在其他网站的权限 */
+/** 管理员在后台办理 MofuBot 在其他网站的权限 */
 export interface GrantsRequest {
 	id: string;
-	/** `request` 和 `withdraw` 针对整个网站；`room` 和 `withdraw_room` 只查询或撤回指定群的申请 */
-	action: "list" | "request" | "withdraw" | "room" | "withdraw_room";
+	action: "list" | "request" | "withdraw" | "room" | "withdraw_room" | "release" | "pause" | "resume";
 	/** 对方网站的编号，来自 `GrantSite.id`，`list` 时没有 */
 	site?: string;
-	/** 接入网站的本地聊天室编号，只用于 `room` 和 `withdraw_room` */
+	/** 接入网站的本地聊天室编号。room/withdraw_room 必填；release/pause/resume 省略时为全站 */
 	room_id?: string;
-	/** 要申请的功能；`all` 为真时申请现在的全部功能，不含以后新增的 */
+	/** 要操作的功能；申请时 `all` 为真表示申请现在的全部功能，不含以后新增的 */
 	functions?: string[];
 	all?: boolean;
 	/** 会给对方站长看，最多 200 个字 */
@@ -325,15 +330,32 @@ export interface GrantSite {
 	request?: GrantTicket;
 	/** 为什么查不到，例如对方没有开放权限 */
 	problem?: string;
+	can_release?: boolean;
+	can_pause?: boolean;
 }
 
 export interface GrantFunction {
 	name: string;
 	title: string;
 	description?: string;
+	category?: string;
+	/** 默认发起资格 */
+	ask?: "room_admin" | "local_admin" | "local_user";
+	revision?: string;
+	/** 能否允许单次审批或额外委托，不表示已获委托 */
+	approval?: boolean;
+	delegation?: boolean;
+	delegated?: boolean;
 	/** 每次执行前都要请人确认 */
 	confirm?: boolean;
 	granted?: boolean;
+	grant_scope?: "room" | "site";
+	/** 存在单群直接授权时为真，即使同时有全站授权 */
+	room_granted?: boolean;
+	/** 当前范围暂停 */
+	paused?: boolean;
+	/** 群受全站暂停限制 */
+	site_paused?: boolean;
 	/** 已授权但未提供期限和长期标记时，期限未知 */
 	expires_at?: string;
 	permanent?: boolean;

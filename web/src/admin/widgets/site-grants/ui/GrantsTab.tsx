@@ -2,20 +2,20 @@ import { useState } from "react";
 import { personaOf } from "#admin/entities/persona/lib/library.ts";
 import type { PersonaLibrary } from "#admin/entities/persona/model/types.ts";
 import { type Settings, type Site, siteName } from "#admin/entities/site/model/types.ts";
-import { amend, useData } from "#admin/shared/api/query.ts";
+import { useData } from "#admin/shared/api/query.ts";
 import { cn } from "#admin/shared/lib/utils.ts";
 import { ButtonLink } from "#admin/shared/ui/button.tsx";
 import { Hint, Skeleton, Tag } from "#admin/shared/ui/display.tsx";
-import { Check } from "#admin/shared/ui/field.tsx";
 import { Die, Icon } from "#admin/shared/ui/icon.tsx";
 import { Item, List } from "#admin/shared/ui/list.tsx";
 import { Card } from "#admin/shared/ui/page.tsx";
 import { Column, Columns, useWide } from "#admin/shared/ui/scroll.tsx";
 import { useGrants } from "../api/query.ts";
-import { countGrants, roomPending, ticketStatus } from "../model/permissions.ts";
+import { countGrants, peerPolicy, roomPending, ticketStatus } from "../model/permissions.ts";
 import type { GrantSite, SiteFunction } from "../model/types.ts";
 import { Abilities, Unknown } from "./Abilities.tsx";
 import { PeerGrants } from "./PeerGrants.tsx";
+import { Policy } from "./Policy.tsx";
 
 const HOME = "";
 const every = ({ sites }: { sites: GrantSite[] }) => sites;
@@ -41,27 +41,19 @@ export function GrantsTab({ base, site }: { base: string; site: Site }) {
 		setChosen(id);
 		setOpen(false);
 	};
-	const askers = (
-		<Card tone="off" title="谁能叫它做" className="gap-1.5">
-			<Check
-				label={`只听${name}管理员的`}
-				help="开启后，外站群主也不能直接指挥它。关闭后，仍由群所属网站核对发起人资格。"
-				value={settings.chat.admins_only}
-				onChange={(admins_only) =>
-					amend<Settings>(`${base}/settings`, (current) => ({ ...current, chat: { ...current.chat, admins_only } }))
-				}
-			/>
-		</Card>
-	);
+	const policy = peer ? peerPolicy(settings.chat.peer_admins_only, peer.id) : "inherit";
+	const askers = <Policy path={`${base}/settings`} name={name} chat={settings.chat} peer={peer?.id} />;
 	const list = (
 		<List label="在哪里">
+			<li className="px-3.5 pb-1 font-cute text-base text-mut">接入网站</li>
 			<Item
 				media={<Die name={name} size={42} />}
 				title={name}
-				hint="本站"
+				hint="本站默认设置"
 				selected={viewed === HOME}
 				onClick={() => pick(HOME)}
 			/>
+			<li className="px-3.5 pt-4 pb-1 font-cute text-base text-mut">互通站点</li>
 			{peers.map((s) => {
 				const waiting = pendingRooms(s, now);
 				return (
@@ -126,28 +118,30 @@ export function GrantsTab({ base, site }: { base: string; site: Site }) {
 					lookup={query}
 					stale={peer.stale ?? stale}
 					problem={peer.problem || query.error?.message}
-					askers={askers}
+					policy={{
+						node: askers,
+						adminsOnly: policy === "inherit" ? settings.chat.admins_only : policy === "admins",
+						sourceOnline: site.online,
+					}}
 				/>
 			) : viewed !== HOME ? (
 				<Column className="gap-4">
 					<Unknown title="此网站已不在跨站列表里" problem={query.error?.message} lookup={query} />
-					{askers}
 				</Column>
 			) : (
 				<Column label="能做的事" view="" className="gap-5">
-					<Card tone="mint" tape title={`${robot}在${name}能做的事`} hint="直接接入的网站不用申请。">
-						<Hint>不想让机器人使用某项功能，可以到“功能”里关掉。</Hint>
-						<ButtonLink
-							to="/channels/site/$site/{-$tab}"
-							params={{ site: site.id, tab: "functions" }}
-							kind="plain"
-							className="self-start"
-						>
-							管理本站功能
-						</ButtonLink>
-					</Card>
+					<Card
+						title={`${robot}在${name}能做的事`}
+						hint="直接接入的网站不用申请。"
+						help="不想让机器人使用某项功能，可以到“功能”里关掉。"
+						actions={
+							<ButtonLink to="/channels/site/$site/{-$tab}" params={{ site: site.id, tab: "functions" }}>
+								管理本站功能
+							</ButtonLink>
+						}
+					/>
+					{askers}
 					<Abilities
-						scope="home"
 						functions={own.map((f) => ({
 							name: f.name,
 							title: f.title,
@@ -156,7 +150,6 @@ export function GrantsTab({ base, site }: { base: string; site: Site }) {
 							granted: !settings.disabled_functions.includes(f.name),
 						}))}
 					/>
-					{askers}
 				</Column>
 			)}
 		</Columns>
@@ -167,8 +160,10 @@ const pendingRooms = (site: GrantSite, now: number) => (site.rooms ?? []).filter
 
 function standing(site: GrantSite & { stale?: number }, now: number) {
 	if (site.problem !== undefined && site.stale === undefined) return "现在查不到";
+	if (site.stale !== undefined) return "上次查询记录";
 	if (ticketStatus(site.request, now) === "pending") return "全站申请中";
-	if (!site.functions?.length) return "没有列出功能";
+	if (site.functions === null) return "未查到功能清单";
+	if (!site.functions.length) return "未开放功能";
 	const count = countGrants(site, now);
-	return count === 0 ? "未获全站授权" : `全站能用 ${count} 项`;
+	return count === 0 ? "未获全站授权" : `全站已授权 ${count} 项`;
 }

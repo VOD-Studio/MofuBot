@@ -82,9 +82,9 @@ export function Overlays() {
 				}}
 			/>
 			<AlertDialog open={question !== null} onOpenChange={(open) => !open && answer(false)}>
-				<AlertDialogContent>
+				<AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
 					<AlertDialogHeader>
-						<AlertDialogTitle>{question?.title ?? "确认一下"}</AlertDialogTitle>
+						<AlertDialogTitle className="wrap-anywhere">{question?.title ?? "确认一下"}</AlertDialogTitle>
 						<AlertDialogDescription className="wrap-anywhere">{question?.text}</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>

@@ -179,7 +179,7 @@ type live struct {
 	// calls 是还没有回应的点名消息，每次只回应最早那个人的。answering 是正在回应的人，主动接话时为空。
 	calls     []call
 	answering string
-	// offers 是网站随最近几条点名消息提供的功能，旧的在前。
+	// offers 是网站随最近几条点名消息提供的功能和限制，旧的在前。
 	offers []offer
 	// decided 是有了结果、还没有告诉对方的代办。
 	decided []decided
@@ -487,9 +487,15 @@ func (s *Service) ReceiveFull(ctx context.Context, current *site.Site, in protoc
 	}
 	if level == called {
 		l.enqueue(call{m.ID, m.Sender.ID})
-		if len(in.Functions) > 0 {
-			l.offers = append(l.offers, offer{m.ID, in.Functions})
-			l.offers = slices.Clone(l.offers[max(len(l.offers)-keepOffers, 0):])
+		if !room.Comments {
+			// 撤回后再次收到同编号的消息，不沿用上一次的功能。
+			l.offers = slices.DeleteFunc(l.offers, func(o offer) bool { return o.messageID == m.ID })
+			if in.Peer != "" || len(in.Functions) > 0 || in.FunctionNotes != "" {
+				if len(l.offers) == keepOffers {
+					l.offers = slices.Delete(l.offers, 0, 1)
+				}
+				l.offers = append(l.offers, offer{messageID: m.ID, sender: m.Sender.ID, peer: in.Peer, functions: in.Functions, notes: limitFunctionNotes(in.FunctionNotes)})
+			}
 		}
 		if l.thinking != nil && l.restarts < maxRestarts && (l.answering == "" || l.answering == m.Sender.ID) {
 			// 对方还在补充，把新消息一起考虑进去。别人叫它时排在后面，不打断这一次。
@@ -898,21 +904,35 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 		scene = "mentioned"
 	}
 	l.mu.Lock()
-	silent, here := l.silent, s.focus(l)
+	silent, here, caller := l.silent, s.focus(l), l.answering
 	l.mu.Unlock()
-	var latestText string
+	matchesCall := func(m Message) bool {
+		return (!why.called || m.Sender.ID == caller) && slices.Contains(calls, m.ID)
+	}
+	var latest Message
+	if messages, err := s.recent(ctx, current.ID, roomID, 1); err == nil && len(messages) > 0 {
+		latest = messages[0]
+	}
+	if why.called && !matchesCall(latest) {
+		latest = Message{}
+		if messages, err := s.recent(ctx, current.ID, roomID, contextMessages); err == nil {
+			for _, m := range slices.Backward(messages) {
+				if matchesCall(m) {
+					latest = m
+					break
+				}
+			}
+		}
+	}
 	var latestSender assistant.Speaker
-	var latestAdmin bool
-	if lastMsg, err := s.recent(ctx, current.ID, roomID, 1); err == nil && len(lastMsg) > 0 {
-		latestText = lastMsg[0].Text
-		latestSender = s.speaker(ctx, roomID, lastMsg[0].Sender.ID, lastMsg[0].Sender.Name)
-		latestAdmin = lastMsg[0].Sender.Admin
+	if latest.ID != "" {
+		latestSender = s.speaker(ctx, roomID, latest.Sender.ID, latest.Sender.Name)
 	}
 	decideScope := assistant.Scope{
 		SiteID: current.ID, Owner: "room:" + roomID, Persona: p,
 		Room: true, RoomID: roomID, Direct: room.Direct, Comments: room.Comments,
-		Scene: scene, Text: latestText, CleanText: assistant.CleanText(latestText),
-		Speaker: latestSender, Admin: level == called && latestAdmin, MoodKey: moodKey,
+		Scene: scene, Text: latest.Text, CleanText: assistant.CleanText(latest.Text),
+		Speaker: latestSender, Admin: why.called && latest.Sender.Admin, MoodKey: moodKey,
 	}
 	beh := s.Assistant.Advise(ctx, assistant.BehaviorRequest{
 		Scope: decideScope, Unseen: unseen, SilentStreak: silent, Timezone: config.Timezone,
@@ -945,24 +965,13 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	}
 	// report 表示只是来告诉对方代办的结果，这时没有新的要求，不能再提出操作。
 	report := !why.called && len(why.decided) > 0
-	if level == called && !report && !room.Comments && !room.Direct && config.Chat.SleepDND && beh.Silence != nil && beh.Silence.Mode == "soft" {
-		calledByAdmin := false
-		if msgs, err := s.recent(ctx, current.ID, roomID, contextMessages); err == nil {
-			for _, m := range msgs {
-				if slices.Contains(calls, m.ID) && m.Sender.Admin {
-					calledByAdmin = true
-					break
-				}
-			}
+	if level == called && !report && !room.Comments && !room.Direct && config.Chat.SleepDND && !decideScope.Admin && beh.Silence != nil && beh.Silence.Mode == "soft" {
+		whyWake := "正在休息"
+		if beh.Silence.Reason != "" {
+			whyWake = beh.Silence.Reason
 		}
-		if !calledByAdmin {
-			whyWake := "正在休息"
-			if beh.Silence.Reason != "" {
-				whyWake = beh.Silence.Reason
-			}
-			l.look(Look{At: now, Spoke: false, Why: clip("睡眠免打扰："+whyWake, 40), Source: beh.Silence.Source, Reasons: beh.Reasons})
-			return passed, nil
-		}
+		l.look(Look{At: now, Spoke: false, Why: clip("睡眠免打扰："+whyWake, 40), Source: beh.Silence.Source, Reasons: beh.Reasons})
+		return passed, nil
 	}
 	if level == called && report {
 		calls = []string{why.decided[len(why.decided)-1].MessageID}
@@ -990,10 +999,13 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	var turnEmotion mood.TurnEmotion
 	if level == called {
 		for i, m := range messages {
-			if slices.Contains(calls, m.ID) {
+			if matchesCall(m) {
 				target = i + 1
 				why.calls = append(why.calls, target)
 			}
+		}
+		if !report && len(why.calls) == 0 {
+			return passed, nil // 不能用最后一条旁人的话代替已经不在记录里的点名消息。
 		}
 	} else {
 		d, err := s.consider(ctx, current, *room, p, config, t, why, beh.ContextNotes)
@@ -1071,28 +1083,18 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 		situation = about + "\n" + situation
 	}
 	var functions []protocol.Function
-	askerMessageID := messages[target-1].ID
-	if level == called && !report && !room.Comments {
-		if !config.Chat.AdminsOnly || messages[target-1].Sender.Admin {
-			functions = l.offered(askerMessageID)
-			if len(functions) == 0 && len(why.calls) > 1 {
-				for _, idx := range slices.Backward(why.calls) {
-					if fns := l.offered(messages[idx-1].ID); len(fns) > 0 {
-						functions = fns
-						askerMessageID = messages[idx-1].ID
-						break
-					}
-				}
-			}
-		}
-		if actions || len(functions) > 0 {
-			asker = &protocol.ChatAsker{RoomID: roomID, MessageID: askerMessageID}
-		}
-		situation += offered(functions)
-	}
 	messageID := ""
 	if level == called && !report {
-		messageID = askerMessageID
+		messageID = messages[target-1].ID
+		if !room.Comments {
+			// 即使这一轮带了多条点名消息，也只用当前目标的站点、资格和功能。
+			var permissions string
+			functions, permissions = l.offered(messageID, person.ID).forAsker(config.Chat, person.Admin)
+			situation += permissions
+			if actions || len(functions) > 0 {
+				asker = &protocol.ChatAsker{RoomID: roomID, MessageID: messageID}
+			}
+		}
 	}
 	var watch func([]protocol.Step, string)
 	if d != nil {

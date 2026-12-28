@@ -363,8 +363,12 @@ func (s *Server) siteRoutes() {
 			fail(w, r, err)
 			return
 		}
+		peers := config.Chat.PeerAdminsOnly
+		if peers == nil {
+			peers = map[string]bool{}
+		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, protocol.ChatPolicy{Enabled: config.Chat.Enabled, AdminsOnly: config.Chat.AdminsOnly})
+		writeJSON(w, http.StatusOK, protocol.ChatPolicy{Enabled: config.Chat.Enabled, AdminsOnly: config.Chat.AdminsOnly, PeerAdminsOnly: peers})
 	})
 	handle("POST /v1/site/chat/commands", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
 		var in protocol.ChatCommandsRequest

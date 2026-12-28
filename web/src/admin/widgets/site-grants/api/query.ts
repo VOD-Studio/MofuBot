@@ -8,17 +8,18 @@ import type { GrantSite } from "../model/types.ts";
 const known = new Map<string, Known>();
 
 /** 读取权限。查不到时保留上次的结果，stale 是那次查到的时间 */
-export function useGrants<T>(path: string, scopes: (data: T) => readonly GrantSite[]) {
+export function useGrants<T>(path: string, scopes: (data: T) => readonly GrantSite[], enabled = true) {
 	const query = useQuery({
 		...read<T>(path),
+		enabled,
 		meta: { quiet: true },
 		refetchInterval: ({ state: { data } }) =>
 			data !== undefined && scopes(data).some(({ request }) => ticketStatus(request, Date.now()) === "pending") ? 15_000 : false,
 	});
 	const { data, dataUpdatedAt, isError } = query;
 	const sites = useMemo(
-		() => (data === undefined ? undefined : keepKnown(scopes(data), known, path, dataUpdatedAt)),
-		[data, dataUpdatedAt, path, scopes],
+		() => (!enabled || data === undefined ? undefined : keepKnown(scopes(data), known, path, dataUpdatedAt)),
+		[data, dataUpdatedAt, enabled, path, scopes],
 	);
 	const [checkedAt, setCheckedAt] = useState(Date.now);
 	const deadline = sites ? nextGrantDeadline(sites, checkedAt) : Infinity;

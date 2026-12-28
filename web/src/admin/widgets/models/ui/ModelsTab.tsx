@@ -4,7 +4,7 @@ import { api } from "#admin/shared/api/client.ts";
 import { useData } from "#admin/shared/api/query.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
 import { report, toast } from "#admin/shared/ui/feedback.tsx";
-import { Card, HeadActions } from "#admin/shared/ui/page.tsx";
+import { Card } from "#admin/shared/ui/page.tsx";
 import { Column, Columns } from "#admin/shared/ui/scroll.tsx";
 import { missingTasks, passed, type Tests, tested } from "../model/tasks.ts";
 import { useDetect } from "../model/useDetect.ts";
@@ -35,22 +35,14 @@ export function ModelsTab() {
 	};
 	return (
 		<>
-			{usable.length > 0 && data.models.length > 0 && (
-				<HeadActions>
-					<Button onClick={testAll}>测一遍</Button>
-				</HeadActions>
-			)}
 			<Columns className="lg:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]">
 				<Column
 					label="任务分配"
 					className="gap-4"
 					tools={
-						<Card
-							tone="lemon"
-							tape
-							className="py-3! pr-3!"
-							title={
-								<span role="status" className="text-[19px]">
+						<Card tone="lemon" tape className="py-3! pr-3!">
+							<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+								<span role="status" className="wrap-anywhere font-cute text-[19px]/7 max-sm:w-full">
 									{detecting
 										? "正在逐个试用模型，可能要一两分钟"
 										: usable.length === 0
@@ -59,20 +51,20 @@ export function ModelsTab() {
 												? `${missing.map((t) => t.label).join("、")}还缺模型`
 												: "全部配好啦"}
 								</span>
-							}
-							actions={
-								usable.length > 0 && (
+								{usable.length > 0 && data.models.length > 0 && <Button onClick={testAll}>测一遍</Button>}
+								{usable.length > 0 && (
 									<Button
 										kind="primary"
+										className="ml-auto"
 										state={detecting ? "busy" : undefined}
 										disabled={missing.length === 0 && !detecting}
 										onClick={() => detect(usable.map((p) => p.id))}
 									>
 										自动配好
 									</Button>
-								)
-							}
-						/>
+								)}
+							</div>
+						</Card>
 					}
 				>
 					<ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))] gap-3.5">

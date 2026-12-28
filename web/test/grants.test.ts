@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+	changePeerPolicy,
 	hasGrant,
 	type Known,
 	keepKnown,
+	managesGrant,
 	matchesRoom,
 	nextGrantDeadline,
+	peerPolicy,
+	policyConflict,
 	siteRequest,
 	sortFunctions,
 	sortRooms,
@@ -42,6 +46,16 @@ test("提前申请只发送仍在列表中、尚无全站授权且明确选中�
 	assert.equal(siteRequest({ ...peer, room_id: "room" }, ["edit"], "", now), undefined);
 	assert.equal(siteRequest({ ...peer, problem: "unavailable" }, ["edit"], "", now), undefined);
 	assert.equal(siteRequest({ ...peer, request }, ["edit"], "", now), undefined);
+});
+
+test("已有全站授权但尚未委托，可再申请该项；来源站不能自行授予委托", () => {
+	const f = { name: "mute", title: "Mute", granted: true, delegation: true };
+	const request = (changes: Partial<typeof f> & { delegated?: boolean; paused?: boolean }) =>
+		siteRequest({ ...peer, functions: [{ ...f, ...changes }] }, ["mute"], "请委托", now);
+	assert.deepEqual(request({}), { site: "peer", functions: ["mute"], reason: "请委托" });
+	assert.equal(request({ delegation: false }), undefined);
+	assert.equal(request({ delegated: true }), undefined);
+	assert.equal(request({ paused: true }), undefined);
 });
 
 test("群查询不会把全站、其他网站或其他群的权限当成本群权限", () => {
@@ -106,4 +120,56 @@ test("查不到时沿用同一网站同一个群上次的结果，从没查到�
 	])
 		assert.equal(keepKnown([other], known, "list", 4)[0]?.stale, undefined);
 	assert.equal(keepKnown([down], known, "another", 4)[0]?.stale, undefined);
+});
+
+test("交还只针对当前范围仍有效的直接授权，不会把继承授权或旧数据当成可交还", () => {
+	const inherited = { name: "edit", title: "Edit", granted: true, grant_scope: "site" } as const;
+	const room = { ...peer, room_id: "room", can_release: true, functions: [inherited] };
+	assert.equal(managesGrant(room, inherited, "release", now), false);
+	assert.equal(managesGrant(room, { ...inherited, room_granted: true }, "release", now), true);
+	assert.equal(managesGrant(room, { ...inherited, room_granted: true, expires_at: soon }, "release", Date.parse(soon)), false);
+	assert.equal(managesGrant({ ...room, problem: "offline" }, { ...inherited, room_granted: true }, "release", now), false);
+	assert.equal(managesGrant(peer, inherited, "release", now), false);
+	assert.equal(managesGrant({ ...peer, can_release: true }, { ...inherited, grant_scope: undefined }, "release", now), false);
+	assert.equal(managesGrant({ ...peer, can_release: true }, inherited, "release", now), true);
+});
+
+test("群内不能解除全站暂停，移除群内暂停不影响继承的暂停", () => {
+	const f = { name: "edit", title: "Edit", site_paused: true };
+	const room = { ...peer, room_id: "room", can_pause: true, functions: [f] };
+	assert.equal(managesGrant(room, f, "resume", now), false);
+	assert.equal(managesGrant(room, f, "pause", now), false);
+	assert.equal(managesGrant(room, { ...f, paused: true }, "resume", now), true);
+	assert.equal(managesGrant(room, { ...f, site_paused: false }, "pause", now), true);
+	assert.equal(managesGrant({ ...room, problem: "offline" }, { ...f, paused: true }, "resume", now), false);
+});
+
+test("提前申请排除暂停和拒绝冷却中的功能，不把到期的授权继续当成生效", () => {
+	const functions = [
+		{ name: "read", title: "Read", granted: true, expires_at: soon },
+		{ name: "edit", title: "Edit", paused: true },
+		{ name: "publish", title: "Publish" },
+	];
+	const scope: GrantSite = {
+		...peer,
+		functions,
+		request: { ...request, status: "rejected", retry_at: later, functions: ["publish"] },
+	};
+	assert.deepEqual(siteRequest(scope, ["read", "edit", "publish"], "", Date.parse(soon))?.functions, ["read"]);
+	assert.deepEqual(siteRequest(scope, ["read", "edit", "publish"], "", Date.parse(later))?.functions, ["read", "publish"]);
+});
+
+test("单站放开与继承是两种策略，放开不会修改其他站点或对方的发起人条件", () => {
+	const overrides = Object.freeze({ first: true, second: true });
+	const open = changePeerPolicy(overrides, "first", "open");
+	assert.equal(peerPolicy(open, "first"), "open");
+	assert.equal(peerPolicy(open, "second"), "admins");
+	assert.equal(peerPolicy(open, "toString"), "inherit");
+	assert.deepEqual(changePeerPolicy(open, "first", "inherit"), { second: true });
+	const adminTool = { name: "edit", title: "Edit", ask: "room_admin", delegation: true } as const;
+	assert.equal(policyConflict(adminTool, true), true, "仅声明可委托，不表示已获委托");
+	assert.equal(policyConflict({ ...adminTool, delegated: true }, true), false);
+	assert.equal(policyConflict({ ...adminTool, approval: true }, true), false);
+	assert.equal(policyConflict(adminTool, false), false);
+	assert.equal(policyConflict({ name: "notify", title: "Notify", ask: "local_user" }, true), true);
 });
