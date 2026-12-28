@@ -23,6 +23,8 @@ const early: Plugin = {
 			if (main?.type !== "chunk") return [];
 			const styles = [...(main.viteMetadata?.importedCss ?? [])];
 			return [
+				// 管理员换过的外观，由服务端提供。放在最前面，登录页一出现就是换过的样子
+				{ tag: "link", attrs: { id: "look", rel: "stylesheet", href: LOOKS[main.name] } },
 				{ tag: "link", attrs: { rel: "modulepreload", crossorigin: true, href: `./${main.fileName}` } },
 				...styles.map((file) => ({ tag: "link", attrs: { rel: "preload", as: "style", href: `./${file}` } })),
 			];
@@ -31,6 +33,8 @@ const early: Plugin = {
 };
 /** 后台和应用的主程序，由各自的入口在读到译文后启动 */
 const MAIN = new Set(["app", "portal"]);
+/** 应用给网站的用户看，只跟随颜色这些，不带管理员给后台写的 CSS */
+const LOOKS: Record<string, string> = { app: "./look.css", portal: "../admin/base.css" };
 
 /** 三个入口共用的字体样式是单独的一份，名称带哈希。独立前端只引用 kit.css，由它去引用 */
 const fonted: Plugin = {
