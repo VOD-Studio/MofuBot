@@ -2,7 +2,7 @@ import { render } from "preact";
 import { Api, type Config, type IdentitySource } from "#widget/features/chat/api/client.ts";
 import { Chat, type HostHooks } from "#widget/features/chat/model/chat.ts";
 import { Widget } from "#widget/features/chat/ui/Widget.tsx";
-import css from "./style.css?inline";
+import { Look } from "./look.ts";
 
 export const TAG = "mofubot-widget";
 
@@ -52,6 +52,7 @@ export class MofuBotElement extends HTMLElement {
 	static defaultEndpoint = "";
 
 	readonly #mount = document.createElement("div");
+	readonly #look: Look;
 	readonly #hooks: HostHooks = { functions: new Map() };
 	#identity: IdentitySource | null = null;
 	#navigate: NavigateHandler | null = null;
@@ -64,9 +65,9 @@ export class MofuBotElement extends HTMLElement {
 
 	constructor() {
 		super();
-		const style = document.createElement("style");
-		style.textContent = css;
-		this.attachShadow({ mode: "open" }).append(style, this.#mount);
+		const root = this.attachShadow({ mode: "open" });
+		this.#look = new Look(root);
+		root.append(this.#mount);
 	}
 
 	connectedCallback() {
@@ -240,7 +241,7 @@ export class MofuBotElement extends HTMLElement {
 		const config = await api.json<Config>("GET", "/config");
 		if (stop.signal.aborted || !config.ready) return;
 		session.config = config;
-		this.style.setProperty("--config-accent", config.widget.color);
+		this.#look.set(config.widget.color, config.widget.theme);
 		await this.#restore(session);
 		if (stop.signal.aborted) return;
 		this.dispatchEvent(new CustomEvent("mofubot:available"));
@@ -299,6 +300,8 @@ export class MofuBotElement extends HTMLElement {
 	#applyTheme() {
 		const dark = matchMedia("(prefers-color-scheme: dark)").matches;
 		this.dataset.theme = this.theme === "auto" ? (dark ? "dark" : "light") : this.theme;
+		// 确认卡片自成一块，要重新显示才跟着换
+		this.#draw();
 	}
 
 	#draw() {

@@ -73,12 +73,72 @@
 
 ## 外观
 
-窗口的颜色和位置在后台设置，浅色和深色的底色都由这一个颜色推算。默认跟随系统的深色模式，也可以用 `bot.theme("light" | "dark" | "auto")` 或标签的 `theme` 属性指定。样式隔离在 Shadow DOM 里，需要细调时在页面上给 `mofubot-widget` 设置这些变量：
+窗口的颜色和位置在后台设置，浅色和深色的底色都由这一个颜色推算。默认跟随系统的深色模式，也可以用 `bot.theme("light" | "dark" | "auto")` 或标签的 `theme` 属性指定。
+
+### 在网页上改
+
+样式隔离在 Shadow DOM 里，网页的 CSS 不会影响窗口。需要细调时给 `mofubot-widget` 设置这些变量：
 
 | 变量 | 作用 |
 | --- | --- |
-| `--mofubot-accent` | 主题色，优先于后台里选的颜色 |
-| `--mofubot-bg`、`--mofubot-surface` | 窗口底色；气泡和卡片的底色 |
+| `--mofubot-accent`、`--mofubot-on-accent` | 主题色；按钮上文字的颜色 |
+| `--mofubot-bg`、`--mofubot-surface`、`--mofubot-mine` | 窗口底色；气泡和卡片的底色；访客气泡的底色 |
 | `--mofubot-text`、`--mofubot-muted` | 文字与次要文字的颜色 |
-| `--mofubot-font`、`--mofubot-radius` | 字体；窗口圆角 |
+| `--mofubot-font`、`--mofubot-radius`、`--mofubot-round` | 字体；窗口圆角；其他圆角的倍数，`1` 是默认，`0` 是直角 |
 | `--mofubot-side`、`--mofubot-bottom`、`--mofubot-z` | 离侧边和底部的距离；层级 |
+
+变量不够用时，用 `::part(名称)` 选中一个部位，写任何 CSS：
+
+```css
+mofubot-widget {
+  --mofubot-surface: #fffdf7;
+}
+mofubot-widget::part(bubble) {
+  border-radius: 4px;
+}
+mofubot-widget::part(send):hover {
+  filter: brightness(1.1);
+}
+```
+
+| 名称 | 部位 |
+| --- | --- |
+| `launcher` | 角落的按钮 |
+| `window`、`header`、`messages` | 整个窗口；标题栏；对话区 |
+| `avatar`、`name`、`status` | 头像；名字；名字下面的状态 |
+| `bubble`、`bubble-bot`、`bubble-user` | 所有气泡；机器人的；访客的 |
+| `suggestion` | 开场的建议 |
+| `process`、`source` | 思考和查找的过程；引用的内容 |
+| `picture`、`sticker`、`file` | 图片；表情；文件 |
+| `composer`、`input`、`send` | 底部的输入栏；输入的文字；发送按钮 |
+| `icon-button`、`menu`、`notice` | 图标按钮；弹出的菜单；提示 |
+| `list-item` | 历史和记忆里的一行 |
+
+这些名称以后只加不改。窗口里的类名和 `--mb-` 开头的变量随时会变，不要引用。
+
+确认操作的卡片没有名称：它只跟随颜色、圆角和字体，保证用户看到的就是网站要确认的内容。
+
+### 用 Tailwind CSS
+
+网页用了 Tailwind 4 时，直接在标签上写类：
+
+```html
+<mofubot-widget
+  site="<站点 ID>"
+  class="[--mofubot-accent:var(--color-pink-400)] [&::part(bubble)]:rounded-lg [&::part(bubble)]:shadow-md"
+></mofubot-widget>
+```
+
+同一个部位要写很多时，在 CSS 里给它起个变体，之后写 `bubble:rounded-lg`：
+
+```css
+@custom-variant bubble (&::part(bubble));
+```
+
+用 `data-site` 自动放的窗口没有标签可以写类，改成在 CSS 里 `@apply`：
+
+```css
+mofubot-widget::part(bubble) {
+  @apply rounded-lg shadow-md;
+}
+```
