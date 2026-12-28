@@ -58,6 +58,8 @@ export interface Host {
 	watch(instance: string, signal: AbortSignal, onPush: (push: Push) => void): Promise<void>;
 	/** 图片在浏览器里的地址，不认识的写法返回空 */
 	picture(source?: string): string | undefined;
+	/** 音频在浏览器里的地址，不认识的写法返回空 */
+	audio(source?: string): string | undefined;
 }
 
 /** root 是接口的地址，例如 ../v1；scope 是给谁看的那一段，例如 admin */
@@ -107,6 +109,10 @@ export function hostAt(
 		picture(source = "") {
 			if (source.startsWith("media:")) return `${root}/plugin-media/${source.slice(6)}`;
 			return source.startsWith("data:image/") ? source : undefined;
+		},
+		audio(source = "") {
+			if (source.startsWith("media:")) return `${root}/plugin-media/${source.slice(6)}`;
+			return source.startsWith("data:audio/") ? source : undefined;
 		},
 	};
 }

@@ -190,6 +190,10 @@ func (c *checker) node(n Node, depth int) error {
 				return fmt.Errorf("%s 的 %s 与 labels 数量不同", where, s.Name)
 			}
 		}
+	case Audio:
+		if n.Duration < 0 || n.Position < 0 {
+			return fmt.Errorf("%s 的时长与进度不能为负数", where)
+		}
 	}
 	return nil
 }
@@ -290,10 +294,10 @@ func checkSource(s Source, where string) error {
 	case "remote":
 		ok = public(rest)
 	case "data":
-		ok = strings.HasPrefix(rest, "image/") && len(s) <= maxInline
+		ok = (strings.HasPrefix(rest, "image/") || strings.HasPrefix(rest, "audio/")) && len(s) <= maxInline
 	}
 	if !ok {
-		return fmt.Errorf("%s 的图片 %.60q 不能用，要写成 asset:、remote:https:// 或 256 KB 以内的 data:image/", where, string(s))
+		return fmt.Errorf("%s 的媒体 %.60q 不能用，要写成 asset:、remote:https:// 或 256 KB 以内的 data:image/、data:audio/", where, string(s))
 	}
 	return nil
 }

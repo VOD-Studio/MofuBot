@@ -115,6 +115,30 @@ func content(r plugin.UIRequest) ui.Nodes {
 	return ui.Nodes{
 		ui.Tabs{ID: "days", Param: "day", Value: day, Look: "days", Items: days},
 		ui.Grid{Min: "poster", Gap: ui.M, Children: posters},
+		ui.Heading{Level: 2, Text: word(r, "音频和播放条", "Audio and playback", "音声と再生バー")},
+		ui.Grid{Min: ui.L, Gap: ui.M, Children: ui.Nodes{
+			ui.Audio{
+				ID:       "clip",
+				Title:    word(r, "晚风小调（试听）", "Evening breeze (preview)", "夜風のメロディ（試聴）"),
+				Subtitle: word(r, "本地音频资产 · 支持拖动进度", "Bundled asset · seekable", "同梱音声 · シーク対応"),
+				Src:      "asset:chime.wav",
+				Cover:    "asset:night.webp",
+				Tone:     ui.Lilac,
+			},
+			ui.Audio{
+				ID:       "jukebox",
+				Title:    word(r, "海边点歌台", "Seaside jukebox", "海辺のリクエスト"),
+				Subtitle: word(r, "莫芙 · 正在播放", "Mofu · Now playing", "モフ · 再生中"),
+				Cover:    "asset:sea.webp",
+				Duration: 243,
+				Position: 102,
+				Playing:  true,
+				Tone:     ui.Sky,
+				OnPrev:   &ui.Action{Do: "hello"},
+				OnPause:  &ui.Action{Do: "hello"},
+				OnNext:   &ui.Action{Do: "hello"},
+			},
+		}},
 		ui.Heading{Level: 2, Text: word(r, "点开看大图", "Tap to enlarge", "タップで拡大")},
 		ui.Gallery{ID: "album", Images: []ui.Image{
 			{Src: "asset:hill.webp", Alt: word(r, "山坡", "Hills", "丘")}, {Src: "asset:sea.webp", Alt: word(r, "海边", "The sea", "海")}, {Src: "asset:night.webp", Alt: word(r, "夜晚", "Night", "夜")},

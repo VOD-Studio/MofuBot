@@ -125,6 +125,7 @@ func TestCheck(t *testing.T) {
 		"data:text/html":   {Avatar{Src: "data:text/html,x"}},
 		"要有 2-4 栏":         {Split{ID: "s", Panes: make([]Pane, 1)}},
 		"最多 1024 KB":       {Text{Text: strings.Repeat("字", MaxBytes/3)}},
+		"时长与进度不能为负数":       {Audio{Title: "坏音频", Duration: -1}},
 	} {
 		err := View{Children: list}.Check()
 		if want == "要写一项" {
@@ -139,6 +140,13 @@ func TestCheck(t *testing.T) {
 	}
 	if err := (View{Children: Nodes{nil, Text{Text: "有一项按条件没有放"}}}).Check(); err != nil {
 		t.Error(err)
+	}
+	if err := (View{Children: Nodes{Audio{
+		ID: "player", Title: "晚风小调", Subtitle: "莫芙", Src: "data:audio/wav;base64,UklGRg==",
+		Cover: "asset:cover.png", Duration: 120, Position: 15, Playing: true, Tone: Lilac,
+		OnPlay: &Action{Do: "play"}, OnPause: &Action{Do: "pause"}, OnPrev: &Action{Do: "prev"}, OnNext: &Action{Do: "next"},
+	}}}).Check(); err != nil {
+		t.Errorf("合法的音频节点不应报错：%v", err)
 	}
 }
 

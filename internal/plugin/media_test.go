@@ -14,11 +14,14 @@ func TestRemotePictures(t *testing.T) {
 	var hits atomic.Int32
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		if r.URL.Path == "/page" {
+		switch r.URL.Path {
+		case "/page":
 			_, _ = w.Write([]byte("<html>"))
-			return
+		case "/clip.wav":
+			_, _ = w.Write([]byte("RIFF\x24\x00\x00\x00WAVEfmt "))
+		default:
+			_, _ = w.Write([]byte("GIF89a"))
 		}
-		_, _ = w.Write([]byte("GIF89a"))
 	}))
 	defer s.Close()
 	m := newMedia(t.TempDir())
@@ -34,7 +37,10 @@ func TestRemotePictures(t *testing.T) {
 	if hits.Load() != 1 {
 		t.Errorf("取过的不再取：%d", hits.Load())
 	}
+	if p, err := m.remote(t.Context(), s.URL+"/clip.wav"); err != nil || p.MIME != "audio/wav" {
+		t.Errorf("应支持代理音频：%v %+v", err, p)
+	}
 	if _, err := m.remote(t.Context(), s.URL+"/page"); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("不是图片：%v", err)
+		t.Errorf("不是媒体：%v", err)
 	}
 }

@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import { ChartNode } from "./charts.tsx";
 import {
+	AudioNode,
 	AvatarNode,
 	BannerNode,
 	GalleryNode,
@@ -67,6 +68,8 @@ function One({ node }: { node: Node }) {
 			return <AvatarNode {...node} />;
 		case "icon":
 			return <IconNode {...node} />;
+		case "audio":
+			return <AudioNode {...node} />;
 		case "tag":
 			return <TagNode {...node} />;
 		case "list":
