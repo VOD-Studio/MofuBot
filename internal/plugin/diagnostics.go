@@ -4,11 +4,19 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/VOD-Studio/mofubot/internal/store"
 	"github.com/VOD-Studio/mofubot/sdk/plugin"
+)
+
+const (
+	maxLatencySamples = 100
+	maxErrorLogLines  = 50
 )
 
 // PluginDiagnostics 是单个插件的脱敏运行诊断，不含私聊原文或个人隐私数据。
@@ -17,6 +25,9 @@ type PluginDiagnostics struct {
 	State             string               `json:"state"`
 	PID               int                  `json:"pid,omitempty"`
 	Error             string               `json:"error,omitempty"`
+	Restarts          int                  `json:"restarts"`
+	P95MS             int64                `json:"p95_ms,omitempty"`
+	RecentErrors      []string             `json:"recent_errors"`
 	Granted           []string             `json:"granted"`
 	Hooks             []string             `json:"hooks"`
 	Events            []string             `json:"events"`
@@ -28,6 +39,94 @@ type PluginDiagnostics struct {
 	Notifications     []DiagnosticNotify   `json:"notifications"`
 	Subscriptions     int                  `json:"subscriptions"`
 	OptOuts           int                  `json:"opt_outs"`
+}
+
+func (m *Manager) recordLatency(id string, d time.Duration) {
+	if m == nil {
+		return
+	}
+	ms := max(int64(1), d.Milliseconds())
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i, ok := m.items[id]
+	if !ok {
+		return
+	}
+	i.latencies = append(i.latencies, ms)
+	if len(i.latencies) > maxLatencySamples {
+		i.latencies = slices.Clone(i.latencies[len(i.latencies)-maxLatencySamples:])
+	}
+}
+
+func p95(samples []int64) int64 {
+	if len(samples) == 0 {
+		return 0
+	}
+	cp := slices.Clone(samples)
+	slices.Sort(cp)
+	idx := (len(cp)*95+99)/100 - 1
+	return cp[max(0, min(idx, len(cp)-1))]
+}
+
+func (m *Manager) errorLogPath(id string) string {
+	return filepath.Join(m.data, id, "errors.log")
+}
+
+// recordError 将脱敏后的单行错误追加到插件数据目录的滚动 errors.log，重启后仍可排查。
+func (m *Manager) recordError(id, msg string) {
+	if m == nil || m.data == "" || id == "" {
+		return
+	}
+	msg = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(msg, "\r", " "), "\n", " "))
+	if msg == "" {
+		return
+	}
+	if r := []rune(msg); len(r) > 240 {
+		msg = string(r[:240]) + "…"
+	}
+	line := m.now().UTC().Format(time.RFC3339) + " " + msg
+	path := m.errorLogPath(id)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return
+	}
+	var lines []string
+	if raw, err := os.ReadFile(path); err == nil { // #nosec G304 -- 插件 ID 经正则校验
+		for l := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
+			if l != "" {
+				lines = append(lines, l)
+			}
+		}
+	}
+	lines = append(lines, line)
+	if len(lines) > maxErrorLogLines {
+		lines = lines[len(lines)-maxErrorLogLines:]
+	}
+	_ = os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+}
+
+func (m *Manager) recentErrors(id string) []string {
+	if m == nil || m.data == "" || id == "" {
+		return []string{}
+	}
+	m.mu.Lock()
+	raw, err := os.ReadFile(m.errorLogPath(id)) // #nosec G304 -- 插件 ID 经正则校验
+	m.mu.Unlock()
+	if err != nil {
+		return []string{}
+	}
+	out := []string{}
+	for l := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
+		if l != "" {
+			out = append(out, l)
+		}
+	}
+	slices.Reverse(out)
+	if len(out) > 20 {
+		out = out[:20]
+	}
+	return out
 }
 
 // DiagnosticBreaker 描述快路径钩子的连续失败与短期熔断状态。
@@ -95,6 +194,9 @@ func (m *Manager) Diagnostics(ctx context.Context, id string, isDirectRoom func(
 		PluginID:      id,
 		State:         i.state,
 		Error:         i.err,
+		Restarts:      i.restarts,
+		P95MS:         p95(i.latencies),
+		RecentErrors:  []string{},
 		Granted:       granted(i.manifest, i.settings.Granted),
 		Hooks:         slices.Clone(i.caps.Hooks),
 		Events:        slices.Clone(i.caps.Events),
@@ -141,6 +243,7 @@ func (m *Manager) Diagnostics(ctx context.Context, id string, isDirectRoom func(
 	}
 	m.mu.Unlock()
 
+	out.RecentErrors = m.recentErrors(id)
 	slices.SortFunc(out.States, func(a, b DiagnosticState) int {
 		return cmp.Compare(b.UpdatedAt.UnixNano(), a.UpdatedAt.UnixNano())
 	})

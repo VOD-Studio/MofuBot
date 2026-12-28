@@ -86,6 +86,7 @@ func TestAdminDiagnosticsAndPrivacyRedaction(t *testing.T) {
 		})
 	}
 	install("life", lifeBin, "sleep", `,"permissions":[{"id":"mood.read","why":"读心情"}]`)
+	install("hang", lifeBin, "hang", "")
 	install("hub", autoBin, "hub", `,"permissions":[{"id":"schedule","why":"定时"},{"id":"notify","why":"通知"}]`)
 
 	// 1. 公开群聊：先在睡眠状态下触发一次普通消息（产生决策记录和状态缓存），再 @ 触发一次轻哼语音（产生公开语音诊断）。
@@ -174,19 +175,35 @@ func TestAdminDiagnosticsAndPrivacyRedaction(t *testing.T) {
 	if code := r.admin("GET", "plugins/life/diagnostics", nil, &lifeDiag); code != 200 {
 		t.Fatalf("获取 life 插件诊断失败：%d", code)
 	}
-	if lifeDiag.State != plugin.StateRunning || lifeDiag.PID <= 0 {
-		t.Fatalf("life 应为运行中且带有效 PID：%+v", lifeDiag)
+	if lifeDiag.State != plugin.StateRunning || lifeDiag.PID <= 0 || lifeDiag.P95MS <= 0 {
+		t.Fatalf("life 应为运行中且带有效 PID 与 P95 耗时：%+v", lifeDiag)
 	}
 	if len(lifeDiag.States) == 0 || lifeDiag.States[0].SilenceMode != sdk.SilenceSoft {
 		t.Fatalf("life 诊断应包含睡眠静默状态与原因：%+v", lifeDiag.States)
+	}
+
+	// 验证挂起插件产生持久化错误日志，手动重启后重启计数递增且错误日志不丢失。
+	if code := r.admin("POST", "plugins/hang/restart", nil, nil); code != 200 {
+		t.Fatalf("重启 hang 插件失败：%d", code)
+	}
+	r.eventually("hang 重启后重新运行", func() bool {
+		v, err := r.app.Plugins.Get("hang")
+		return err == nil && v.State == plugin.StateRunning
+	})
+	var hangDiag plugin.PluginDiagnostics
+	if code := r.admin("GET", "plugins/hang/diagnostics", nil, &hangDiag); code != 200 {
+		t.Fatalf("获取 hang 插件诊断失败：%d", code)
+	}
+	if hangDiag.Restarts < 1 || len(hangDiag.RecentErrors) == 0 {
+		t.Fatalf("hang 重启后应保留错误日志并记录重启次数：%+v", hangDiag)
 	}
 
 	var hubDiag plugin.PluginDiagnostics
 	if code := r.admin("GET", "plugins/hub/diagnostics", nil, &hubDiag); code != 200 {
 		t.Fatalf("获取 hub 插件诊断失败：%d", code)
 	}
-	if hubDiag.PID <= 0 || len(hubDiag.Schedules) == 0 || hubDiag.Subscriptions < 1 || hubDiag.OptOuts < 1 || len(hubDiag.Notifications) < 2 {
-		t.Fatalf("hub 诊断缺少定时任务、订阅、退订或通知记录：%+v", hubDiag)
+	if hubDiag.PID <= 0 || hubDiag.P95MS <= 0 || len(hubDiag.Schedules) == 0 || hubDiag.Subscriptions < 1 || hubDiag.OptOuts < 1 || len(hubDiag.Notifications) < 2 {
+		t.Fatalf("hub 诊断缺少延迟、定时任务、订阅、退订或通知记录：%+v", hubDiag)
 	}
 	hasOptOutReason := false
 	for _, n := range hubDiag.Notifications {

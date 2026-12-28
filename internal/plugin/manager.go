@@ -105,6 +105,8 @@ type instance struct {
 	// migrating 表示插件正在更新数据格式。
 	migrating bool
 	setback   *Setback
+	restarts  int
+	latencies []int64
 }
 
 // Manager 管理全部插件。
@@ -380,6 +382,7 @@ func (m *Manager) supervise(ctx context.Context, i *instance) {
 		}
 		failures++
 		i.logs.Note("%s", err)
+		m.recordError(id, err.Error())
 		slog.Warn("插件异常", "plugin", id, "failures", failures, "error", err)
 		m.set(i, StateFailed, err.Error(), nil)
 		report(i, err)
@@ -387,6 +390,9 @@ func (m *Manager) supervise(ctx context.Context, i *instance) {
 			i.logs.Note("连续 %d 次失败，不再自动重启", failures)
 			return
 		}
+		m.mu.Lock()
+		i.restarts++
+		m.mu.Unlock()
 		select {
 		case <-ctx.Done():
 		case <-time.After(time.Second << (failures - 1)):
@@ -765,6 +771,9 @@ func (m *Manager) Restart(ctx context.Context, id string) (View, error) {
 		return View{}, fmt.Errorf("%w: 先启用插件", ErrInvalid)
 	}
 	m.stop(i)
+	m.mu.Lock()
+	i.restarts++
+	m.mu.Unlock()
 	m.start(i)
 	m.mu.Lock()
 	defer m.mu.Unlock()

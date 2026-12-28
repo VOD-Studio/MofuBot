@@ -293,10 +293,13 @@ func (m *Manager) dispatchEvent(q queuedEvent) {
 		})
 		ev.Scope = who
 		ctx, cancel := context.WithTimeout(context.Background(), eventTimeout)
+		start := time.Now()
 		err := t.proc.conn.Call(ctx, plugin.MethodEventDeliver, ev, nil)
+		m.recordLatency(t.id, time.Since(start))
 		cancel()
 		end()
 		if err != nil && !errors.Is(err, rpc.ErrClosed) {
+			m.recordError(t.id, ev.Name+": "+err.Error())
 			slog.Warn("插件处理异步事件失败", "plugin", t.id, "event", ev.Name, "error", err)
 		}
 	}
