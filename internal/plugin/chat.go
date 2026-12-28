@@ -105,8 +105,18 @@ func (m *Manager) watchers(s assistant.Scope) []active {
 	return m.listeners(plugin.HookMessage, plugin.PermissionChatRead, func(i *instance) bool { return m.usable(i, s) })
 }
 
-// Watching 实现 chat.Watcher。
-func (m *Manager) Watching(s assistant.Scope) bool { return len(m.watchers(s)) > 0 }
+// Reads 判断有没有插件能读这里的消息。查历史、订阅事件的插件不一定注册了消息钩子。
+func (m *Manager) Reads(room plugin.RoomRef) bool {
+	s := roomScope(room)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, i := range m.items {
+		if i.process != nil && m.usable(i, s) && slices.Contains(granted(i.manifest, i.settings.Granted), plugin.PermissionChatRead) {
+			return true
+		}
+	}
+	return false
+}
 
 // Watch 实现 chat.Watcher。插件出错或太慢时当作没有处理。
 func (m *Manager) Watch(ctx context.Context, s assistant.Scope, message plugin.ChatMessage) bool {
@@ -218,16 +228,6 @@ func (m *Manager) inside(i *instance, r plugin.RoomRef) error {
 	return nil
 }
 
-// owns 检查插件能不能改自己发在这里的消息。
-func (m *Manager) owns(i *instance, r plugin.RoomRef) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if !m.reaches(i, r) {
-		return refusedCall(plugin.CodeRefused, "插件在这里关掉了")
-	}
-	return nil
-}
-
 func claim(id string, list [][]plugin.ChatButton) error {
 	for _, row := range list {
 		for i, b := range row {
@@ -293,13 +293,13 @@ func (m *Manager) serveChat(ctx context.Context, i *instance, method string, raw
 		return m.Rooms.Say(ctx, in)
 	case plugin.MethodHostChatEdit:
 		var in plugin.ChatEditParams
-		if err := errors.Join(read(&in), m.owns(i, in.Room), claim(i.manifest.ID, in.Buttons)); err != nil {
+		if err := errors.Join(read(&in), m.inside(i, in.Room), claim(i.manifest.ID, in.Buttons)); err != nil {
 			return nil, err
 		}
 		return struct{}{}, m.Rooms.Edit(ctx, in)
 	case plugin.MethodHostChatDelete:
 		var in plugin.ChatDeleteParams
-		if err := errors.Join(read(&in), m.owns(i, in.Room)); err != nil {
+		if err := errors.Join(read(&in), m.inside(i, in.Room)); err != nil {
 			return nil, err
 		}
 		return struct{}{}, m.Rooms.Erase(ctx, in.Room, in.MessageIDs, true)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
@@ -42,8 +43,7 @@ func main() {
 		}
 		return "出错：" + err.Error()
 	}
-	(&plugin.Plugin{
-		Init: func(_ context.Context, h *plugin.Host, _ plugin.InitializeParams) error { host = h; return nil },
+	guard := &plugin.Plugin{
 		Message: func(ctx context.Context, p plugin.MessageParams) (plugin.MessageResult, error) {
 			m := p.Message
 			mu.Lock()
@@ -135,5 +135,26 @@ func main() {
 			}
 			return plugin.Result{Text: kind(host.ChatModerate(ctx, plugin.ChatModerateParams{Room: m.Room, Action: action, Person: rest, Seconds: 5}))}, nil
 		}}},
-	}).Serve()
+	}
+	guard.Init = func(_ context.Context, h *plugin.Host, in plugin.InitializeParams) error {
+		host = h
+		if slices.Contains(in.Granted, plugin.PermissionEventsChat) {
+			guard.Message = nil
+			guard.Events = []string{plugin.EventMessageReceived}
+			guard.OnEvent = func(ctx context.Context, e plugin.Event) error {
+				m := e.Scope.Message
+				list, err := host.ChatMessages(ctx, plugin.ChatMessagesParams{Room: m.Room, IDs: []string{m.ID}})
+				if err != nil {
+					return err
+				}
+				if len(list) != 1 {
+					return fmt.Errorf("没找到消息 %s", m.ID)
+				}
+				say(ctx, m.Room, fmt.Sprintf("事件=%t 历史=%t", m.Sender.Manage, list[0].Sender.Manage))
+				return nil
+			}
+		}
+		return nil
+	}
+	guard.Serve()
 }

@@ -208,6 +208,22 @@ func TestTelegramPluginButtons(t *testing.T) {
 	r.eventually("日志里没有崩溃", func() bool { v, err := r.app.Plugins.Get("guard"); return err == nil && v.State == plugin.StateRunning })
 }
 
+func TestTelegramPluginReadsWithoutMessageHook(t *testing.T) {
+	r, tg := withPlatforms(t), newFakeTelegram(t)
+	tg.members = map[string]string{"5": "member", "7": "administrator"}
+	r.connect(tg, nil)
+	r.guard(sdk.PermissionChatRead, sdk.PermissionEventsChat, sdk.PermissionChatSend)
+	for _, tc := range []struct {
+		person int
+		want   string
+	}{{7, "事件=true 历史=true"}, {5, "事件=false 历史=false"}} {
+		tg.say(-1001, tc.person, "大家好")
+		if got := tg.next()["text"]; got != tc.want {
+			t.Errorf("没有注册消息钩子，发言人 %d：得到 %v，希望 %s", tc.person, got, tc.want)
+		}
+	}
+}
+
 func TestPluginWithoutChatPermission(t *testing.T) {
 	r, tg := withPlatforms(t), newFakeTelegram(t)
 	r.connect(tg, nil)

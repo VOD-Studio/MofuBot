@@ -4,12 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"log/slog"
 	"slices"
 	"strings"
 
 	"github.com/VOD-Studio/mofubot/internal/assistant"
-	"github.com/VOD-Studio/mofubot/internal/site"
 	"github.com/VOD-Studio/mofubot/internal/store"
 	"github.com/VOD-Studio/mofubot/protocol"
 	"github.com/VOD-Studio/mofubot/sdk/plugin"
@@ -17,8 +15,8 @@ import (
 
 // Watcher 在 MofuBot 理会消息之前先看到它们，由插件实现。
 type Watcher interface {
-	// Watching 表示这个聊天室里有要看的插件，没有时不去准备内容。
-	Watching(s assistant.Scope) bool
+	// Reads 包括只查历史或订阅事件、不处理消息的插件。
+	Reads(room plugin.RoomRef) bool
 	// Watch 返回真时消息已经处理好，不再执行命令，也不接话。
 	Watch(ctx context.Context, s assistant.Scope, m plugin.ChatMessage) bool
 }
@@ -80,19 +78,14 @@ func plainMessage(in protocol.ChatIncoming) plugin.ChatMessage {
 	return out
 }
 
-// watch 把消息交给插件先看，返回真时到此为止。full 会补上发言的人能不能管理这个群。
-func (s *Service) watch(ctx context.Context, current *site.Site, scope assistant.Scope, full *plugin.ChatMessage) bool {
-	if s.Watcher == nil || scope.Comments || full.Sender.Self || !s.Watcher.Watching(scope) {
-		return false
+// 插件要看的群消息在入库前补全身份，历史、事件和消息钩子拿到的是同一份。
+func (s *Service) identify(ctx context.Context, room plugin.RoomRef, m *plugin.ChatMessage) {
+	if m.Direct || m.Sender.Self || m.Sender.Manage || !strings.HasPrefix(room.RoomID, ExternalPrefix) {
+		return
 	}
-	if s.Outlet != nil && !full.Direct && !full.Sender.Manage && strings.HasPrefix(scope.RoomID, ExternalPrefix) {
-		if full.Sender.Manage = s.Outlet.Manages(ctx, scope.RoomID, full.Sender.ID); full.Sender.Manage {
-			if _, err := s.DB.Write.ExecContext(ctx, `UPDATE chat_messages SET details = ? WHERE site_id = ? AND room_id = ? AND id = ?`, detailsOf(full), current.ID, scope.RoomID, full.ID); err != nil {
-				slog.Warn("记下发言的是管理员失败", "error", err)
-			}
-		}
+	if s.Outlet != nil && s.Watcher != nil && s.Watcher.Reads(room) {
+		m.Sender.Manage = s.Outlet.Manages(ctx, room.RoomID, m.Sender.ID)
 	}
-	return s.Watcher.Watch(ctx, scope, *full)
 }
 
 // History 从旧到新列出聊天室里聊过的话，见 plugin.ChatMessagesParams。

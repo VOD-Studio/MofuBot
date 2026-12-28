@@ -369,6 +369,10 @@ func (s *Service) ReceiveFull(ctx context.Context, current *site.Site, in protoc
 	// 转发的内容只用来理解，里面的名字和命令不算在叫它。
 	own := m.Text
 	m = withForward(m)
+	ref := plugin.RoomRef{SiteID: current.ID, RoomID: in.Room.ID}
+	if full != nil && !in.Room.Comments {
+		s.identify(ctx, ref, full)
+	}
 	fresh, toSelf, err := s.save(ctx, current.ID, in.Room, m, detailsOf(full))
 	if err != nil {
 		return err
@@ -388,7 +392,7 @@ func (s *Service) ReceiveFull(ctx context.Context, current *site.Site, in protoc
 		full = &plain
 		full.SentAt = m.SentAt.Unix()
 	}
-	full.Room = plugin.RoomRef{SiteID: current.ID, RoomID: room.ID}
+	full.Room = ref
 	if !m.Sender.Self {
 		evScope := assistant.Scope{
 			SiteID: current.ID, Owner: "room:" + room.ID, Persona: p,
@@ -403,7 +407,10 @@ func (s *Service) ReceiveFull(ctx context.Context, current *site.Site, in protoc
 		}
 		evScope.Message = full
 		// 要等插件看过才继续：广告不能先被回应，回答插件的话也不用再接。
-		if s.watch(ctx, current, evScope, full) || edited {
+		if s.Watcher != nil && !room.Comments && !full.Sender.Self && s.Watcher.Watch(ctx, evScope, *full) {
+			return nil
+		}
+		if edited {
 			return nil
 		}
 		evData := map[string]any{"message_id": m.ID, "automated": m.Sender.Automated, "mentioned": m.Mentioned || toSelf}
