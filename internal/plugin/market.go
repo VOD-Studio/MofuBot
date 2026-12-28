@@ -34,6 +34,10 @@ const (
 	Bundled = "bundled"
 	// Uploaded 是管理员在后台上传的插件的来源。
 	Uploaded = "upload"
+	// OfficialCatalog 是官方插件目录的固定地址，与自带官方插件互认同一来源以便无损迁移。
+	OfficialCatalog = "https://vod-studio.github.io/MofuBot-Plugins/index.json"
+	// OfficialAuthor 是官方自带与官方目录插件的统一作者标识。
+	OfficialAuthor = "MofuBot"
 )
 
 // Offer 是一个可以安装的插件。
@@ -184,12 +188,18 @@ func (m *Manager) Market(ctx context.Context) (*Market, error) {
 		o.Release = o.latest(false)
 		if v, err := m.Get(o.ID); err == nil {
 			o.Installed, o.InstalledFrom = v.Manifest.Version, v.Source
-			if r := o.latest(v.Settings.Beta); !r.Blocked && newer(r.Version, o.Installed) && (v.Source == o.Source || v.Source == "") {
+			same := v.Source == o.Source || v.Source == "" ||
+				(v.Source == Bundled && v.Manifest.Author == OfficialAuthor && o.Author == OfficialAuthor && m.isOfficialCatalog(o.Source))
+			if r := o.latest(v.Settings.Beta); !r.Blocked && newer(r.Version, o.Installed) && same {
 				o.Update = r.Version
 			}
 		}
 	}
 	return out, nil
+}
+
+func (m *Manager) isOfficialCatalog(source string) bool {
+	return source == OfficialCatalog || slices.Contains(m.TrustedCatalogs, source)
 }
 
 // latest 返回能装的最新一版，beta 表示测试版也算。只有测试版或都装不了时，退而取最新的。
@@ -282,7 +292,7 @@ func (m *Manager) UpgradeBundled(ctx context.Context) {
 	for _, o := range m.bundled() {
 		i, err := m.get(o.ID)
 		// 从别处装的同名插件不能换掉。
-		if err != nil || !sameOrigin(i, i.source, Bundled, o.Author) || !newer(o.Version, i.manifest.Version) {
+		if err != nil || !m.sameOrigin(i, i.source, Bundled, o.Author) || !newer(o.Version, i.manifest.Version) {
 			continue
 		}
 		if _, err := m.installBundled(ctx, o.ID, wanted{}); err != nil {

@@ -332,6 +332,12 @@ func (s *Server) assistantAdminRoutes() {
 		}
 		if in.PersonaID != before.PersonaID {
 			s.preparePersonaStickers(ctx, in.PersonaID)
+			p, _ := a.Personas.Get(ctx, in.PersonaID)
+			a.EmitEvent(assistant.HostEvent{
+				Name:  "persona.changed",
+				Scope: assistant.Scope{SiteID: siteID, Persona: p},
+				Data:  map[string]any{"from": before.PersonaID, "to": in.PersonaID, "name": p.Name},
+			})
 		}
 		return a.Settings.Get(ctx, siteID)
 	})

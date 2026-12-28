@@ -340,7 +340,18 @@ func (s *Service) Receive(ctx context.Context, current *site.Site, in protocol.C
 	}
 	m := in.Message
 	if m.Deleted {
-		return s.remove(ctx, current.ID, in.Room.ID, m.ID)
+		if err := s.remove(ctx, current.ID, in.Room.ID, m.ID); err != nil {
+			return err
+		}
+		s.Assistant.EmitEvent(assistant.HostEvent{
+			Name: "message.deleted",
+			Scope: assistant.Scope{
+				SiteID: current.ID, Room: true, RoomID: in.Room.ID,
+				Direct: in.Room.Direct, Comments: in.Room.Comments, Persona: p,
+			},
+			Data: map[string]any{"message_id": m.ID},
+		})
+		return nil
 	}
 	if m.SentAt.IsZero() {
 		m.SentAt = time.Now()

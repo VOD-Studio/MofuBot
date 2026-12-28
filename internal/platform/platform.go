@@ -237,6 +237,8 @@ type Service struct {
 	Resume func(v Visitor, payload string) string
 	// Backoff 是第一次重连前的等待时间，默认 2 秒。
 	Backoff time.Duration
+	// OnState 在平台账号上线或断线时通知宿主，不能阻塞。
+	OnState func(siteID, accountID, kind, name string, online bool)
 
 	// reloading 保证同时只有一次启停。
 	reloading sync.Mutex
@@ -371,8 +373,12 @@ func (s *Service) maintain(ctx context.Context, r *running) {
 		account, _ := r.view()
 		slog.Warn(fmt.Sprintf("连接断开，%s后重试", span(delay)), "platform", kind(account.Kind).Label, "name", account.Name, "account", account.ID, "error", err)
 		r.mu.Lock()
+		wasOnline := r.status.State == stateOnline
 		r.status.State, r.status.Error = stateError, clip(err.Error(), 300)
 		r.mu.Unlock()
+		if wasOnline && s.OnState != nil {
+			s.OnState(account.SiteID, account.ID, account.Kind, account.Name, false)
+		}
 		wait(ctx, delay)
 	}
 }
@@ -402,13 +408,17 @@ func (s *Service) connect(ctx context.Context, r *running, connected func()) (er
 		ready: func(name, hint string) {
 			connected()
 			r.mu.Lock()
-			defer r.mu.Unlock()
-			if r.status.State != stateOnline {
+			becameOnline := r.status.State != stateOnline
+			if becameOnline {
 				slog.Info("连上了", "platform", kind(account.Kind).Label, "name", account.Name, "account", account.ID)
 			}
 			r.status.State, r.status.Error = stateOnline, ""
 			if name != "" || hint != "" {
 				r.status.Name, r.status.Hint = name, hint
+			}
+			r.mu.Unlock()
+			if becameOnline && s.OnState != nil {
+				s.OnState(account.SiteID, account.ID, account.Kind, account.Name, true)
 			}
 		},
 		save: func(v any) {

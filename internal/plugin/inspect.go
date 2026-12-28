@@ -97,7 +97,7 @@ func (m *Manager) inspect(ctx context.Context, want wanted, size int64, fill fun
 		out.Needs = manifest.MinMofuBot
 	}
 	if old, _ := m.get(manifest.ID); old != nil {
-		out.Installed, out.Foreign = old.manifest, !sameOrigin(old, old.source, want.source, manifest.Author)
+		out.Installed, out.Foreign = old.manifest, !m.sameOrigin(old, old.source, want.source, manifest.Author)
 	}
 	if !m.Data.Exists(manifest.ID) {
 		return out, nil

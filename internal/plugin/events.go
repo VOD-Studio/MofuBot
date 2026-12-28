@@ -154,6 +154,19 @@ func (m *Manager) emitPluginStarted(id, version string) {
 	})
 }
 
+func (m *Manager) emitPluginStopped(id, reason string) {
+	raw, _ := json.Marshal(map[string]string{"plugin": id, "reason": reason})
+	m.enqueueEvent(queuedEvent{
+		event: plugin.Event{
+			Name:        plugin.EventPluginStopped,
+			Source:      "host",
+			CausationID: store.NewID("evt"),
+			At:          m.now().Unix(),
+			Data:        raw,
+		},
+	})
+}
+
 func (m *Manager) handleEventEmit(i *instance, raw json.RawMessage) (any, error) {
 	var in plugin.EventEmitParams
 	if err := json.Unmarshal(raw, &in); err != nil {
@@ -222,7 +235,7 @@ func (m *Manager) handleEventEmit(i *instance, raw json.RawMessage) (any, error)
 
 func eventPermission(name string) string {
 	switch name {
-	case plugin.EventMessageReceived, plugin.EventMentioned, plugin.EventReplySent, plugin.EventVoiceSent, plugin.EventToolCompleted:
+	case plugin.EventMessageReceived, plugin.EventMessageDeleted, plugin.EventMentioned, plugin.EventReplySent, plugin.EventVoiceSent, plugin.EventToolCompleted:
 		return plugin.PermissionEventsChat
 	default:
 		return plugin.PermissionEventsLifecycle

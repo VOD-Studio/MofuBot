@@ -118,6 +118,17 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 			singer, &spend.Service{Models: modelService, Settings: siteSettings, Sites: sites}, changes, plugins},
 	}
 	plugins.Moods, plugins.Personas = bot.Moods, bot.Personas
+	bot.Moods.OnChange = func(siteID, personaID string, m mood.Mood) {
+		p := persona.Persona{ID: personaID}
+		plugins.EmitEvent(assistant.HostEvent{
+			Name:  "mood.changed",
+			Scope: assistant.Scope{SiteID: siteID, Persona: p},
+			Data: map[string]any{
+				"text": m.Text, "valence": m.Valence, "arousal": m.Arousal,
+				"intensity": m.Intensity, "source": m.Source,
+			},
+		})
+	}
 	singer.Moods, singer.Director = bot.Moods, plugins
 	reminders.Assistant, bot.Met = bot, connections.Met
 	connections.See = bot.Describe
@@ -125,6 +136,17 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	bot.Extensions = append(bot.Extensions, rooms)
 	calls.Decided, changes.Chat = rooms.Decided, rooms
 	platforms := &platform.Service{DB: db, Box: box, Sites: sites, Chat: rooms, Settings: bot.Settings, Broker: calls, Version: cfg.Version}
+	platforms.OnState = func(siteID, accountID, kind, name string, online bool) {
+		ev := "channel.disconnected"
+		if online {
+			ev = "channel.connected"
+		}
+		plugins.EmitEvent(assistant.HostEvent{
+			Name:  ev,
+			Scope: assistant.Scope{SiteID: siteID},
+			Data:  map[string]any{"account_id": accountID, "kind": kind, "name": name},
+		})
+	}
 	rooms.Outlet, painter.Outlet = platforms, platforms
 	apps := &portal.Service{Sites: sites, Broker: calls, Platforms: platforms, Plugins: plugins, Address: cfg.PublicURL}
 	plugins.Link, platforms.Resume = apps.Link, apps.Resume

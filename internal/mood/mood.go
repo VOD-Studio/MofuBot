@@ -65,6 +65,8 @@ type Service struct {
 	Models *models.Service
 	// Now 返回当前时间，测试可替换。
 	Now func() time.Time
+	// OnChange 仅在公开站点心情变化时通知（私聊与窗口心情绝不触发）。
+	OnChange func(siteID, personaID string, m Mood)
 
 	mu     sync.Mutex
 	moods  map[string]Mood
@@ -265,6 +267,10 @@ func (s *Service) save(ctx context.Context, key string, m Mood) {
 		key, m.Persona, m.Text, m.Valence, m.Arousal, m.Intensity, m.Source, priv, now.Unix(), now.Add(ttl).Unix())
 	if err != nil {
 		slog.Warn("保存心情失败", "error", err)
+	}
+	if !isPrivate(key) && s.OnChange != nil {
+		siteID, _, _ := strings.Cut(key, "/")
+		s.OnChange(siteID, m.Persona, m)
 	}
 }
 
