@@ -132,8 +132,27 @@ jobs:
         with:
           context: .
           load: true
+          provenance: false
+          sbom: false
           platforms: linux/amd64
-          tags: mofubot:ci
+          tags: mofubot:ci-amd64
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.rules.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          build-args: |
+            GOPROXY=https://proxy.golang.org,direct
+            BUILD=${{ github.sha }}
+          cache-from: type=gha,scope=mofubot
+          cache-to: type=gha,mode=max,scope=mofubot
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          provenance: false
+          sbom: false
+          platforms: linux/arm64
+          tags: mofubot:ci-arm64
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.rules.outputs.version }}
@@ -147,24 +166,32 @@ jobs:
         env:
           VERSION: ${{ needs.rules.outputs.version }}
         run: |
-          actual=$(docker run --rm mofubot:ci version)
+          actual=$(docker run --rm mofubot:ci-amd64 version)
           [[ $actual == "$VERSION $GITHUB_SHA" ]] || { echo "镜像版本不符：$actual"; exit 1; }
-          docker run -d --name mofubot mofubot:ci
+          docker image inspect mofubot:ci-arm64 --format '{{json .}}' | jq -e --arg sha "$GITHUB_SHA" --arg version "$VERSION" '
+            .Os == "linux" and .Architecture == "arm64"
+            and .Config.Labels["org.opencontainers.image.revision"] == $sha
+            and .Config.Labels["org.opencontainers.image.version"] == $version
+          ' > /dev/null
+          docker run -d --name mofubot mofubot:ci-amd64
           for _ in $(seq 30); do
             if docker exec mofubot /usr/local/bin/mofubot health; then exit 0; fi
             sleep 1
           done
           docker logs mofubot
           exit 1
-      - name: Save the tested image
+      - name: Save the tested images
         if: github.event_name == 'push' && needs.rules.outputs.release != ''
-        run: docker save -o "$RUNNER_TEMP/image.tar" mofubot:ci
+        run: |
+          mkdir -p "$RUNNER_TEMP/mofubot-images"
+          docker save -o "$RUNNER_TEMP/mofubot-images/image-amd64.tar" mofubot:ci-amd64
+          docker save -o "$RUNNER_TEMP/mofubot-images/image-arm64.tar" mofubot:ci-arm64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         if: github.event_name == 'push' && needs.rules.outputs.release != ''
         with:
           name: mofubot-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/image.tar
+          path: ${{ runner.temp }}/mofubot-images
           if-no-files-found: error
           retention-days: 14
 

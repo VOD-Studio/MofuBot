@@ -52,7 +52,7 @@ flowchart LR
 
 ## Quick start
 
-You need Docker and an API key for a model provider. The image is `linux/amd64` only for now; on other architectures, [run from source](#run-from-source).
+You need Docker and an API key for a model provider. Images are published for `linux/amd64` and `linux/arm64`; on other architectures, [run from source](#run-from-source).
 
 1. Start the service and print the admin token:
 
