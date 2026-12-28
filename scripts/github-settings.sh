@@ -7,14 +7,16 @@ repo=repos/${1:-VOD-Studio/MofuBot}
 
 gh api "$repo/branches/main" --silent # 没有 main 时在改动任何设置前退出
 
-echo "默认分支设为 main，只用合并提交，合并后自动删除分支，打开密钥扫描"
+echo "默认分支设为 main，允许合并提交、压缩和变基，合并后自动删除分支，打开密钥扫描"
 gh api -X PATCH "$repo" --silent --input - <<'JSON'
 {
   "default_branch": "main",
   "delete_branch_on_merge": true,
   "allow_merge_commit": true,
-  "allow_squash_merge": false,
-  "allow_rebase_merge": false,
+  "allow_squash_merge": true,
+  "squash_merge_commit_title": "PR_TITLE",
+  "squash_merge_commit_message": "BLANK",
+  "allow_rebase_merge": true,
   "security_and_analysis": {
     "secret_scanning": { "status": "enabled" },
     "secret_scanning_push_protection": { "status": "enabled" }

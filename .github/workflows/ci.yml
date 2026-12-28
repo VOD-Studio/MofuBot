@@ -44,15 +44,7 @@ jobs:
         env:
           RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
         run: ./scripts/check-commits.sh "$RANGE"
-      - name: Check the pull request title
-        if: github.event_name == 'pull_request' && github.event.pull_request.user.type != 'Bot'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
-        run: |
-          title=$(gh api "$PULL" --jq .title)
-          ./scripts/check-commits.sh --title "$title"
-      - name: Check the release and select jobs
+      - name: Check the pull request title, release and job plan
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}

@@ -107,11 +107,23 @@ func create(root *os.Root, now time.Time) (string, error) {
 
 func checkCommits(base string, plan releasePlan) error {
 	// 官网、翻唱服务和文档单独交付，不因它们的 feat/fix 升主程序版本。
-	titles, err := git("log", "--no-merges", "--format=%s", base+"..HEAD", "--",
-		"cmd/mofubot", "internal", "web", "sdk", "protocol", "plugins", "examples/plugin-toolbox", "changelog.go", "Dockerfile",
-		":(exclude)**/*.md", ":(exclude)**/*_test.go")
+	paths := []string{
+		"--", "cmd/mofubot", "internal", "web", "sdk", "protocol", "plugins", "examples/plugin-toolbox",
+		"changelog.go", "Dockerfile", ":(exclude)**/*.md", ":(exclude)**/*_test.go",
+	}
+	titles, err := git(append([]string{"log", "--no-merges", "--format=%s", base + "..HEAD"}, paths...)...)
 	if err != nil {
 		return err
+	}
+	// Squash 只保留最终差异和 PR 标题。中间改动又还原的文件不算进这笔提交。
+	if title := os.Getenv("SQUASH_TITLE"); visibleCommit.MatchString(title) || breaking.MatchString(title) {
+		changed, err := git(append([]string{"diff", "--name-only", "--no-renames", base, "HEAD"}, paths...)...)
+		if err != nil {
+			return err
+		}
+		if changed != "" {
+			titles += "\n" + title
+		}
 	}
 	if plan.added == 0 && visibleCommit.MatchString(titles) {
 		return fmt.Errorf("主程序有用户可见的提交，请用 make changelog 添加更新说明")

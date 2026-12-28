@@ -29,7 +29,7 @@ make cover-test  # 改了翻唱服务时运行，需要 Python 3.12+
 - 正文和标题之间空一行，用“- ”开头的列表写改动的事实，为什么这样做写在 PR 里。只有标题就够时不写正文。
 - 一笔提交只解决一个问题，带上它的测试、文档和更新日志。每一笔都能单独构建和回退。
 - 公共能力先提交，用到它的地方后提交。无关的修复和格式化另开一笔。
-- PR 只用合并提交，拆好的提交原样留在 `main` 上。
+- 一个 PR 对应一次改动时，选 **Squash and merge**，默认用 PR 标题。要保留逐笔提交和分支历史时选 **Create a merge commit**；要逐笔保留改动、保持主线线性时选 **Rebase and merge**，提交哈希会改变。
 
 ### CI 检查什么
 
@@ -70,8 +70,8 @@ gh workflow run site.yml --ref main
 
 主程序的 `feat`、`fix`、`perf`、`revert` 要用 `make changelog NAME=英文短名` 在 `changes/` 新增更新说明，跟改动一起提交。不同 PR 不用协调版本号。已合并的纸条不能覆盖，历史归档不能改写。仅改文档、CI、官网或翻唱服务不用建文件。
 
-1. 普通 PR 进入 `main` 后不发主程序，不更新 `latest`。有待发条目时，主线 `CI OK` 通过后机器人创建或刷新同一个 `release/mofubot` → `main` 的发布 PR。后续合并会重新汇总，不要直接往发布分支提交。
-2. 要发版时检查版本、条目和升级提醒，确认文件变更只有整批更新说明的移动。若 GitHub 提示工作流待批准，点击 **Approve and run workflows**，等最新提交的 **CI OK** 通过后手动合并。批准运行检查不等于批准合并；机器人不会代为批准或合并。平时可以继续合入功能，不必逐次批准中间批次。
+1. 普通 PR 进入 `main` 后不发主程序，不更新 `latest`。有待发条目时，主线 `CI OK` 通过后机器人创建或刷新同一个 `release/mofubot` → `main` 的发布 PR。不要直接往发布分支提交，也不用点 **Update branch**。误点后，最新 `main` 的 **Update the release PR** 会识别纯同步提交并重新汇总；如有人工改动则停止，不会覆盖。
+2. 要发版时检查版本、条目和升级提醒，确认文件变更只有整批更新说明的移动。若 GitHub 提示工作流待批准，点击 **Approve and run workflows**，等最新提交的 **CI OK** 通过，建议选 **Squash and merge**，在主线上只留一笔归档提交。批准运行检查不等于批准合并；机器人不会代为批准或合并。平时可以继续合入功能，不必逐次批准中间批次。
 3. 只有合并这个 PR 才会发布主程序。它必须直接基于最新 `main`，且只把基线上的全部纸条原样移到一个 `changelog/<版本>/` 目录。目标分支前进后需重新汇总，不能用普通分支手动归档代替。
 
 默认从上个归档升一个补丁号。例如上版 `0.2.34`，三个功能 PR 可以一起发布成 `0.2.35`。明确要求升次版本才用 `make changelog NAME=英文短名 BUMP=minor`；主版本须由项目负责人决定，使用 `BUMP=major`。非默认升级标记作用于整个批次，不能混用。提交标题带 `!` 的不兼容变更须在本次 PR 中明确选择升级方式，另写「升级提醒」说明用户该怎么做。
@@ -106,7 +106,7 @@ gh workflow run site.yml --ref main
 
 | 对象 | 是否保护 | 规则 |
 | --- | --- | --- |
-| `main` | [是](.github/rulesets/main.json) | 不能删除或强制推送；只能通过 PR 用合并提交合并；分支须与 `main` 同步且 `CI OK` 通过；评审对话必须全部解决 |
+| `main` | [是](.github/rulesets/main.json) | 不能删除或强制推送；只能通过 PR 合并；分支须与 `main` 同步且 `CI OK` 通过；评审对话必须全部解决 |
 | `v*` 标签 | [是](.github/rulesets/release-tags.json) | 不能删除或移动，保证版本对应的源码不变 |
 | 其他分支 | 否 | 临时的工作分支，允许强制推送，合并后自动删除 |
 
@@ -118,7 +118,7 @@ gh workflow run site.yml --ref main
 
 | 位置 | 设置 |
 | --- | --- |
-| General | 默认分支为 `main`；只允许合并提交；合并后自动删除分支 |
+| General | 默认分支为 `main`；允许合并提交、压缩、变基；压缩时默认用 PR 标题，正文留空；合并后自动删除分支 |
 | Actions → General | 工作流默认只读，允许 GitHub Actions 创建和批准 PR（GitHub 合并为一个开关）。只有受保护主线的汇总任务需要写 PR，不自动批准或合并。外部贡献者的工作流要先批准 |
 | Advanced Security | 打开代码扫描、漏洞私密报告、Dependabot 告警、密钥扫描与推送拦截 |
 | 组织的 Packages → `mofubot`、`mofubot-cover` → Package settings | 只能手动设置：Manage Actions access 里加入本仓库，权限选 Write，否则发版时推送镜像会被拒绝 |

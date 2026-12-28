@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source ./scripts/release-git.sh
 
 branch=release/mofubot
 repo=$GITHUB_REPOSITORY
@@ -19,12 +20,15 @@ if [[ -z $version ]]; then exit 0; fi
 title="chore(release): 发布 v$version"
 body=$RUNNER_TEMP/release-pr.md
 {
-  printf '合并后发布 **v%s**。继续合入功能时，这个 PR 会自动更新。请勿直接修改发布分支。\n\n' "$version"
-  printf '准备发布时，确认只有下列更新说明被移入版本目录。若提示工作流待批准，点击 **Approve and run workflows**。等最新提交的 **CI OK** 通过后再合并。\n\n'
+  printf '合并后发布 **v%s**。后续改动由机器人自动汇总。请勿点击 **Update branch** 或直接修改发布分支。\n\n' "$version"
+  printf '准备发布时，确认只有下列更新说明被移入版本目录。若提示工作流待批准，点击 **Approve and run workflows**。等最新提交的 **CI OK** 通过，建议选择 **Squash and merge** 发布。\n\n'
   ./scripts/release-notes.sh
   previous=$(git log -1 --first-parent --format=%H "$GITHUB_SHA" -- changelog/)
-  numbers=$(git log --first-parent --format=%s "$previous..$GITHUB_SHA" -- changes/ |
-    sed -nE 's/^Merge pull request (#[0-9]+) .*/\1/p' | sort -u | paste -sd ' ' -)
+  # 压缩、变基或自定义标题都不能靠提交消息还原 PR。一份 PR 可以分多次添加纸条。
+  numbers=$(git log --first-parent --format=%H "$previous..$GITHUB_SHA" -- changes/ |
+    while read -r sha; do
+      gh api "$api/commits/$sha/pulls" --jq '.[] | select(.merged_at != null and .base.ref == "main") | .number' || exit 1
+    done | sort -nu | sed 's/^/#/' | paste -sd ' ' -)
   if [[ -n $numbers ]]; then printf '\n包含的 PR：%s\n' "$numbers"; fi
   printf '\n基线：%s\n' "$GITHUB_SHA"
 } > "$body"
@@ -38,8 +42,8 @@ number=$(jq -er --arg bot "$bot" --arg repo "$repo" '
 
 # 每次从已检查的主线生成一个纯归档提交；租约避免覆盖 checkout 之后的改动。
 old=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch" || true)
-if [[ -n $old && $(git show -s --format=%ae "$old") != "$email" ]]; then
-  echo '发布分支含有非机器人提交，拒绝覆盖。' >&2
+if [[ -n $old ]] && ! can_refresh_release "$old" "$GITHUB_SHA" "$email"; then
+  echo '发布分支不是机器人归档或纯主线同步，拒绝覆盖。请先核对分支上的人工改动。' >&2
   exit 1
 fi
 git add -A -- changes "changelog/$version"
