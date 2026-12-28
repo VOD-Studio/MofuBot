@@ -541,9 +541,13 @@ func (s *Service) receive(ctx context.Context, r *running, in protocol.ChatIncom
 	if in.Room.Direct && account.Direct == DirectNone {
 		return nil // 绑定也停
 	}
+	edited := full != nil && full.Edited
 	if !in.Message.Deleted && !in.Message.Sender.Automated {
-		if handled, err := s.command(ctx, r, account, in); handled || err != nil {
-			return err
+		// 改以前的消息不是新的要求，私聊里改成命令也不执行。群里只会作废被人看到的验证码，照常处理。
+		if !edited || !in.Room.Direct {
+			if handled, err := s.command(ctx, r, account, in); handled || err != nil {
+				return err
+			}
 		}
 		if !in.Room.Direct && !account.Groups {
 			return nil
@@ -552,6 +556,9 @@ func (s *Service) receive(ctx context.Context, r *running, in protocol.ChatIncom
 			owner, err := s.owner(ctx, account.ID, person)
 			if err != nil {
 				return err
+			}
+			if owner == "" && edited {
+				return nil
 			}
 			if owner == "" {
 				return s.invite(ctx, r, room, person)

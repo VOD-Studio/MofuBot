@@ -403,7 +403,7 @@ func (s *Service) ReceiveFull(ctx context.Context, current *site.Site, in protoc
 		}
 		evScope.Message = full
 		// 要等插件看过才继续：广告不能先被回应，回答插件的话也不用再接。
-		if s.watch(ctx, current, evScope, full) || !fresh {
+		if s.watch(ctx, current, evScope, full) || edited {
 			return nil
 		}
 		evData := map[string]any{"message_id": m.ID, "automated": m.Sender.Automated, "mentioned": m.Mentioned || toSelf}

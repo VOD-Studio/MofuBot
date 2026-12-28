@@ -652,6 +652,13 @@ func TestPlatformLink(t *testing.T) {
 		t.Fatalf("没有绑定：%v", m)
 	}
 
+	// 把以前的话改成命令不算，不会解绑，也不接话。
+	tg.update("edited_message", map[string]any{"message_id": 1, "chat": map[string]any{"id": 5, "type": "private"}, "date": time.Now().Unix(), "text": "/unbind", "from": map[string]any{"id": 5}})
+	tg.quiet()
+	if len(r.status(v.ID).Links) != 1 {
+		t.Fatal("改消息不应解绑")
+	}
+
 	owner := memory.Owner{SiteID: r.siteID, ID: "user:id-小明"}
 	if _, err := r.app.db.Write.ExecContext(t.Context(), `INSERT INTO memories (id, site_id, owner, kind, content, importance, created_at, updated_at) VALUES ('1', ?, ?, 'fact', '养了一只叫团子的猫', 3, 1, 1)`, owner.SiteID, owner.ID); err != nil {
 		t.Fatal(err)
