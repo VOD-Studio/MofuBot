@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/VOD-Studio/mofubot"
+	"github.com/VOD-Studio/mofubot/internal/adminlook"
 	"github.com/VOD-Studio/mofubot/internal/assistant"
 	"github.com/VOD-Studio/mofubot/internal/broker"
 	"github.com/VOD-Studio/mofubot/internal/chat"
@@ -167,7 +168,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	plugins.UpgradeBundled(ctx)
 	return &App{
 		Sites: sites, Broker: calls, Assistant: bot, Plugins: plugins, Portal: apps, Memory: memories, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Updates: changes, Releases: releases, Covers: covers, Voice: singer, stickers: stickers, coverURL: cfg.CoverURL, db: db,
-		Handler: httpapi.New(httpapi.Deps{Sites: sites, Broker: calls, AdminToken: cfg.AdminToken, Assistant: bot, Plugins: plugins, Memory: memories, Stickers: stickers, Songs: songs, Covers: covers, Voice: singer, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Portal: apps, Files: documents, Releases: releases, Logs: cfg.Logs, DataDir: cfg.DataDir, Version: cfg.Version, Build: cfg.Build, Started: time.Now(), Assets: web.Files(), TrustProxy: cfg.TrustProxy}),
+		Handler: httpapi.New(httpapi.Deps{Sites: sites, Broker: calls, AdminToken: cfg.AdminToken, Assistant: bot, Plugins: plugins, Memory: memories, Stickers: stickers, Songs: songs, Covers: covers, Voice: singer, Chat: rooms, Connections: connections, Reminders: reminders, Journal: diary, Platforms: platforms, Portal: apps, Files: documents, Look: adminlook.New(db), Releases: releases, Logs: cfg.Logs, DataDir: cfg.DataDir, Version: cfg.Version, Build: cfg.Build, Started: time.Now(), Assets: web.Files(), TrustProxy: cfg.TrustProxy}),
 	}, nil
 }
 

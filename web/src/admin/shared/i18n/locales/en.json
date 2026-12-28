@@ -2487,6 +2487,8 @@
 		"主题里的颜色需为 #rrggbb": "Theme colors must be #rrggbb",
 		"窗口圆角需为 0-{0}，其他圆角需为 0-{1}": "Window corners must be 0-{0} and other corners 0-{1}",
 		"主题里没有 {0} 这个选项": "The theme has no option {0}",
-		"自定义 CSS 太长了": "The custom CSS is too long"
+		"自定义 CSS 太长了": "The custom CSS is too long",
+		"后台外观无效": "The admin look isn't valid",
+		"选项无法识别": "The options can't be read"
 	}
 }

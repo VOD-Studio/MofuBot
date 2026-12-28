@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/VOD-Studio/mofubot/internal/adminlook"
 	"github.com/VOD-Studio/mofubot/internal/assistant"
 	"github.com/VOD-Studio/mofubot/internal/broker"
 	"github.com/VOD-Studio/mofubot/internal/chat"
@@ -56,7 +57,9 @@ type Deps struct {
 	Platforms   *platform.Service
 	Portal      *portal.Service
 	Files       *files.Service
-	Releases    *updates.Checker
+	// Look 是后台自己的外观。
+	Look     *adminlook.Service
+	Releases *updates.Checker
 	// Logs 是保留的运行日志。
 	Logs *logs.Keeper
 	// DataDir 是需要备份的数据目录。
@@ -98,6 +101,7 @@ func New(d Deps) *Server {
 	s.fileRoutes()
 	s.portalRoutes()
 	s.updateRoutes()
+	s.lookRoutes()
 	s.assetRoutes()
 	return s
 }
@@ -144,7 +148,7 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusForbidden, "no_access", err.Error())
 	case errors.Is(err, portal.ErrNoRooms):
 		writeError(w, http.StatusConflict, "no_rooms", err.Error())
-	case errors.Is(err, site.ErrInvalid):
+	case errors.Is(err, site.ErrInvalid), errors.Is(err, adminlook.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 	case errors.Is(err, site.ErrUnauthorized):
 		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
