@@ -176,3 +176,53 @@ func TestCheckerApplyValidationAndUpdaterProtocol(t *testing.T) {
 		t.Fatalf("忙时应返回 ErrUpdateBusy，得到 %v", err)
 	}
 }
+
+func TestExtractImageRef(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("a", 64)
+	want := DefaultImageRepo + "@" + digest
+
+	cases := []struct {
+		name string
+		body string
+		repo string
+		want string
+	}{
+		{
+			name: "发版说明行内摘要",
+			body: "`ghcr.io/vod-studio/mofubot:0.2.33`，摘要 `" + digest + "`",
+			repo: DefaultImageRepo,
+			want: want,
+		},
+		{
+			name: "独立镜像摘要引用",
+			body: "镜像：`ghcr.io/vod-studio/mofubot@" + digest + "`",
+			repo: DefaultImageRepo,
+			want: want,
+		},
+		{
+			name: "拒绝仿冒主机前缀",
+			body: "镜像：evil.ghcr.io/vod-studio/mofubot@" + digest,
+			repo: DefaultImageRepo,
+			want: "",
+		},
+		{
+			name: "拒绝过长摘要后缀",
+			body: "镜像：ghcr.io/vod-studio/mofubot@" + digest + "deadbeef",
+			repo: DefaultImageRepo,
+			want: "",
+		},
+		{
+			name: "支持自定义仓库镜像源",
+			body: "`registry.example/mofubot:0.2.33`，摘要 `" + digest + "`",
+			repo: "registry.example/mofubot",
+			want: "registry.example/mofubot@" + digest,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := extractImageRef(tc.body, tc.repo); got != tc.want {
+				t.Fatalf("extractImageRef = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

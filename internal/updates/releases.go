@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -27,11 +26,6 @@ const (
 	releaseFetchLimit = 20 * time.Second
 	maxReleaseBody    = 4 << 20
 	maxReleaseItems   = 30
-)
-
-var (
-	releaseImageNoteRe   = regexp.MustCompile("`ghcr\\.io/vod-studio/mofubot:[^`\\s]+`[^\\n`]*`(sha256:[a-f0-9]{64})`")
-	releaseImageDigestRe = regexp.MustCompile(`ghcr\.io/vod-studio/mofubot@(sha256:[a-f0-9]{64})`)
 )
 
 // AvailableRelease 是远端发布源里的一条版本记录。
@@ -407,15 +401,68 @@ func collectNotices(sections []protocol.ReleaseSection) []string {
 }
 
 func extractImageRef(body, repo string) string {
-	for _, re := range []*regexp.Regexp{releaseImageNoteRe, releaseImageDigestRe} {
-		if m := re.FindStringSubmatch(body); len(m) == 2 && digestRe.MatchString(m[1]) {
-			ref := repo + "@" + m[1]
-			if ValidImageDigest(repo, ref) {
-				return ref
+	repo = strings.TrimRight(strings.TrimSpace(repo), "/")
+	if repo == "" {
+		return ""
+	}
+	// 优先识别发版说明里的固定行内格式：`<repo>:<tag>`，摘要 `sha256:...`
+	taggedPrefix := "`" + repo + ":"
+	for line := range strings.SplitSeq(body, "\n") {
+		if idx := strings.Index(line, taggedPrefix); idx >= 0 {
+			rest := line[idx+len(taggedPrefix):]
+			tag, afterTag, ok := strings.Cut(rest, "`")
+			if ok && tag != "" && !strings.ContainsAny(tag, " \t\r") {
+				if _, afterOpen, ok := strings.Cut(afterTag, "`"); ok {
+					if digest, _, ok := strings.Cut(afterOpen, "`"); ok {
+						ref := repo + "@" + digest
+						if ValidImageDigest(repo, ref) {
+							return ref
+						}
+					}
+				}
 			}
+		}
+		if ref := extractDigestToken(line, repo); ref != "" {
+			return ref
 		}
 	}
 	return ""
+}
+
+func extractDigestToken(line, repo string) string {
+	prefix := repo + "@sha256:"
+	const digestHexLen = 64
+	offset := 0
+	for {
+		idx := strings.Index(line[offset:], prefix)
+		if idx < 0 {
+			return ""
+		}
+		start := offset + idx
+		end := start + len(prefix) + digestHexLen
+		offset = start + len(prefix)
+		if start > 0 && isRepoBoundaryChar(line[start-1]) {
+			continue
+		}
+		if end > len(line) {
+			continue
+		}
+		if end < len(line) && isDigestChar(line[end]) {
+			continue
+		}
+		ref := line[start:end]
+		if ValidImageDigest(repo, ref) {
+			return ref
+		}
+	}
+}
+
+func isRepoBoundaryChar(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '.' || b == '-' || b == '_' || b == '/'
+}
+
+func isDigestChar(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
 }
 
 func firstDate(values ...string) string {
