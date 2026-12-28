@@ -666,7 +666,14 @@ func (r *run) converse(ctx context.Context, system string, messages []llm.Messag
 				return r.admit(toolbox, reply.String()), err
 			}
 			reply.Reset()
-			messages = append(messages, resp.Message, llm.UserText(note))
+			switch note {
+			case writeNote, otherNote, rudeNote:
+				// 文字校对只补充固定要求。废稿没发出去，不要让模型误以为对方在反驳它。
+				system += "\n" + note
+			default:
+				// 补做工具可能带回外部内容，需要保留上下文，不能放进系统说明。
+				messages = append(messages, resp.Message, llm.UserText(note))
+			}
 			continue
 		}
 		results := r.runTools(ctx, toolbox, calls, step == steps-2)
