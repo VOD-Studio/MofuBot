@@ -2318,6 +2318,7 @@
 		"这次没唱出来，不要假装已经唱过；可以改用 mofu_sing 或如实说明": "Could not sing this time; do not pretend you sang—use mofu_sing or explain honestly",
 		"{0} 不支持轻量化哼唱或短句清唱": "{0} does not support lightweight humming or short singing",
 		"媒体太大": "The media file is too large",
-		"不是能播放或显示的媒体": "Not a supported image or audio file"
+		"不是能播放或显示的媒体": "Not a supported image or audio file",
+		"迁移前备份数据库": "Backing up database before migration"
 	}
 }

@@ -47,7 +47,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("打开数据库 %s: %w", path, err)
 	}
-	if err := migrate(ctx, write); err != nil {
+	if err := migrate(ctx, write, path); err != nil {
 		_ = write.Close()
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (d *DB) Tx(ctx context.Context, fn func(*sql.Tx) error) error {
 	return tx.Commit()
 }
 
-func migrate(ctx context.Context, db *sql.DB) error {
+func migrate(ctx context.Context, db *sql.DB, path string) error {
 	var current int
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
 		return err
@@ -85,6 +85,11 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	}
 	if current > len(files) {
 		return fmt.Errorf("数据库版本 %d 高于程序支持的 %d，请升级 MofuBot", current, len(files))
+	}
+	if current > 0 && current < len(files) {
+		if _, err := backupBeforeMigrate(ctx, db, path, current); err != nil {
+			return fmt.Errorf("迁移前备份数据库: %w", err)
+		}
 	}
 	for i, name := range files {
 		version := i + 1
