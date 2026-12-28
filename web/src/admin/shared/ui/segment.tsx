@@ -69,6 +69,7 @@ export function Seg<T extends string>({
 		// biome-ignore lint/a11y/useSemanticElements: fieldset 不能当作网格容器使用
 		<div
 			role="group"
+			data-part="segment"
 			aria-label={label}
 			className={cn(
 				"relative grid max-w-full auto-cols-[minmax(max-content,1fr)] grid-flow-col gap-1 overflow-x-auto rounded-[20px] bg-field p-1 [scrollbar-width:none]",

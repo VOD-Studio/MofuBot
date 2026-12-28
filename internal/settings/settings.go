@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/VOD-Studio/mofubot/internal/store"
+	"github.com/VOD-Studio/mofubot/internal/stylesheet"
 )
 
 // ErrInvalid 表示设置内容不合法。
@@ -177,6 +178,84 @@ type Widget struct {
 	Enabled  bool   `json:"enabled"`
 	Color    string `json:"color"`
 	Position string `json:"position"`
+	Theme    Theme  `json:"theme"`
+}
+
+// Theme 是聊天窗口的主题，字段的含义见 web/src/common/theme.ts。
+type Theme struct {
+	Exact bool    `json:"exact"`
+	Light Palette `json:"light"`
+	Dark  Palette `json:"dark"`
+	Font  string  `json:"font"`
+	// Radius 是窗口的圆角，单位像素；Round 是其他圆角的倍数，百分比。
+	Radius  int    `json:"radius"`
+	Round   int    `json:"round"`
+	Pattern string `json:"pattern"`
+	Bubble  string `json:"bubble"`
+	Surface string `json:"surface"`
+	Icons   string `json:"icons"`
+	Motion  string `json:"motion"`
+	// CSS 是站长写的原文，只给后台编辑用。
+	CSS string `json:"css"`
+	// Style 是后台由 CSS 展开得到、发给访客的样式。
+	Style string `json:"style"`
+}
+
+// Palette 是一套颜色，留空的由主题色推算。
+type Palette struct {
+	Background string `json:"background"`
+	Surface    string `json:"surface"`
+	Text       string `json:"text"`
+	Muted      string `json:"muted"`
+	Mine       string `json:"mine"`
+}
+
+const (
+	maxRadius = 40
+	maxRound  = 130
+	maxCSS    = 64 << 10
+	// 展开后带着 Tailwind 的初值，比原文长。
+	maxStyle = 192 << 10
+)
+
+// DefaultTheme 返回没有改过的主题。
+func DefaultTheme() Theme {
+	return Theme{Font: "system", Radius: 34, Round: 100, Pattern: "dots", Bubble: "tail", Surface: "shadow", Icons: "sticker", Motion: "lively"}
+}
+
+func (t Theme) validate() error {
+	for _, p := range []Palette{t.Light, t.Dark} {
+		for _, c := range []string{p.Background, p.Surface, p.Text, p.Muted, p.Mine} {
+			if c != "" && !color.MatchString(c) {
+				return fmt.Errorf("%w: 主题里的颜色需为 #rrggbb", ErrInvalid)
+			}
+		}
+	}
+	if t.Radius < 0 || t.Radius > maxRadius || t.Round < 0 || t.Round > maxRound {
+		return fmt.Errorf("%w: 窗口圆角需为 0-%d，其他圆角需为 0-%d", ErrInvalid, maxRadius, maxRound)
+	}
+	for _, choice := range []struct {
+		value   string
+		options []string
+	}{
+		{t.Font, []string{"system", "page", "serif", "round", "mono"}},
+		{t.Pattern, []string{"dots", "plain", "grid", "glow"}},
+		{t.Bubble, []string{"tail", "round"}},
+		{t.Surface, []string{"shadow", "flat", "line"}},
+		{t.Icons, []string{"sticker", "line"}},
+		{t.Motion, []string{"lively", "calm", "off"}},
+	} {
+		if !slices.Contains(choice.options, choice.value) {
+			return fmt.Errorf("%w: 主题里没有 %q 这个选项", ErrInvalid, choice.value)
+		}
+	}
+	if len(t.CSS) > maxCSS || len(t.Style) > maxStyle {
+		return fmt.Errorf("%w: 自定义 CSS 太长了", ErrInvalid)
+	}
+	if err := stylesheet.Check(t.Style, "--mb-", "--config-"); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	return nil
 }
 
 // Limits 是每天的用量上限，0 表示不限制。
@@ -196,7 +275,7 @@ type Limits struct {
 func Default() Settings {
 	return Settings{
 		FollowPersona: true, Process: ProcessFull, Stream: true, Timezone: "Asia/Shanghai", GuestsAllowed: true, RetentionDays: 90, Memory: true, DisabledFunctions: []string{},
-		Widget:  Widget{Color: "#ff9dbb", Position: "right"},
+		Widget:  Widget{Color: "#ff9dbb", Position: "right", Theme: DefaultTheme()},
 		Chat:    Chat{Enabled: true, Frequency: 0.5, Periods: []Period{}, BlockedWords: []string{}, Split: true, Typing: true, Learned: "approved", LearnExclude: []string{}},
 		Prompts: map[string]string{},
 		Journal: Journal{Diary: true, DiaryTime: "22:30"},
@@ -219,6 +298,9 @@ func (s Settings) Validate() error {
 	}
 	if !color.MatchString(s.Widget.Color) || !slices.Contains([]string{"left", "right"}, s.Widget.Position) {
 		return fmt.Errorf("%w: 窗口颜色需为 #rrggbb，位置需为 left 或 right", ErrInvalid)
+	}
+	if err := s.Widget.Theme.validate(); err != nil {
+		return err
 	}
 	if s.Limits.GuestMessages < 0 || s.Limits.UserMessages < 0 || s.Limits.Tokens < 0 || s.Limits.Pictures < 0 || s.Limits.Voices < 0 || s.Limits.Songs < 0 || s.RetentionDays < 0 {
 		return fmt.Errorf("%w: 数值不能为负", ErrInvalid)
@@ -281,15 +363,19 @@ func (s *Service) SetPersona(ctx context.Context, siteID, personaID string) erro
 
 // Save 保存设置。
 func (s *Service) Save(ctx context.Context, siteID string, v Settings) error {
+	old, err := s.Get(ctx, siteID)
+	if err != nil {
+		return err
+	}
+	// 按旧接口写的脚本不带主题，留着原来的，不当成清空。
+	if v.Widget.Theme == (Theme{}) {
+		v.Widget.Theme = old.Widget.Theme
+	}
 	if err := v.Validate(); err != nil {
 		return err
 	}
 	if v.DisabledFunctions == nil {
 		v.DisabledFunctions = []string{}
-	}
-	old, err := s.Get(ctx, siteID)
-	if err != nil {
-		return err
 	}
 	v.PersonaSince = old.PersonaSince
 	if v.PersonaID != old.PersonaID {

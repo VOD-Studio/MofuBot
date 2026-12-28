@@ -1,3 +1,4 @@
+import type { Theme } from "#common/theme.ts";
 import type { Step } from "../model/steps.ts";
 
 export interface Persona {
@@ -10,7 +11,7 @@ export interface Persona {
 export interface Config {
 	ready: boolean;
 	guests_allowed: boolean;
-	widget: { enabled: boolean; color: string; position: "left" | "right" };
+	widget: { enabled: boolean; color: string; position: "left" | "right"; theme?: Theme };
 	persona: Persona;
 	/** 网站名称 */
 	site: string;

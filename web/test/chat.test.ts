@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Api } from "#widget/features/chat/api/client.ts";
-import { Chat } from "#widget/features/chat/model/chat.ts";
+import { Chat, type Message, unanswered } from "#widget/features/chat/model/chat.ts";
 
 const hooks = () => ({ functions: new Map() });
 
@@ -49,4 +49,25 @@ test("移除后不再安排下一次提醒查询", async (t) => {
 	const before = asked;
 	t.mock.timers.tick(86_400_000);
 	assert.equal(asked, before);
+});
+
+test("还显示着确认卡片的操作：提交途中和没成功时都算，有了结果才不算", async () => {
+	let works = false;
+	const confirm = async () => {
+		if (!works) throw new Error("没有成功");
+	};
+	const chat = new Chat({} as Api, { ...hooks(), confirm }, "site", () => undefined);
+	const card = { id: "k", callId: "k", local: false, title: "删除文章", expires_at: "", state: "waiting" } as const;
+	const message: Message = { key: "1", role: "assistant", text: "", steps: [], confirmations: [card], extra: {} };
+	chat.state = { ...chat.state, messages: [message] };
+	const left = () => chat.state.messages.flatMap(unanswered).length;
+	assert.equal(left(), 1);
+	const deciding = chat.decide("k", true);
+	assert.equal(left(), 1);
+	await deciding;
+	assert.equal(left(), 1);
+	works = true;
+	await chat.decide("k", true);
+	assert.equal(left(), 0);
+	chat.dispose();
 });

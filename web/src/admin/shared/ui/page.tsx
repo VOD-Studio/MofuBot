@@ -33,11 +33,14 @@ export function Page({
 }) {
 	const [head, setHead] = useState<HTMLElement | null>(null);
 	return (
-		<main className="flex min-w-0 flex-1 flex-col max-md:gap-5 max-md:px-2.5 max-md:pt-5 max-md:pb-32 md:my-4 md:mr-4 md:overflow-hidden md:rounded-[38px] md:bg-card md:shadow-[0_14px_30px_-14px_var(--shade)]">
+		<main
+			data-part="page"
+			className="flex min-w-0 flex-1 flex-col max-md:gap-5 max-md:px-2.5 max-md:pt-5 max-md:pb-32 md:my-4 md:mr-4 md:overflow-hidden md:rounded-[38px] md:bg-card md:shadow-[0_14px_30px_-14px_var(--shade)]"
+		>
 			<header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2.5 max-md:px-2.5 md:min-h-17.5 md:px-8 md:pt-6.5">
 				<div className="flex min-w-0 items-center gap-2">
 					{back}
-					<h1 className="min-w-0 truncate font-cute text-[32px]/11">
+					<h1 data-part="title" className="min-w-0 truncate font-cute text-[32px]/11">
 						<span className="marked">{title}</span>
 					</h1>
 				</div>
@@ -91,6 +94,7 @@ export function Card({
 }) {
 	return (
 		<section
+			data-part="card"
 			className={cn(
 				"relative flex min-w-0 flex-col gap-4",
 				(tone || dotted) && "rounded-4xl p-5 [--field:var(--paper)] sm:p-6",
