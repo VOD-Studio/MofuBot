@@ -11,7 +11,7 @@
 	},
 	"scripts": {
 		"check": "tsc && tsc -p src/admin && tsc -p src/portal",
-		"build": "vite build --mode widget && vite build --mode admin",
+		"build": "vite build --mode widget && vite build --mode admin && vite build --mode preview",
 		"test": "node --test test/*.test.ts"
 	},
 	"dependencies": {
