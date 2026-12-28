@@ -367,7 +367,7 @@ func (q *qq) dispatch(ctx context.Context, h host, f qqFrame) error {
 		q.windows[in.Room.ID] = &qqWindow{message: m.ID, until: time.Now().Add(window)}
 		q.mu.Unlock()
 	}
-	return h.receive(ctx, in)
+	return h.receive(ctx, in, nil)
 }
 
 func (q *qq) attach(ctx context.Context, kind, address, filename string, size int64, wav, heard string, out *protocol.ChatMessage) {

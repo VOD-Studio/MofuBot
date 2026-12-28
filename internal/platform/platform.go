@@ -31,6 +31,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/site"
 	"github.com/VOD-Studio/mofubot/internal/store"
 	"github.com/VOD-Studio/mofubot/protocol"
+	"github.com/VOD-Studio/mofubot/sdk/plugin"
 )
 
 // ErrInvalid 表示平台设置不合法。
@@ -237,6 +238,9 @@ type Service struct {
 	Resume func(v Visitor, payload string) string
 	// Backoff 是第一次重连前的等待时间，默认 2 秒。
 	Backoff time.Duration
+	// Tap 把插件的按钮交给插件，Moved 告诉插件群成员的变化。
+	Tap   func(ctx context.Context, p plugin.PressParams) plugin.PressResult
+	Moved func(ctx context.Context, p plugin.MemberParams)
 	// OnState 在平台账号上线或断线时通知宿主，不能阻塞。
 	OnState func(siteID, accountID, kind, name string, online bool)
 
@@ -426,7 +430,13 @@ func (s *Service) connect(ctx context.Context, r *running, connected func()) (er
 				slog.Warn("保存平台状态失败", "platform", account.Kind, "error", err)
 			}
 		},
-		receive: func(ctx context.Context, in protocol.ChatIncoming) error { return s.receive(ctx, r, in) },
+		receive: func(ctx context.Context, in protocol.ChatIncoming, full *plugin.ChatMessage) error {
+			return s.receive(ctx, r, in, full)
+		},
+		tap: func(ctx context.Context, room, message string, person plugin.ChatPerson, data string) plugin.PressResult {
+			return s.tap(ctx, r, room, message, person, data)
+		},
+		moved: func(ctx context.Context, room string, change plugin.MemberParams) { s.moved(ctx, r, room, change) },
 		press: func(ctx context.Context, room, person, handle, data string) error {
 			return s.press(ctx, r, room, person, handle, data)
 		},
@@ -522,7 +532,7 @@ func (s *Service) find(id string) (r *running, room string) {
 const maxText = 8000
 
 // receive 把平台上的一条消息交给 chat。
-func (s *Service) receive(ctx context.Context, r *running, in protocol.ChatIncoming) error {
+func (s *Service) receive(ctx context.Context, r *running, in protocol.ChatIncoming, full *plugin.ChatMessage) error {
 	account, _ := r.view()
 	room, person := in.Room.ID, in.Message.Sender.ID
 	if room == "" || (person == "" && !in.Message.Deleted) {
@@ -531,9 +541,13 @@ func (s *Service) receive(ctx context.Context, r *running, in protocol.ChatIncom
 	if in.Room.Direct && account.Direct == DirectNone {
 		return nil // 绑定也停
 	}
+	edited := full != nil && full.Edited
 	if !in.Message.Deleted && !in.Message.Sender.Automated {
-		if handled, err := s.command(ctx, r, account, in); handled || err != nil {
-			return err
+		// 改以前的消息不是新的要求，私聊里改成命令也不执行。群里只会作废被人看到的验证码，照常处理。
+		if !edited || !in.Room.Direct {
+			if handled, err := s.command(ctx, r, account, in); handled || err != nil {
+				return err
+			}
 		}
 		if !in.Room.Direct && !account.Groups {
 			return nil
@@ -542,6 +556,9 @@ func (s *Service) receive(ctx context.Context, r *running, in protocol.ChatIncom
 			owner, err := s.owner(ctx, account.ID, person)
 			if err != nil {
 				return err
+			}
+			if owner == "" && edited {
+				return nil
 			}
 			if owner == "" {
 				return s.invite(ctx, r, room, person)
@@ -556,11 +573,19 @@ func (s *Service) receive(ctx context.Context, r *running, in protocol.ChatIncom
 		in.Message.Sender.Name = "用户 " + tail(person)
 	}
 	in.Message.Text = clip(in.Message.Text, maxText)
+	if full != nil {
+		full.ID, full.RoomName, full.Direct = in.Message.ID, in.Room.Name, in.Room.Direct
+		full.GroupID = roomID(account.ID, cmp.Or(full.GroupID, room))
+		full.Sender.ID, full.Sender.Name = in.Message.Sender.ID, in.Message.Sender.Name
+		if f := full.Forward; f != nil && f.ID != "" {
+			f.ID = account.Kind + ":" + f.ID
+		}
+	}
 	current, err := s.Sites.Get(ctx, account.SiteID)
 	if err != nil {
 		return err
 	}
-	if err := s.Chat.Receive(ctx, current, in); err != nil {
+	if err := s.Chat.ReceiveFull(ctx, current, in, full); err != nil {
 		if errors.Is(err, chat.ErrInvalid) && account.Kind != "api" {
 			// 再领取一次也还是这样，略过它才能收到后面的。
 			slog.Warn("略过无法处理的平台消息", "platform", account.Kind, "error", err)
@@ -614,17 +639,11 @@ func (s *Service) Send(ctx context.Context, siteID string, out protocol.ChatOutg
 		}
 		return nil // 只是一个提示，不影响后面的消息
 	}
-	names := map[string]string{}
-	prefix := account.Kind + ":"
-	for _, m := range mentioned.FindAllStringSubmatch(out.Text, -1) {
-		person := strings.TrimPrefix(m[1], prefix)
-		var name string
-		if err := s.DB.Read.QueryRowContext(ctx, `SELECT sender_name FROM chat_messages WHERE site_id = ? AND room_id = ? AND sender_id = ? ORDER BY seq DESC LIMIT 1`, siteID, full, m[1]).Scan(&name); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		names[person] = name
+	text, names, err := s.names(ctx, account, full, out.Text, nil)
+	if err != nil {
+		return err
 	}
-	out.Text = strings.ReplaceAll(out.Text, "<@"+prefix, "<@")
+	out.Text = text
 	for i, text := range split(out.Text) {
 		part := out
 		part.Text = text
@@ -640,6 +659,22 @@ func (s *Service) Send(ctx context.Context, siteID string, out protocol.ChatOutg
 		}
 	}
 	return nil
+}
+
+// names 把文字里的 @ 换成平台自己的编号，并找出他们的名字。known 是调用方已经知道的。
+func (s *Service) names(ctx context.Context, account Account, room, text string, known []plugin.ChatPerson) (string, map[string]string, error) {
+	names := map[string]string{}
+	prefix := account.Kind + ":"
+	for _, m := range mentioned.FindAllStringSubmatch(text, -1) {
+		var name string
+		if i := slices.IndexFunc(known, func(p plugin.ChatPerson) bool { return p.ID == m[1] }); i >= 0 {
+			name = known[i].Name
+		} else if err := s.DB.Read.QueryRowContext(ctx, `SELECT sender_name FROM chat_messages WHERE site_id = ? AND room_id = ? AND sender_id = ? ORDER BY seq DESC LIMIT 1`, account.SiteID, room, m[1]).Scan(&name); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", nil, err
+		}
+		names[strings.TrimPrefix(m[1], prefix)] = name
+	}
+	return strings.ReplaceAll(text, "<@"+prefix, "<@"), names, nil
 }
 
 // maxPiece 是一条消息的字数，各平台的上限不同，取都能发出的长度。
@@ -1001,7 +1036,7 @@ func (s *Service) Accept(ctx context.Context, key string, in protocol.ChatIncomi
 	if in.Message.Sender.Self {
 		return nil // 发出去的话已经记下了
 	}
-	return s.receive(ctx, r, in)
+	return s.receive(ctx, r, in, nil)
 }
 
 // Poll 让外部程序领取 MofuBot 要说的话。

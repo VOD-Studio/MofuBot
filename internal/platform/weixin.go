@@ -306,7 +306,7 @@ func (w *weixin) take(ctx context.Context, h host, m wxMessage) error {
 	if in.Message.ID == "" || (strings.TrimSpace(in.Message.Text) == "" && len(in.Message.Images) == 0 && len(in.Message.Files) == 0) {
 		return nil
 	}
-	return h.receive(ctx, in)
+	return h.receive(ctx, in, nil)
 }
 
 // wxTail 取编号中 @ 之前的末尾几位。

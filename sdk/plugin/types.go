@@ -46,6 +46,11 @@ const (
 	MethodServiceCall = "service/call"
 	// MethodHealth 让插件检查自己依赖的数据来源。
 	MethodHealth = "health/check"
+	// MethodMessage 在 MofuBot 理会一条聊天室消息之前先交给插件看，MethodMember 是群成员有变化，
+	// MethodPress 是有人点了插件发出的按钮。
+	MethodMessage = "hook/message"
+	MethodMember  = "hook/member"
+	MethodPress   = "hook/press"
 )
 
 // 插件调用 MofuBot 的方法。
@@ -88,6 +93,17 @@ const (
 	// MethodHostCallHold 让一次调用在返回以后继续有效，MethodHostCallRelease 表示做完了。
 	MethodHostCallHold    = "host/call.hold"
 	MethodHostCallRelease = "host/call.release"
+	// 以下四个需要 chat.read 权限。
+	MethodHostChatRooms    = "host/chat.rooms"
+	MethodHostChatPeople   = "host/chat.people"
+	MethodHostChatMessages = "host/chat.messages"
+	MethodHostChatMedia    = "host/chat.media"
+	// 以下三个需要 chat.send 权限。
+	MethodHostChatSend   = "host/chat.send"
+	MethodHostChatEdit   = "host/chat.edit"
+	MethodHostChatDelete = "host/chat.delete"
+	// MethodHostChatModerate 需要 chat.moderate 权限。
+	MethodHostChatModerate = "host/chat.moderate"
 )
 
 // MofuBot 提供的能力，插件离不开时写进 Manifest.Requires，也可在 InitializeParams.Features 中软探测。
@@ -107,6 +123,9 @@ const (
 	// FeatureBackground 是返回以后继续做，FeatureHealth 是检查数据来源。
 	FeatureBackground = "background/1"
 	FeatureHealth     = "health/1"
+	// FeatureChat 是看聊天平台上的消息、发消息和按钮，FeatureModeration 是管群。
+	FeatureChat       = "chat/1"
+	FeatureModeration = "moderation/1"
 )
 
 // 可以申请的权限。插件进程能自己联网和读写文件，权限只约束经过 MofuBot 的请求。
@@ -141,6 +160,12 @@ const (
 	PermissionNotify = "notify"
 	// PermissionServiceCall 调用其他插件公开的服务方法（也可按最小权限写为 service.call:<plugin-id>）。
 	PermissionServiceCall = "service.call"
+	// PermissionChatRead 看聊天室里的每条消息、附件和成员变化。
+	PermissionChatRead = "chat.read"
+	// PermissionChatSend 在聊天平台上的聊天室和私聊里发消息，并接住按钮。
+	PermissionChatSend = "chat.send"
+	// PermissionChatModerate 删别人的消息、禁言、踢出和封禁。
+	PermissionChatModerate = "chat.moderate"
 )
 
 // 可以声明的钩子。
@@ -157,6 +182,11 @@ const (
 	HookDecide = "decide"
 	// HookVoice 在语音合成前返回供应商无关的演绎建议（受宿主安全、冷却与配额门控）。
 	HookVoice = "voice"
+	// HookMessage 在 MofuBot 理会消息之前先看到它，HookMember 收到群成员的变化，都需要 chat.read 权限。
+	HookMessage = "message"
+	HookMember  = "member"
+	// HookPress 接住插件发出的按钮，需要 chat.send 权限。
+	HookPress = "press"
 )
 
 // 对话场景，写在 Scope.Scene 里。
@@ -367,6 +397,8 @@ type Scope struct {
 	Lang string `json:"lang,omitempty"`
 	// Call 代表这一次调用，读写这个人、聊天室、角色或网站的数据时带上，调用结束后失效，host/call.hold 可以延长。Go 里不用管它。
 	Call string `json:"call,omitempty"`
+	// Message 是聊天室里引起这次调用的消息，需要 chat.read 权限。
+	Message *ChatMessage `json:"message,omitempty"`
 }
 
 // ToolParams 是 tool/call 的参数。
@@ -470,6 +502,8 @@ type HostGenerateParams struct {
 	SiteID string `json:"site_id,omitempty"`
 	System string `json:"system,omitempty"`
 	Prompt string `json:"prompt"`
+	// Images 是要看的图片，写成 data URL，最多 4 张，每张不超过 1 MB。没有能看图的模型时返回 CodeUnsupported。
+	Images []string `json:"images,omitempty"`
 }
 
 // HostSearchParams 检索某个网站的公开内容。

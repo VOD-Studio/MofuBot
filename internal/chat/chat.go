@@ -31,6 +31,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/sticker"
 	"github.com/VOD-Studio/mofubot/internal/store"
 	"github.com/VOD-Studio/mofubot/protocol"
+	"github.com/VOD-Studio/mofubot/sdk/plugin"
 )
 
 var (
@@ -64,6 +65,8 @@ type Service struct {
 	Memory *memory.Service
 	// Outlet 连接网站以外的平台，可以为空。
 	Outlet Outlet
+	// Watcher 先看到聊天室里的消息，可以为空。
+	Watcher Watcher
 	// Scale 缩放所有等待时间，供测试加速，0 表示不缩放。
 	Scale float64
 	// Roll 返回 [0, 1) 的随机数，决定是否看一眼聊天，供测试固定结果。
@@ -85,6 +88,8 @@ type Outlet interface {
 	Send(ctx context.Context, siteID string, out protocol.ChatOutgoing) error
 	// Owner 返回说话的人验证过的网站用户，写法与长期记忆相同，没有绑定时为空。
 	Owner(ctx context.Context, roomID, person string) string
+	// Manages 表示这个人能管理平台上的聊天室，查不到时为假。
+	Manages(ctx context.Context, roomID, person string) bool
 	// Linkable 表示网站接入了平台，可以绑定账号。
 	Linkable(ctx context.Context, siteID string) (bool, error)
 	// Invite 告诉网站用户怎么绑定平台上的账号。网站没有接入平台时返回空。
@@ -328,6 +333,11 @@ func decodeVoice(address string) (llm.Sound, bool) {
 
 // Receive 接收网站转交的一条消息，回复在后台进行。
 func (s *Service) Receive(ctx context.Context, current *site.Site, in protocol.ChatIncoming) error {
+	return s.ReceiveFull(ctx, current, in, nil)
+}
+
+// ReceiveFull 与 Receive 相同，full 是平台给出的完整内容，供插件使用，没有时为空。
+func (s *Service) ReceiveFull(ctx context.Context, current *site.Site, in protocol.ChatIncoming, full *plugin.ChatMessage) error {
 	if err := validate(in); err != nil {
 		return err
 	}
@@ -359,9 +369,17 @@ func (s *Service) Receive(ctx context.Context, current *site.Site, in protocol.C
 	// 转发的内容只用来理解，里面的名字和命令不算在叫它。
 	own := m.Text
 	m = withForward(m)
-	fresh, toSelf, err := s.save(ctx, current.ID, in.Room, m)
-	if err != nil || !fresh {
-		return err // 编辑或重复提交的消息只更新内容
+	ref := plugin.RoomRef{SiteID: current.ID, RoomID: in.Room.ID}
+	if full != nil && !in.Room.Comments {
+		s.identify(ctx, ref, full)
+	}
+	fresh, toSelf, err := s.save(ctx, current.ID, in.Room, m, detailsOf(full))
+	if err != nil {
+		return err
+	}
+	edited := full != nil && full.Edited
+	if !fresh && !edited {
+		return nil // 重复提交的消息只更新内容
 	}
 	room, err := s.room(ctx, current.ID, in.Room.ID)
 	if err != nil {
@@ -369,6 +387,12 @@ func (s *Service) Receive(ctx context.Context, current *site.Site, in protocol.C
 	}
 	said := m
 	said.Text = own
+	if full == nil {
+		plain := plainMessage(in)
+		full = &plain
+		full.SentAt = m.SentAt.Unix()
+	}
+	full.Room = ref
 	if !m.Sender.Self {
 		evScope := assistant.Scope{
 			SiteID: current.ID, Owner: "room:" + room.ID, Persona: p,
@@ -381,6 +405,14 @@ func (s *Service) Receive(ctx context.Context, current *site.Site, in protocol.C
 		} else if m.Mentioned || toSelf {
 			evScope.Scene = "mentioned"
 		}
+		evScope.Message = full
+		// 要等插件看过才继续：广告不能先被回应，回答插件的话也不用再接。
+		if s.Watcher != nil && !room.Comments && !full.Sender.Self && s.Watcher.Watch(ctx, evScope, *full) {
+			return nil
+		}
+		if edited {
+			return nil
+		}
 		evData := map[string]any{"message_id": m.ID, "automated": m.Sender.Automated, "mentioned": m.Mentioned || toSelf}
 		s.Assistant.EmitEvent(assistant.HostEvent{Name: "message.received", Scope: evScope, Data: evData, At: m.SentAt})
 		if m.Mentioned || room.Direct || toSelf {
@@ -390,7 +422,7 @@ func (s *Service) Receive(ctx context.Context, current *site.Site, in protocol.C
 	if !room.Comments && (room.Direct || m.Mentioned) && !m.Sender.Automated && !m.Sender.Self && s.command(ctx, current, *room, said) {
 		return nil
 	}
-	if !room.Comments && !m.Sender.Automated && !m.Sender.Self && !time.Now().Before(room.PausedUntil) && s.extended(ctx, current, *room, p, config.Chat, said) {
+	if !room.Comments && !m.Sender.Automated && !m.Sender.Self && !time.Now().Before(room.PausedUntil) && s.extended(ctx, current, *room, p, config.Chat, said, full) {
 		return nil
 	}
 	level := notice(*room, said, toSelf || (m.Quote != nil && m.Quote.Self), append([]string{p.Name}, p.Aliases...), config.Chat, time.Now())
@@ -658,7 +690,7 @@ var extensionCommand = regexp.MustCompile(`(?s)^(?:@\S+\s*)?/(\S{1,32})(?:\s+(.*
 var bareCommand = regexp.MustCompile(`^@\S+\s+(\S{1,32})()$`)
 
 // extended 执行插件提供的命令。命令是明确的要求，不用 @ 也会回应。
-func (s *Service) extended(ctx context.Context, current *site.Site, room Room, p persona.Persona, config settings.Chat, m protocol.ChatMessage) bool {
+func (s *Service) extended(ctx context.Context, current *site.Site, room Room, p persona.Persona, config settings.Chat, m protocol.ChatMessage, full *plugin.ChatMessage) bool {
 	match := extensionCommand.FindStringSubmatch(strings.TrimSpace(m.Text))
 	if match == nil && m.Mentioned {
 		match = bareCommand.FindStringSubmatch(strings.TrimSpace(m.Text))
@@ -669,7 +701,7 @@ func (s *Service) extended(ctx context.Context, current *site.Site, room Room, p
 	}
 	picture := ""
 	var files []protocol.ChatFile
-	scope := assistant.Scope{SiteID: current.ID, Owner: "room:" + room.ID, Persona: p, Text: m.Text, Room: true, RoomID: room.ID, Admin: m.Sender.Admin, Speaker: s.speaker(ctx, room.ID, m.Sender.ID, m.Sender.Name),
+	scope := assistant.Scope{SiteID: current.ID, Owner: "room:" + room.ID, Persona: p, Text: m.Text, Room: true, RoomID: room.ID, Admin: m.Sender.Admin, Speaker: s.speaker(ctx, room.ID, m.Sender.ID, m.Sender.Name), Message: full,
 		SetSticker: func(path string, _ *assistant.Source) { picture = path }}
 	if reach.Files {
 		scope.AddFile = func(_ context.Context, name, mime string, data []byte) error {
