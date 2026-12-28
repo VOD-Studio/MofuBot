@@ -28,7 +28,6 @@
 | `examples/plant-shop/` | 示例网站，每次协议变化都要用它验证 |
 | `examples/plugin-toolbox/` | 示例插件，随镜像提供 |
 | `examples/plugin-screens/` | 插件界面的样例，每种组件和位置都用到，不随镜像提供。加了组件要在这里用一次，并在浏览器里看过 |
-| `plugins/` | 其他自带插件，镜像会构建这里的每个目录 |
 
 ## 前端分层
 

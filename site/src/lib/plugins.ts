@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { type Entry, inChinese, merge, type Plugin, parseIndex } from "./plugin-index.ts";
 import { KINDS } from "./plugin-notes.ts";
 import { read } from "./site.ts";
@@ -27,9 +27,11 @@ async function official(): Promise<Entry[]> {
 }
 
 function bundled(): Entry[] {
-	const dirs = readdirSync("../plugins", { withFileTypes: true })
-		.filter((entry) => entry.isDirectory())
-		.map(({ name }) => `plugins/${name}`);
+	const dirs = existsSync("../plugins")
+		? readdirSync("../plugins", { withFileTypes: true })
+				.filter((entry) => entry.isDirectory())
+				.map(({ name }) => `plugins/${name}`)
+		: [];
 	return [...dirs, "examples/plugin-toolbox"].map((dir) => {
 		const manifest = JSON.parse(read(`${dir}/plugin.json`));
 		return { id: manifest.id, ...inChinese(manifest) } as Entry;

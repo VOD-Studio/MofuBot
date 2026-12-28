@@ -585,12 +585,15 @@ func TestChatReportsWhatWasDecided(t *testing.T) {
 
 func TestChatPluginCommands(t *testing.T) {
 	r := newChatRoom(t)
-	for id, source := range map[string]string{"toolbox": "../../examples/plugin-toolbox", "meme": "../../plugins/meme"} {
-		manifest, err := os.ReadFile(filepath.Join(source, "plugin.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		archive := pack(t, map[string][]byte{"p/plugin.json": manifest, "p/plugin": buildPlugin(t, source)})
+	toolboxManifest, err := os.ReadFile(filepath.Join("../../examples/plugin-toolbox", "plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeManifest := []byte(`{"id":"probe","name":"Probe","version":"1.0.0","author":"Test","protocol":1,"command":["./plugin"]}`)
+	for id, archive := range map[string][]byte{
+		"toolbox": pack(t, map[string][]byte{"p/plugin.json": toolboxManifest, "p/plugin": buildPlugin(t, "../../examples/plugin-toolbox")}),
+		"probe":   pack(t, map[string][]byte{"p/plugin.json": probeManifest, "p/plugin": buildPlugin(t, "./testdata/probe")}),
+	} {
 		if code := r.admin("POST", "plugins", archive, nil); code != http.StatusOK {
 			t.Fatal(code)
 		}
@@ -664,7 +667,7 @@ func TestChatPluginCommands(t *testing.T) {
 		t.Error("不能查其他平台的聊天室")
 	}
 	r.admin("PUT", "places/"+r.siteID+"/plugins", []byte(`{"plugins":["toolbox"],"on":false}`), nil)
-	if got := listed(protocol.ChatCommandsRequest{Room: r.room}); got["draw"].Name != "" || got["meme"].Name == "" {
+	if got := listed(protocol.ChatCommandsRequest{Room: r.room}); got["draw"].Name != "" || got["ask"].Name == "" {
 		t.Errorf("在这个渠道关掉的插件不应列出，别的照旧：%+v", got)
 	}
 	r.say("小明", "/抽签", nil)

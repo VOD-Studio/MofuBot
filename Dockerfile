@@ -22,7 +22,7 @@ RUN go mod download
 COPY . .
 COPY --from=web /src/web/dist web/dist
 RUN go build -trimpath -ldflags "-s -w -X main.build=${BUILD}" -o /out/mofubot ./cmd/mofubot && mkdir -p /out/data
-RUN for dir in examples/plugin-toolbox plugins/*; do id=$(basename "$dir" | sed s/^plugin-//) && mkdir -p "/out/plugins/$id" && go build -trimpath -ldflags "-s -w" -o "/out/plugins/$id/plugin" "./$dir" && cp "$dir/plugin.json" "$dir/capabilities.json" "/out/plugins/$id/" || exit 1; done
+RUN for dir in examples/plugin-toolbox plugins/*; do [ -d "$dir" ] || continue; id=$(basename "$dir" | sed s/^plugin-//) && mkdir -p "/out/plugins/$id" && go build -trimpath -ldflags "-s -w" -o "/out/plugins/$id/plugin" "./$dir" && cp "$dir/plugin.json" "$dir/capabilities.json" "/out/plugins/$id/" || exit 1; done
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/mofubot /usr/local/bin/mofubot

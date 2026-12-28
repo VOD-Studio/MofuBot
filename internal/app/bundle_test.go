@@ -17,8 +17,8 @@ import (
 // 改了命令或工具之后，用 UPDATE=1 go test ./internal/app -run TestBundledPlugins 重新生成。
 func TestBundledPlugins(t *testing.T) {
 	dirs, err := filepath.Glob("../../plugins/*")
-	if err != nil || len(dirs) == 0 {
-		t.Fatal(dirs, err)
+	if err != nil {
+		t.Fatal(err)
 	}
 	h := newHarness(t)
 	for _, dir := range append(dirs, "../../examples/plugin-toolbox") {
