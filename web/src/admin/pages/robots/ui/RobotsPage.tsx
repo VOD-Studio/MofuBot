@@ -14,6 +14,7 @@ import { Face, Icon } from "#admin/shared/ui/icon.tsx";
 import { Page } from "#admin/shared/ui/page.tsx";
 import { Tabs } from "#admin/shared/ui/tabs.tsx";
 import { StickersTab } from "#admin/widgets/stickers/ui/StickersTab.tsx";
+import { cardPreferences, personaDetailsTooLong } from "../lib/card.ts";
 import { sameCard } from "../lib/files.ts";
 import { NEW, type TabId, tabOf } from "../model/tabs.ts";
 import { AddRobot } from "./AddRobot.tsx";
@@ -92,13 +93,15 @@ export function RobotsPage() {
 		onChange: (patch) => setDrafts((now) => ({ ...now, [robot]: { ...(now[robot] ?? value), ...patch } })),
 		onSave: async () => {
 			if (!value.name.trim()) throw new Error("先给它起个名字");
+			if (personaDetailsTooLong(value)) throw new Error("幽默与创意、熟悉过程各最多 500 字");
 			if (known && !own && sameCard(value, known)) {
 				await change("PUT", `personas/${encodeURIComponent(known.id)}/voices`, { voices: value.voice_ids ?? {} });
 				return drop(robot);
 			}
 			// 自带的改过之后另存一份，由另存的这份接着接待，否则改了也看不到变化
 			const replaces = known && !own && busy.includes(known) ? known.id : "";
-			const stored = await change<Persona>("PUT", "personas", own ? value : { ...value, id: "", replaces });
+			const card = { ...value, ...cardPreferences(value) };
+			const stored = await change<Persona>("PUT", "personas", own ? card : { ...card, id: "", replaces });
 			if (known && !own) toast(replaces ? "另存了一份，已经换成它接待" : "另存了一份，自带的那个没有变");
 			drop(robot);
 			if (stored.id !== robot) await go(stored.id, true);

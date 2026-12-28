@@ -58,7 +58,7 @@ func (s *Service) Rehearse(ctx context.Context, current *site.Site, p persona.Pe
 	t := newTranscript(messages, config.Location(), time.Time{})
 	room := Room{ID: "rehearsal", Direct: true}
 	said, err := s.Assistant.Speak(ctx, assistant.Speech{
-		Site: current, RoomID: room.ID, Persona: &p, Rules: rules(room, config, false),
+		Site: current, RoomID: room.ID, Direct: true, Persona: &p, Rules: rules(room, config, false),
 		Note:      func(p persona.Persona) string { return p.Private },
 		Situation: situation("", room, config, t, len(messages), called, occasion{}), Text: lines[len(lines)-1].Text, Voice: true, CanSendFiles: true,
 	})

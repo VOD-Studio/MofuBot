@@ -150,7 +150,7 @@ func Note(text string) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("<用到的梗>\n对方在玩梗时按梗接话：照着它的格式往下接、反着来或者加码，用你自己的说法，不要解释，也别只说哈哈；问是什么意思时再讲。只是正常说话就不用管。")
+	b.WriteString("<用到的梗>\n这里只是可能的含义，不一定是在玩梗。对方乐意、你也想接时才用自己的说法接一句，问是什么意思时再讲。正常说话、认真求助或让你停时不用。")
 	for _, m := range found {
 		b.WriteString("\n- " + m.Name + "：" + m.Meaning + "。可以这样接：" + m.Reply)
 	}

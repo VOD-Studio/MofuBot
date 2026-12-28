@@ -221,14 +221,14 @@ func TestChatKnowsMemes(t *testing.T) {
 	if m := r.next(); m.Text != "谁怕了" {
 		t.Fatalf("回复不符：%+v", m)
 	}
-	if seen := r.model.lastMessages(); !strings.Contains(seen, "对方在玩梗时按梗接话") || strings.Contains(seen, "奇变偶不变") {
+	if seen := r.model.lastMessages(); !strings.Contains(seen, "你只是怕了：") || strings.Contains(seen, "奇变偶不变") {
 		t.Error("应说明用到的梗，不带其他的")
 	}
 	r.say("Mofu", "谁怕了", func(m *protocol.ChatMessage) { m.Sender.Self = true })
 	r.model.script(reply{text: "挺好的"})
 	r.say("小明", "今天天气怎么样", mention)
 	r.next()
-	if strings.Contains(r.model.lastMessages(), "对方在玩梗时按梗接话") {
+	if strings.Contains(r.model.lastMessages(), "你只是怕了：") {
 		t.Error("没有梗时不应多说")
 	}
 	r.model.script(reply{text: "包的兄弟"}, reply{text: "那就好"})

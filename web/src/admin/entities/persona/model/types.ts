@@ -7,6 +7,18 @@ export interface Persona {
 	avatar?: string;
 	identity: string;
 	style: string;
+	perspective?: string;
+	humor?: string;
+	familiarity?: string;
+	interests?: string;
+	participation?: {
+		eager?: string;
+		selective?: string;
+		listen?: string;
+		avoid?: string;
+	};
+	reactions?: string;
+	examples?: string;
 	/** 声音和语气的描述 */
 	voice?: string;
 	/** 没有选过音色时建议的音色，靠前的优先 */
