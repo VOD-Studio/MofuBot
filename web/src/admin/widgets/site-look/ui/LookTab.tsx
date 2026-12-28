@@ -1,11 +1,14 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { useState } from "react";
 import { personaOf } from "#admin/entities/persona/lib/library.ts";
 import type { PersonaLibrary } from "#admin/entities/persona/model/types.ts";
 import type { EditableTheme, Settings, Site } from "#admin/entities/site/model/types.ts";
 import { amend, useData } from "#admin/shared/api/query.ts";
-import { expand } from "#admin/shared/lib/stylesheet.ts";
+import { saveText } from "#admin/shared/lib/save.ts";
+import { expand, WINDOW } from "#admin/shared/lib/stylesheet.ts";
+import { useExpanded } from "#admin/shared/lib/useExpanded.ts";
 import { cn } from "#admin/shared/lib/utils.ts";
 import { Button, FileButton } from "#admin/shared/ui/button.tsx";
+import { Colors, Row, Swatch } from "#admin/shared/ui/color.tsx";
 import { SaveBar } from "#admin/shared/ui/dialog.tsx";
 import { Hint } from "#admin/shared/ui/display.tsx";
 import { toast } from "#admin/shared/ui/feedback.tsx";
@@ -14,12 +17,12 @@ import { Count, Percent } from "#admin/shared/ui/number.tsx";
 import { Card, HeadActions } from "#admin/shared/ui/page.tsx";
 import { Column, Columns } from "#admin/shared/ui/scroll.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
-import { contrast, DEFAULT, PARTS, type Palette, type Theme } from "#common/theme.ts";
+import { Styles } from "#admin/shared/ui/styles.tsx";
+import { contrast, DEFAULT, type Palette, type Theme } from "#common/theme.ts";
 import { parse, write } from "../lib/file.ts";
+import { EXAMPLE, NAMES } from "../model/parts.ts";
 import { applied, PRESETS, type Preset } from "../model/presets.ts";
-import { Colors, Swatch } from "./Colors.tsx";
 import { Stage } from "./Stage.tsx";
-import { Styles } from "./Styles.tsx";
 
 /** 正文在底色上至少要有的对比度 */
 const READABLE = 4.5;
@@ -31,30 +34,6 @@ const LABELS: Record<keyof Palette, string> = {
 	mine: "访客的气泡",
 };
 
-/** 停下来不打字之后才展开，写到一半的内容不急着报错。没改过时用保存的，不必下载 Tailwind */
-function useStyle(css: string, saved: { css: string; style: string }) {
-	const [state, setState] = useState({ style: saved.style, error: "" });
-	const kept = css === saved.css;
-	useEffect(() => {
-		if (kept) return setState({ style: saved.style, error: "" });
-		let gone = false;
-		const timer = setTimeout(async () => {
-			try {
-				const style = await expand(css, PARTS);
-				if (!gone) setState({ style, error: "" });
-			} catch (error) {
-				// 预览留着上一次写对的样子
-				if (!gone) setState((now) => ({ ...now, error: error instanceof Error ? error.message : String(error) }));
-			}
-		}, 400);
-		return () => {
-			gone = true;
-			clearTimeout(timer);
-		};
-	}, [css, kept, saved.style]);
-	return state;
-}
-
 export function LookTab({ base, site }: { base: string; site: Site }) {
 	const { widget: saved } = useData<Settings>(`${base}/settings`);
 	const library = useData<PersonaLibrary>("personas");
@@ -64,7 +43,7 @@ export function LookTab({ base, site }: { base: string; site: Site }) {
 	const [tint, setTint] = useState<"light" | "dark">("light");
 	const [device, setDevice] = useState<"desktop" | "phone">("desktop");
 	const [view, setView] = useState<"open" | "closed">("open");
-	const { style, error } = useStyle(theme.css, saved.theme);
+	const { style, error } = useExpanded(theme.css, saved.theme, WINDOW);
 
 	const patch = (change: Partial<EditableTheme>) => setDraft({ color, theme: { ...theme, ...change } });
 	const paint = (change: Partial<Palette>) => patch({ [tint]: { ...theme[tint], ...change } });
@@ -78,16 +57,9 @@ export function LookTab({ base, site }: { base: string; site: Site }) {
 
 	const save = async () => {
 		// 不等预览，按现在写的重新展开，写错时说明原因，不保存
-		const next = { ...theme, style: await expand(theme.css, PARTS) };
+		const next = { ...theme, style: await expand(theme.css, WINDOW) };
 		await amend<Settings>(`${base}/settings`, (now) => ({ ...now, widget: { ...now.widget, color, theme: next } }));
 		setDraft(null);
-	};
-	const exported = () => {
-		const link = document.createElement("a");
-		link.href = URL.createObjectURL(new Blob([write(color, theme)], { type: "application/json" }));
-		link.download = "mofubot-theme.json";
-		link.click();
-		setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 	};
 	const imported = async ([file]: File[]) => {
 		if (!file) return;
@@ -102,7 +74,7 @@ export function LookTab({ base, site }: { base: string; site: Site }) {
 				<FileButton icon="upload" accept=".json,application/json" onFiles={imported}>
 					导入
 				</FileButton>
-				<Button icon="download" onClick={exported}>
+				<Button icon="download" onClick={() => saveText("mofubot-theme.json", write(color, theme))}>
 					导出
 				</Button>
 			</HeadActions>
@@ -230,7 +202,14 @@ export function LookTab({ base, site }: { base: string; site: Site }) {
 						</Row>
 					</Card>
 					<Card title="自己写样式">
-						<Styles value={theme.css} error={error} onChange={(css) => patch({ css })} />
+						<Styles
+							value={theme.css}
+							error={error}
+							help="用部位的名称选中要改的地方，会盖过上面的设置。能写普通的 CSS，也能用 @apply 写 Tailwind 的类。图片只能用网站自己的相对地址或 data: 图片。确认操作的卡片只跟随颜色和圆角，这里改不了。"
+							example={EXAMPLE}
+							parts={NAMES}
+							onChange={(css) => patch({ css })}
+						/>
 					</Card>
 					<SaveBar dirty={draft !== null} onSave={save} />
 				</Column>
@@ -279,13 +258,6 @@ export function LookTab({ base, site }: { base: string; site: Site }) {
 		</>
 	);
 }
-
-const Row = ({ label, children }: { label: string; children: ReactNode }) => (
-	<div className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-		<span>{label}</span>
-		{children}
-	</div>
-);
 
 /** 除了自己写的样式都一样 */
 function same(theme: Theme, color: string, preset: Preset) {
