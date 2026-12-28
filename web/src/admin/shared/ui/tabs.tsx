@@ -24,7 +24,12 @@ export function Tabs<T extends string>({
 		return () => cancelAnimationFrame(frame);
 	}, [value]);
 	return (
-		<nav ref={tabs} aria-label={label} className="relative flex max-w-full overflow-x-auto [scrollbar-width:none]">
+		<nav
+			ref={tabs}
+			aria-label={label}
+			data-part="tabs"
+			className="relative flex max-w-full overflow-x-auto [scrollbar-width:none]"
+		>
 			<Thumb className="rounded-[17px] bg-sun" />
 			{(Object.keys(items) as T[]).map((id) => (
 				<Link

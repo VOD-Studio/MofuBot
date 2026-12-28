@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { compile } from "tailwindcss";
-import { expand as run, type Tailwind } from "#admin/shared/lib/stylesheet.ts";
-import { PARTS } from "#common/theme.ts";
+import { expand as run, type Tailwind, WINDOW } from "#admin/shared/lib/stylesheet.ts";
 
 const load: Tailwind = async () => ({
 	compile,
 	theme: readFileSync(new URL("../node_modules/tailwindcss/theme.css", import.meta.url), "utf8"),
 });
-const expand = (css: string) => run(css, PARTS, load);
+const expand = (css: string) => run(css, WINDOW, load);
 
 test("网页上的写法搬到后台也能用", async () => {
 	const css = await expand(

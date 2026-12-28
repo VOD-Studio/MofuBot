@@ -16,7 +16,7 @@ function Switch({ className, busy, ...props }: React.ComponentProps<typeof Switc
 		>
 			<SwitchPrimitive.Thumb
 				data-slot="switch-thumb"
-				className="pointer-events-none grid size-5.5 place-items-center *:col-start-1 *:row-start-1 *:transition-[opacity,scale] *:duration-200 rounded-full bg-white text-(--off-switch) group-aria-busy/switch:text-plum/60 shadow-[0_2px_4px_rgb(67_53_95/0.28)] transition-[translate,rotate,scale,color] duration-400 ease-spring group-active/switch:scale-88 data-[state=checked]:translate-x-5.5 data-[state=checked]:rotate-360 data-[state=checked]:text-accent group-aria-busy/switch:data-[state=checked]:text-accent"
+				className="pointer-events-none grid size-5.5 place-items-center *:col-start-1 *:row-start-1 *:transition-[opacity,scale] *:duration-200 rounded-full bg-white text-(--off-switch) group-aria-busy/switch:text-[#43355f]/60 shadow-[0_2px_4px_rgb(67_53_95/0.28)] transition-[translate,rotate,scale,color] duration-400 ease-spring group-active/switch:scale-88 data-[state=checked]:translate-x-5.5 data-[state=checked]:rotate-360 data-[state=checked]:text-accent group-aria-busy/switch:data-[state=checked]:text-accent"
 			>
 				<svg
 					viewBox="0 0 64 64"

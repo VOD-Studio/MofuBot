@@ -1,4 +1,7 @@
-/* 颜色、动效和字体。后台、插件的应用和独立前端用同一份，见 src/kit */
+/*
+ * 颜色、动效和字体。后台、插件的应用和独立前端用同一份，见 src/kit。
+ * 后台的“外观”改的也是这些变量，见 widgets/admin-look/lib/tokens.ts，改名或改默认值时那边要一起改。
+ */
 :root {
 	color-scheme: light dark;
 	--ink: light-dark(#43355f, #f3edfb);
@@ -8,26 +11,30 @@
 	--card: light-dark(#fff, #2a2438);
 	/* 有颜色的块里的输入框、按钮和气泡 */
 	--paper: light-dark(#fff, #3e3552);
-	--sky: light-dark(#e6f3ff, #2a3a55);
-	--pink: light-dark(#ffe8f0, #4c2f42);
-	--lemon: light-dark(#fff4cc, #4f4536);
-	--mint: light-dark(#dff7ec, #2f4d4c);
-	--lilac: light-dark(#f0eaff, #3c3259);
-	--peach: light-dark(#ffeddd, #533f3c);
+	/* 下面六种色块有多浓，0 时和卡片一个颜色 */
+	--tone: 100%;
+	--sky: color-mix(in srgb, light-dark(#e6f3ff, #2a3a55) var(--tone), var(--card));
+	--pink: color-mix(in srgb, light-dark(#ffe8f0, #4c2f42) var(--tone), var(--card));
+	--lemon: color-mix(in srgb, light-dark(#fff4cc, #4f4536) var(--tone), var(--card));
+	--mint: color-mix(in srgb, light-dark(#dff7ec, #2f4d4c) var(--tone), var(--card));
+	--lilac: color-mix(in srgb, light-dark(#f0eaff, #3c3259) var(--tone), var(--card));
+	--peach: color-mix(in srgb, light-dark(#ffeddd, #533f3c) var(--tone), var(--card));
 	--off: light-dark(#f5f2fa, #342c46);
 	/* 选中的色块加深一档 */
-	--sky-deep: light-dark(#bfe0ff, #3c5b8a);
-	--pink-deep: light-dark(#ffc9da, #7d3f5d);
-	--lemon-deep: light-dark(#ffe48f, #7a6538);
-	--mint-deep: light-dark(#b2edd6, #357464);
-	--lilac-deep: light-dark(#dfd3ff, #59468a);
-	--peach-deep: light-dark(#ffd4b3, #7b5431);
+	--sky-deep: color-mix(in srgb, light-dark(#bfe0ff, #3c5b8a) var(--tone), var(--card));
+	--pink-deep: color-mix(in srgb, light-dark(#ffc9da, #7d3f5d) var(--tone), var(--card));
+	--lemon-deep: color-mix(in srgb, light-dark(#ffe48f, #7a6538) var(--tone), var(--card));
+	--mint-deep: color-mix(in srgb, light-dark(#b2edd6, #357464) var(--tone), var(--card));
+	--lilac-deep: color-mix(in srgb, light-dark(#dfd3ff, #59468a) var(--tone), var(--card));
+	--peach-deep: color-mix(in srgb, light-dark(#ffd4b3, #7b5431) var(--tone), var(--card));
 	--off-deep: light-dark(#e2daf1, #4d4266);
 	--hot: #ff9dbb;
 	--hot-edge: #ee7199;
 	--cool: light-dark(#d5eaff, #3d5478);
 	--cool-edge: light-dark(#a9d0f7, #2b3e5d);
 	--sun: #ffe070;
+	/* 落在 hot、sun 上的字，深色模式下也用深色 */
+	--plum: #43355f;
 	--accent: light-dark(#e4588a, #ff8fb4);
 	--bad: light-dark(#b0234f, #ffa6bf);
 	--off-switch: light-dark(#d8d0e6, #5b4f73);
@@ -36,9 +43,19 @@
 	--field: var(--sky);
 	/* 选中的一项，几个选项的底，星期条的底。插件的应用有自己的配色 */
 	--pick: var(--sun);
-	--pick-ink: #43355f;
+	--pick-ink: var(--plum);
 	--track: var(--field);
 	--strip: var(--lemon);
+	/* 侧栏里选中的一项 */
+	--thumb: light-dark(#fff, #4d4266);
+	/* 圆角的倍数，构建时乘进每一处圆角，见 rounded.ts */
+	--round: 1;
+	/* 按钮底下那道边的厚度 */
+	--press: 5px;
+	/* 指着时歪一歪、放大一点的幅度 */
+	--play: 1;
+	--sans: "Nunito Variable", var(--han);
+	--cute: "Fredoka Variable", var(--han-cute);
 	--out: cubic-bezier(0.22, 1, 0.36, 1);
 	--spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 	--slide: cubic-bezier(0.3, 1.25, 0.5, 1);

@@ -72,6 +72,7 @@ function BottomBar({ page }: { page: string }) {
 	return (
 		<nav
 			aria-label="后台"
+			data-part="nav"
 			className="fixed inset-x-3 bottom-[max(--spacing(3.5),env(safe-area-inset-bottom))] z-20 grid grid-cols-5 rounded-[30px] bg-card p-1.75 shadow-[0_16px_34px_-10px_var(--shade),0_0_0_1px_var(--off)] md:hidden"
 		>
 			<Thumb className="rounded-[22px] bg-sky" />
@@ -117,9 +118,10 @@ export function Layout() {
 		<div className="flex md:h-dvh">
 			<nav
 				aria-label="后台"
+				data-part="nav"
 				className="flex w-49 shrink-0 flex-col overflow-y-auto px-3.5 py-4 [scrollbar-width:none] max-md:hidden"
 			>
-				<Thumb className="rounded-[18px] bg-[light-dark(#fff,#4d4266)] shadow-[0_6px_12px_-5px_var(--shade)]" />
+				<Thumb className="rounded-[18px] bg-(--thumb) shadow-[0_6px_12px_-5px_var(--shade)]" />
 				<img src={logo} alt="MofuBot" width={174} height={68} className="-ml-0.5 mb-1 max-w-none shrink-0" />
 				{PAGES.map(({ to, label, icon, ...rest }) => (
 					<Link

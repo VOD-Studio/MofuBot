@@ -49,7 +49,7 @@ export const Die = ({
 	<span
 		aria-hidden="true"
 		className={cn(
-			"grid shrink-0 place-items-center font-cute text-plum",
+			"grid shrink-0 place-items-center font-cute text-[#43355f]",
 			round ? "rounded-full" : "shadow-[0_0_0_3px_#fff,0_5px_9px_1px_var(--shade)]",
 			className,
 		)}
@@ -57,7 +57,7 @@ export const Die = ({
 			width: size,
 			height: size,
 			fontSize: size * 0.48,
-			borderRadius: round ? undefined : size * 0.36,
+			borderRadius: round ? undefined : `calc(${size * 0.36}px * var(--round))`,
 			background: DIES[hash(name) % DIES.length],
 		}}
 	>

@@ -1,6 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
 import { translate } from "./messages.ts";
+import { rounded } from "./rounded.ts";
 import { ICONS } from "./src/admin/shared/ui/icons.ts";
 
 /** 字体包同时带有 woff2 和 woff，浏览器都支持前者，去掉后者可以让产物小一半 */
@@ -22,6 +23,8 @@ const early: Plugin = {
 			if (main?.type !== "chunk") return [];
 			const styles = [...(main.viteMetadata?.importedCss ?? [])];
 			return [
+				// 管理员换过的外观，由服务端提供。放在最前面，登录页一出现就是换过的样子
+				{ tag: "link", attrs: { id: "look", rel: "stylesheet", href: LOOKS[main.name] } },
 				{ tag: "link", attrs: { rel: "modulepreload", crossorigin: true, href: `./${main.fileName}` } },
 				...styles.map((file) => ({ tag: "link", attrs: { rel: "preload", as: "style", href: `./${file}` } })),
 			];
@@ -30,6 +33,8 @@ const early: Plugin = {
 };
 /** 后台和应用的主程序，由各自的入口在读到译文后启动 */
 const MAIN = new Set(["app", "portal"]);
+/** 应用给网站的用户看，只跟随颜色这些，不带管理员给后台写的 CSS */
+const LOOKS: Record<string, string> = { app: "./look.css", portal: "../admin/base.css" };
 
 /** 三个入口共用的字体样式是单独的一份，名称带哈希。独立前端只引用 kit.css，由它去引用 */
 const fonted: Plugin = {
@@ -41,6 +46,16 @@ const fonted: Plugin = {
 		if (kit?.type !== "chunk" || css?.type !== "asset") throw new Error("没有构建出 kit");
 		const others = [...(kit.viteMetadata?.importedCss ?? [])].filter((file) => file !== "kit.css");
 		css.source = `${others.map((file) => `@import "./${file}";`).join("")}${css.source}`;
+	},
+};
+
+/** 后台、应用和 kit 的圆角都跟着 --round 变 */
+const scaled: Plugin = {
+	name: "scaled",
+	enforce: "post",
+	generateBundle(_, bundle) {
+		for (const file of Object.values(bundle))
+			if (file.type === "asset" && file.fileName.endsWith(".css")) file.source = rounded(String(file.source));
 	},
 };
 
@@ -81,7 +96,7 @@ const WIDGETS: Record<string, { outDir: string; entry: string; file: string }> =
 export default defineConfig(({ mode }) => ({
 	// 聊天窗口要嵌进别人的网页，用体积小的 Preact；后台用 React 和 shadcn/ui。
 	esbuild: { jsx: "automatic", jsxImportSource: WIDGETS[mode] ? "preact" : "react" },
-	plugins: WIDGETS[mode] ? [] : [localized, woff2Only, early, fonted, stickers, tailwindcss()],
+	plugins: WIDGETS[mode] ? [] : [localized, woff2Only, early, fonted, scaled, stickers, tailwindcss()],
 	base: "./",
 	publicDir: WIDGETS[mode] ? false : "public",
 	build: WIDGETS[mode]

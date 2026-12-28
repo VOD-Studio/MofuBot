@@ -165,8 +165,10 @@ func (s *Server) pluginWeb(files *assets) http.HandlerFunc {
 		if at := strings.LastIndex("/"+name, "/"+kit); at >= 0 {
 			rest := name[at+len(kit):]
 			switch {
-			case rest == "app.js" || rest == "app.css":
-				files.serve(w, r, "admin/kit"+path.Ext(rest))
+			case rest == "app.js":
+				files.serve(w, r, "admin/kit.js")
+			case rest == "app.css":
+				s.kitCSS(w, r, files)
 			case strings.HasPrefix(rest, "files/"):
 				files.serve(w, r, path.Join("admin", path.Clean("/"+rest)))
 			default:

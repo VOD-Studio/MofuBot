@@ -1,5 +1,6 @@
-import { cn } from "#admin/shared/lib/utils.ts";
-import { Button } from "#admin/shared/ui/button.tsx";
+import type { ReactNode } from "react";
+import { cn } from "../lib/utils.ts";
+import { Button } from "./button.tsx";
 
 const COLORS = ["#ff9dbb", "#8fcdff", "#ffd968", "#8fe3c6", "#c9b5ff", "#c2703d"];
 
@@ -67,3 +68,11 @@ export function Swatch({ label, value, onChange }: { label: string; value: strin
 		</div>
 	);
 }
+
+/** 一行设置：左边名称，右边控件，放不下时控件换到下一行 */
+export const Row = ({ label, children }: { label: string; children: ReactNode }) => (
+	<div className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+		<span>{label}</span>
+		{children}
+	</div>
+);
