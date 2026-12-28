@@ -1,8 +1,13 @@
 name: Set up Go
 description: 按 go.mod 选择编译器并复用模块与编译缓存
+inputs:
+  cache-dependency-path:
+    description: 决定缓存键的依赖文件，完整构建与轻量检查分开
+    default: go.sum
 runs:
   using: composite
   steps:
     - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
       with:
         go-version-file: go.mod
+        cache-dependency-path: ${{ inputs.cache-dependency-path }}

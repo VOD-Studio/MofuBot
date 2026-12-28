@@ -83,7 +83,9 @@ expect_change internal/httpapi/handler.go go web image vulnerabilities
 expect_change plugins/meme/plugin.json go web image vulnerabilities
 expect_change protocol/connect.go go web image vulnerabilities
 expect_change sdk/plugin/plugin.go go image vulnerabilities
-expect_change sdk/typescript/src/index.ts go web
+expect_change sdk/typescript/src/app.ts go web image
+expect_change sdk/typescript/test/app.test.ts go web
+expect_change changes/2026-12-28-widget.md
 expect_change sdk/typescript/package.json go web image vulnerabilities
 expect_change examples/plant-shop/exam.json go web image vulnerabilities
 expect_change cmd/mofubot/main.go go image vulnerabilities

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+branch=release/mofubot
+repo=$GITHUB_REPOSITORY
+api=repos/$repo
+bot='github-actions[bot]'
+email="41898282+$bot@users.noreply.github.com"
+
+# 并发 main 可能乱序完成。旧运行只放弃更新待发布 PR，不影响已合并版本的交付。
+current=$(gh api "$api/git/ref/heads/main" --jq .object.sha)
+if [[ $current != "$GITHUB_SHA" ]]; then
+  echo 'main 已向前推进，由新提交汇总待发条目。'
+  exit 0
+fi
+version=$(./scripts/release-notes.sh --prepare)
+if [[ -z $version ]]; then exit 0; fi
+[[ $(./scripts/release-notes.sh --check HEAD) == "$version" ]] || { echo '待发条目与归档内容不一致' >&2; exit 1; }
+title="chore(release): 发布 v$version"
+body=$RUNNER_TEMP/release-pr.md
+{
+  printf '合并后发布 **v%s**。继续合入功能时，此 PR 会重新汇总并重新检查。请勿直接修改发布分支。\n\n' "$version"
+  ./scripts/release-notes.sh
+  previous=$(git log -1 --first-parent --format=%H "$GITHUB_SHA" -- changelog/)
+  numbers=$(git log --first-parent --format=%s "$previous..$GITHUB_SHA" -- changes/ |
+    sed -nE 's/^Merge pull request (#[0-9]+) .*/\1/p' | sort -u | paste -sd ' ' -)
+  if [[ -n $numbers ]]; then printf '\n包含的 PR：%s\n' "$numbers"; fi
+  printf '\n基线：%s\n' "$GITHUB_SHA"
+} > "$body"
+
+pulls=$(gh api -X GET "$api/pulls" -f state=open -f base=main -f "head=$GITHUB_REPOSITORY_OWNER:$branch")
+number=$(jq -er --arg bot "$bot" --arg repo "$repo" '
+  if length == 0 then ""
+  elif length == 1 and .[0].user.login == $bot and .[0].head.repo.full_name == $repo then .[0].number
+  else error("发布分支已有非机器人的 PR") end
+' <<< "$pulls")
+
+# 每次从已检查的主线生成一个纯归档提交；租约避免覆盖 checkout 之后的改动。
+old=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch" || true)
+if [[ -n $old && $(git show -s --format=%ae "$old") != "$email" ]]; then
+  echo '发布分支含有非机器人提交，拒绝覆盖。' >&2
+  exit 1
+fi
+git add -A -- changes "changelog/$version"
+tree=$(git write-tree)
+if [[ -z $old || $(git show -s --format='%P %T' "$old") != "$GITHUB_SHA $tree" ]]; then
+  commit=$(git -c user.name="$bot" -c user.email="$email" commit-tree "$tree" -p "$GITHUB_SHA" -m "$title")
+  git -c 'credential.helper=!gh auth git-credential' push \
+    --force-with-lease="refs/heads/$branch:$old" origin "$commit:refs/heads/$branch"
+fi
+if [[ -z $number ]]; then
+  url=$(gh api -X POST "$api/pulls" -f base=main -f head="$branch" -f title="$title" -F "body=@$body" --jq .html_url)
+else
+  url=$(gh api -X PATCH "$api/pulls/$number" -f title="$title" -F "body=@$body" --jq .html_url)
+fi
+printf '待发布：[v%s](%s)\n' "$version" "$url" >> "$GITHUB_STEP_SUMMARY"
+# GITHUB_TOKEN 引发的 pull_request 可能需要人工批准运行；显式派发只读门禁。
+gh workflow run ci.yml --repo "$repo" --ref "$branch"
