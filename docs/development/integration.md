@@ -34,7 +34,7 @@ err = bot.Handle(protocol.Function{
 go bot.Run(ctx)
 ```
 
-接好后的窗口怎么放到页面上，见[放上聊天窗口](widget.md)。其他语言直接按[接入协议](../protocol/README.md)发 HTTP 请求即可。接好后运行 `./bin/mofubot check <名称>` 检查是否符合协议。
+接好后的窗口怎么放到页面上，见[放上聊天窗口](../widget.md)。其他语言直接按[接入协议](../../protocol/README.md)发 HTTP 请求即可。接好后运行 `./bin/mofubot check <名称>` 检查是否符合协议。
 
 - **内容**：推送的内容视为对所有人公开。只有部分人能看的数据不要推送，登记成功能，由网站按当前用户的权限返回。
 - **功能**：网站在执行时校验权限。会修改数据的功能先请本人确认，确认结果由页面直接交给网站，MofuBot 不能代替用户同意。

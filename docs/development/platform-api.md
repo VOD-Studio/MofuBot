@@ -4,7 +4,7 @@
 
 ## 转交消息
 
-格式与[接入协议的站内聊天](../protocol/README.md#站内聊天)相同：
+格式与[接入协议的站内聊天](../../protocol/README.md#站内聊天)相同：
 
 ```http
 POST /v1/platform/chat

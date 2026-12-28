@@ -191,7 +191,7 @@ MofuBot 用公钥校验，并在调用时把令牌原样交还网站。网站必
 ```
 
 - 只转交 MofuBot 是成员的聊天室。没有 @ 它的消息也要转交，它才能理解前文和主动接话；是否旁听、多积极由后台按聊天室设置。
-- `room.id` 不能以 `platform:` 开头，它用于[其他聊天平台](../docs/platforms.md)。
+- `room.id` 不能以 `platform:` 开头，它用于[其他聊天平台](../docs/channels/platforms.md)。
 - `sender.id` 使用与身份令牌 `sub` 相同的用户编号，这样用户在私聊里发送 `/bind` 时，MofuBot 才知道是谁。
 - 自动账号的消息标记 `sender.automated`，MofuBot 自己发出的消息标记 `sender.self`，两者都要转交，但不会触发回复。
 - `reply_to` 填被回复消息的 `id`。回复 MofuBot 的消息等同于叫它。同时把被回复的内容放进 `quote`：`{ "name": "小红", "text": "明天停水" }`，那是 MofuBot 说的就加上 `"self": true`。被回复的消息可能早于 MofuBot 入群，没有 `quote` 它就不知道对方指着什么说话。
@@ -485,7 +485,7 @@ MofuBot 把副歌换成人设的声音，录好后（通常几分钟到十几分
 
 ### 绑定其他平台的账号
 
-网站用户可以把[其他聊天平台](../docs/platforms.md)上的账号绑到自己名下，私聊时 MofuBot 就会想起他在网站上说过的事。网站提供一个登录后才能用的绑定页，登记网站时写明地址：
+网站用户可以把[其他聊天平台](../docs/channels/platforms.md)上的账号绑到自己名下，私聊时 MofuBot 就会想起他在网站上说过的事。网站提供一个登录后才能用的绑定页，登记网站时写明地址：
 
 ```json
 { "link_url": "/settings/mofubot" }
