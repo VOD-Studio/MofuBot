@@ -246,3 +246,51 @@ func TestUpdaterRestoresOldContainerWhenStartFails(t *testing.T) {
 		t.Fatalf("新容器未启动成功时应恢复旧容器: %+v", old)
 	}
 }
+
+func TestBuildCreatePayloadStripsImageLabelsAndMatchesNetworkMode(t *testing.T) {
+	for range 20 {
+		old := seedOldContainer()
+		old.Config["Labels"] = map[string]any{
+			"org.opencontainers.image.version":  "0.2.31",
+			"org.opencontainers.image.revision": "deadbeef",
+			"com.mofubot.role":                  "server",
+			"com.docker.compose.service":        "mofubot",
+		}
+		old.HostConfig["NetworkMode"] = "proxy"
+		old.HostConfig["Binds"] = []any{"mofubot_data:/data:rw"}
+		old.HostConfig["Mounts"] = []any{
+			map[string]any{"Type": "volume", "Source": "mofubot_data", "Target": "/data"},
+			map[string]any{"Type": "tmpfs", "Target": "/tmp"},
+		}
+
+		body, extra := buildCreatePayload(old, updates.DefaultImageRepo+":0.2.33")
+		labels, _ := body["Labels"].(map[string]any)
+		if _, exists := labels["org.opencontainers.image.version"]; exists {
+			t.Fatalf("不应沿用旧镜像的 OCI 版本标签: %v", labels)
+		}
+		if _, exists := labels["org.opencontainers.image.revision"]; exists {
+			t.Fatalf("不应沿用旧镜像的 OCI 提交标签: %v", labels)
+		}
+		if labels["com.mofubot.role"] != "server" || labels["com.docker.compose.service"] != "mofubot" {
+			t.Fatalf("应保留业务与编排标签: %v", labels)
+		}
+
+		netCfg, _ := body["NetworkingConfig"].(map[string]any)
+		endpoints, _ := netCfg["EndpointsConfig"].(map[string]networkEndpoint)
+		if _, ok := endpoints["proxy"]; !ok || len(endpoints) != 1 {
+			t.Fatalf("主网络应始终匹配 HostConfig.NetworkMode(proxy)，实际 %+v", endpoints)
+		}
+		if len(extra) != 1 || extra[0].name != "internal" {
+			t.Fatalf("附加网络应只有 internal，实际 %+v", extra)
+		}
+		if len(extra[0].endpoint.Aliases) != 1 || extra[0].endpoint.Aliases[0] != "mofubot" {
+			t.Fatalf("应保留服务别名并剥离旧容器短 ID，实际 %+v", extra[0].endpoint.Aliases)
+		}
+
+		hc, _ := body["HostConfig"].(map[string]any)
+		mounts, _ := hc["Mounts"].([]any)
+		if len(mounts) != 1 {
+			t.Fatalf("应去除与 Binds 重复的 /data 挂载，实际 %+v", mounts)
+		}
+	}
+}

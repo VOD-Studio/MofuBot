@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -242,12 +243,12 @@ func (s *Server) applyContainerUpdate(ctx context.Context, version, targetRef st
 		restoreOld()
 		return fmt.Errorf("创建新容器失败：%w", err)
 	}
-	for netName, ep := range extraNets {
-		body := map[string]any{"Container": created.ID, "EndpointConfig": ep}
-		if err := s.engine.json(ctx, http.MethodPost, "/networks/"+url.PathEscape(netName)+"/connect", body, nil); err != nil {
+	for _, netItem := range extraNets {
+		body := map[string]any{"Container": created.ID, "EndpointConfig": netItem.endpoint}
+		if err := s.engine.json(ctx, http.MethodPost, "/networks/"+url.PathEscape(netItem.name)+"/connect", body, nil); err != nil {
 			_ = s.engine.json(ctx, http.MethodDelete, "/containers/"+url.PathEscape(created.ID)+"?force=1", nil, nil)
 			restoreOld()
-			return fmt.Errorf("连接容器网络 %s 失败：%w", netName, err)
+			return fmt.Errorf("连接容器网络 %s 失败：%w", netItem.name, err)
 		}
 	}
 	if err := s.engine.json(ctx, http.MethodPost, "/containers/"+url.PathEscape(created.ID)+"/start", nil, nil); err != nil {
@@ -267,7 +268,12 @@ func (s *Server) applyContainerUpdate(ctx context.Context, version, targetRef st
 	return nil
 }
 
-func buildCreatePayload(old *containerInspect, targetRef string) (map[string]any, map[string]networkEndpoint) {
+type namedNetwork struct {
+	name     string
+	endpoint networkEndpoint
+}
+
+func buildCreatePayload(old *containerInspect, targetRef string) (map[string]any, []namedNetwork) {
 	payload := make(map[string]any, len(old.Config)+2)
 	for k, v := range old.Config {
 		payload[k] = v
@@ -276,30 +282,105 @@ func buildCreatePayload(old *containerInspect, targetRef string) (map[string]any
 	if host, ok := payload["Hostname"].(string); ok && len(old.ID) >= 12 && host == old.ID[:12] {
 		delete(payload, "Hostname")
 	}
-	if old.HostConfig != nil {
-		payload["HostConfig"] = old.HostConfig
+	// 剥离旧镜像的 OCI 标签，避免重建后覆盖新镜像自带的版本与提交标签。
+	if labels, ok := old.Config["Labels"].(map[string]any); ok {
+		cleaned := make(map[string]any, len(labels))
+		for k, v := range labels {
+			if strings.HasPrefix(k, "org.opencontainers.image.") {
+				continue
+			}
+			cleaned[k] = v
+		}
+		payload["Labels"] = cleaned
 	}
 
-	extra := map[string]networkEndpoint{}
+	var hostConfig map[string]any
+	if old.HostConfig != nil {
+		hostConfig = make(map[string]any, len(old.HostConfig))
+		for k, v := range old.HostConfig {
+			hostConfig[k] = v
+		}
+		dedupeHostMounts(hostConfig)
+		payload["HostConfig"] = hostConfig
+	}
+
+	mode, _ := hostConfig["NetworkMode"].(string)
+	if mode == "host" || mode == "none" || strings.HasPrefix(mode, "container:") {
+		return payload, nil
+	}
+
+	names := make([]string, 0, len(old.NetworkSettings.Networks))
+	for name := range old.NetworkSettings.Networks {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	if len(names) == 0 {
+		return payload, nil
+	}
+
+	// 主网络优先匹配 HostConfig.NetworkMode，防止多网络容器在 create 与 connect 之间重复接入同一网络。
+	primaryName := names[0]
+	if _, ok := old.NetworkSettings.Networks[mode]; ok {
+		primaryName = mode
+	} else if hostConfig != nil && (mode == "" || mode == "default" || mode == "bridge") {
+		hostConfig["NetworkMode"] = primaryName
+	}
+
+	var extra []namedNetwork
 	primary := map[string]networkEndpoint{}
-	first := true
-	for name, ep := range old.NetworkSettings.Networks {
+	for _, name := range names {
+		ep := old.NetworkSettings.Networks[name]
 		clean := networkEndpoint{
 			IPAMConfig: ep.IPAMConfig,
 			Links:      ep.Links,
 			Aliases:    stripContainerIDAlias(ep.Aliases, old.ID),
 		}
-		if first {
+		if name == primaryName {
 			primary[name] = clean
-			first = false
 		} else {
-			extra[name] = clean
+			extra = append(extra, namedNetwork{name: name, endpoint: clean})
 		}
 	}
 	if len(primary) > 0 {
 		payload["NetworkingConfig"] = map[string]any{"EndpointsConfig": primary}
 	}
 	return payload, extra
+}
+
+// dedupeHostMounts 去掉 HostConfig.Mounts 中已出现在 HostConfig.Binds 里的重复目标路径。
+func dedupeHostMounts(hostConfig map[string]any) {
+	binds, ok := hostConfig["Binds"].([]any)
+	if !ok || len(binds) == 0 {
+		return
+	}
+	mounts, ok := hostConfig["Mounts"].([]any)
+	if !ok || len(mounts) == 0 {
+		return
+	}
+	targets := make(map[string]struct{}, len(binds))
+	for _, raw := range binds {
+		spec, ok := raw.(string)
+		if !ok {
+			continue
+		}
+		parts := strings.Split(spec, ":")
+		if len(parts) >= 2 && parts[1] != "" {
+			targets[parts[1]] = struct{}{}
+		}
+	}
+	kept := make([]any, 0, len(mounts))
+	for _, raw := range mounts {
+		m, ok := raw.(map[string]any)
+		if ok {
+			if target, _ := m["Target"].(string); target != "" {
+				if _, dup := targets[target]; dup {
+					continue
+				}
+			}
+		}
+		kept = append(kept, raw)
+	}
+	hostConfig["Mounts"] = kept
 }
 
 func stripContainerIDAlias(aliases []string, id string) []string {

@@ -64,15 +64,15 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	case "updater":
 		return runUpdater(ctx)
-	case "", "serve", "site", "health", "check", "exam":
+	case "health":
+		return runHealth(ctx, fs.Args()[1:])
+	case "", "serve", "site", "check", "exam":
 		cfg, err := config.Load(os.Getenv)
 		if err != nil {
 			return err
 		}
 		cfg.Version, cfg.Build = mofubot.Version(), build
 		switch cmd {
-		case "health":
-			return health(ctx, cfg.Addr)
 		case "check":
 			return check(ctx, cfg, fs.Args()[1:])
 		case "exam":
@@ -185,6 +185,28 @@ func check(ctx context.Context, cfg *config.Config, args []string) error {
 	}
 	fmt.Printf("✓ %s 符合接入协议\n", args[0])
 	return nil
+}
+
+func runHealth(ctx context.Context, args []string) error {
+	if len(args) > 1 {
+		return errors.New(usage)
+	}
+	updaterMode := len(args) == 1 && args[0] == "updater"
+	if len(args) == 1 && !updaterMode {
+		return errors.New(usage)
+	}
+	// 容器镜像内置 HEALTHCHECK 直接运行 mofubot health；更新器容器没有主服务地址，自动探测更新器端口。
+	if !updaterMode && os.Getenv("MOFUBOT_UPDATER_TOKEN") != "" && os.Getenv("MOFUBOT_UPDATER_URL") == "" && os.Getenv("MOFUBOT_ADMIN_TOKEN") == "" {
+		updaterMode = true
+	}
+	if updaterMode {
+		return health(ctx, cmp.Or(strings.TrimSpace(os.Getenv("MOFUBOT_UPDATER_ADDR")), ":8791"))
+	}
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	return health(ctx, cfg.Addr)
 }
 
 func health(ctx context.Context, addr string) error {
