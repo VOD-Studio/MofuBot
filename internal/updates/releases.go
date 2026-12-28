@@ -23,6 +23,8 @@ import (
 const (
 	releaseCacheTTL   = 6 * time.Hour
 	releaseForceLimit = 10 * time.Second
+	// 非强制检查失败后的退避时间：发布源连不上时每次请求最多卡 releaseFetchLimit，不能让每次打开维护页都重试。
+	releaseRetryAfter = 10 * time.Minute
 	releaseFetchLimit = 20 * time.Second
 	maxReleaseBody    = 4 << 20
 	maxReleaseItems   = 30
@@ -144,7 +146,12 @@ func (c *Checker) Refresh(ctx context.Context, force bool) ([]AvailableRelease, 
 	c.mu.Lock()
 	now := time.Now().UTC()
 	fresh := !c.checkedAt.IsZero() && now.Sub(c.checkedAt) < releaseCacheTTL
-	tooSoon := force && !c.lastAttempt.IsZero() && now.Sub(c.lastAttempt) < releaseForceLimit
+	// 成功后 checkedAt 与 lastAttempt 相同，所以这里的退避只会在上次失败且缓存已过期时起作用。
+	retryAfter := releaseRetryAfter
+	if force {
+		retryAfter = releaseForceLimit
+	}
+	tooSoon := !c.lastAttempt.IsZero() && now.Sub(c.lastAttempt) < retryAfter
 	cached := slices.Clone(c.releases)
 	c.mu.Unlock()
 

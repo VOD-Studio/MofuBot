@@ -99,6 +99,33 @@ func TestCheckerFetchesGitHubFeedAndCaches(t *testing.T) {
 	}
 }
 
+func TestCheckerBacksOffAfterFailedCheck(t *testing.T) {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		http.Error(w, "down", http.StatusBadGateway)
+	}))
+	defer srv.Close()
+
+	c := &Checker{Current: "0.2.31", DataDir: t.TempDir(), ReleasesURL: srv.URL, Client: srv.Client()}
+	if ov := c.Overview(t.Context(), false); ov.CheckError == "" {
+		t.Fatal("发布源失败时应记录检查错误")
+	}
+	// 失败后的普通打开不应立即重试，避免每次都等满请求超时。
+	_ = c.Overview(t.Context(), false)
+	if hits != 1 {
+		t.Fatalf("失败后普通检查应退避，实际请求 %d 次", hits)
+	}
+	// 手动检查只受较短的间隔限制。
+	c.mu.Lock()
+	c.lastAttempt = c.lastAttempt.Add(-releaseForceLimit)
+	c.mu.Unlock()
+	_ = c.Overview(t.Context(), true)
+	if hits != 2 {
+		t.Fatalf("手动检查应绕过普通退避，实际请求 %d 次", hits)
+	}
+}
+
 func TestCheckerApplyValidationAndUpdaterProtocol(t *testing.T) {
 	digest32 := "sha256:" + strings.Repeat("d", 64)
 	feedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
