@@ -19,7 +19,8 @@ if [[ -z $version ]]; then exit 0; fi
 title="chore(release): 发布 v$version"
 body=$RUNNER_TEMP/release-pr.md
 {
-  printf '合并后发布 **v%s**。继续合入功能时，此 PR 会重新汇总并重新检查。请勿直接修改发布分支。\n\n' "$version"
+  printf '合并后发布 **v%s**。继续合入功能时，这个 PR 会自动更新。请勿直接修改发布分支。\n\n' "$version"
+  printf '准备发布时，确认只有下列更新说明被移入版本目录。若提示工作流待批准，点击 **Approve and run workflows**。等最新提交的 **CI OK** 通过后再合并。\n\n'
   ./scripts/release-notes.sh
   previous=$(git log -1 --first-parent --format=%H "$GITHUB_SHA" -- changelog/)
   numbers=$(git log --first-parent --format=%s "$previous..$GITHUB_SHA" -- changes/ |
@@ -53,6 +54,4 @@ if [[ -z $number ]]; then
 else
   url=$(gh api -X PATCH "$api/pulls/$number" -f title="$title" -F "body=@$body" --jq .html_url)
 fi
-printf '待发布：[v%s](%s)\n' "$version" "$url" >> "$GITHUB_STEP_SUMMARY"
-# GITHUB_TOKEN 引发的 pull_request 可能需要人工批准运行；显式派发只读门禁。
-gh workflow run ci.yml --repo "$repo" --ref "$branch"
+printf '待发布：[v%s](%s)。准备发布时请到 PR 批准运行检查，等待 CI OK 通过。\n' "$version" "$url" >> "$GITHUB_STEP_SUMMARY"
