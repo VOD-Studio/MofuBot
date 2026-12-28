@@ -117,6 +117,30 @@ func TestRehearsal(t *testing.T) {
 	}
 }
 
+func TestJudgeDraftWithoutSwitching(t *testing.T) {
+	r := newChatRoom(t)
+	path := "sites/" + r.siteID + "/judgements"
+	const draft = `{"persona":{"name":"阿喵","participation":{"listen":"出门旅行"}},"lines":[{"name":"小红","text":"周六去海边，还有"}]}`
+	r.model.reply("没有人点名叫你", `{"action":"wait","why":"她还没说完"}`)
+	var out chat.Judgement
+	if status := r.admin("POST", path, []byte(draft), &out); status != http.StatusOK || !out.Wait || out.Speak || out.Why != "她还没说完" {
+		t.Fatalf("等待不应算主动接话或无效结果：%d %+v", status, out)
+	}
+	p, err := r.app.Chat.Persona(t.Context(), r.siteID, "")
+	if err != nil || p.ID != persona.Default().ID {
+		t.Fatalf("旁听草稿不应切换在岗角色：%s %v", p.ID, err)
+	}
+	if status := r.admin("POST", path, []byte(strings.Replace(draft, "阿喵", "", 1)), nil); status != http.StatusBadRequest {
+		t.Fatalf("不应把无名草稿当作在岗角色：%d", status)
+	}
+	for _, invalid := range []string{`{}`, `{"action":"reply","message":2}`} {
+		r.model.reply("没有人点名叫你", invalid)
+		if status := r.admin("POST", path, []byte(draft), nil); status != http.StatusBadGateway {
+			t.Fatalf("模型给出无效判断时不能冒充沉默：%d", status)
+		}
+	}
+}
+
 // TestSwitchPersona 换人设后马上生效，网站上的账号跟着改名。
 func TestSwitchPersona(t *testing.T) {
 	r := newChatRoom(t)

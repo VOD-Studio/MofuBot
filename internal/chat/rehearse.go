@@ -127,16 +127,27 @@ type NamedLine struct {
 // Judgement 是看完一段群聊后的判断。
 type Judgement struct {
 	Speak bool   `json:"speak"`
+	Wait  bool   `json:"wait,omitempty"`
 	Why   string `json:"why"`
 }
 
-// Judge 判断看完一段群聊之后会不会接话，用网站现在的人设、提示词和模型。它不保存任何内容。
-func (s *Service) Judge(ctx context.Context, current *site.Site, lines []NamedLine) (*Judgement, error) {
+// Judge 用网站的提示词和模型旁听一段假设的群聊。草稿不接班，也不继承在岗角色的教学和心情。
+func (s *Service) Judge(ctx context.Context, current *site.Site, draft *persona.Persona, lines []NamedLine) (*Judgement, error) {
 	if len(lines) == 0 || len(lines) > maxRehearsal {
 		return nil, fmt.Errorf("%w: 需要 1-%d 句话", ErrInvalid, maxRehearsal)
 	}
-	config, p, err := s.profile(ctx, current.ID, "")
+	config, err := s.Assistant.Settings.Get(ctx, current.ID)
 	if err != nil {
+		return nil, err
+	}
+	var p persona.Persona
+	if draft != nil {
+		if err := draft.Validate(); err != nil {
+			return nil, err
+		}
+		p = *draft
+		p.ID, p.StateChance = "", 0
+	} else if p, err = s.Assistant.Personas.Get(ctx, config.PersonaID); err != nil {
 		return nil, err
 	}
 	messages := make([]Message, len(lines))
@@ -150,7 +161,11 @@ func (s *Service) Judge(ctx context.Context, current *site.Site, lines []NamedLi
 	if err != nil {
 		return nil, err
 	}
-	return &Judgement{Speak: d.speaks(messages), Why: clip(d.Why, 40)}, nil
+	speak := d.speaks(messages)
+	if !speak && d.Action != "wait" && d.Action != "silent" {
+		return nil, fmt.Errorf("模型没有给出有效的旁听判断")
+	}
+	return &Judgement{Speak: speak, Wait: d.Action == "wait", Why: clip(d.Why, 40)}, nil
 }
 
 func validateLines(lines []Line) error {

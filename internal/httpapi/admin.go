@@ -246,9 +246,10 @@ func (s *Server) assistantAdminRoutes() {
 	})
 	s.admin("POST /v1/admin/sites/{id}/judgements", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Lines []chat.NamedLine `json:"lines"`
+			Persona *persona.Persona `json:"persona"`
+			Lines   []chat.NamedLine `json:"lines"`
 		}
-		if !decode(w, r, 256<<10, &in) {
+		if !decode(w, r, 1<<20, &in) {
 			return
 		}
 		current, err := s.Sites.Get(r.Context(), r.PathValue("id"))
@@ -256,8 +257,8 @@ func (s *Server) assistantAdminRoutes() {
 			respond(w, r, nil, err)
 			return
 		}
-		out, err := s.Chat.Judge(r.Context(), current, in.Lines)
-		if errors.Is(err, chat.ErrInvalid) {
+		out, err := s.Chat.Judge(r.Context(), current, in.Persona, in.Lines)
+		if errors.Is(err, persona.ErrInvalid) || errors.Is(err, chat.ErrInvalid) {
 			respond(w, r, nil, err)
 			return
 		}

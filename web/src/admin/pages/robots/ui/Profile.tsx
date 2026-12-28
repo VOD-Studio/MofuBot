@@ -16,12 +16,15 @@ import { exportPersona, readImage } from "../lib/files.ts";
 import { Idea } from "./Idea.tsx";
 import { PersonaFields } from "./PersonaFields.tsx";
 import { PersonaTalk } from "./PersonaTalk.tsx";
+import { PersonaTrial } from "./PersonaTrial.tsx";
 import type { Editing } from "./RobotsPage.tsx";
 
 export function Profile({ editing }: { editing: Editing }) {
 	const { places, sites, library } = usePlaces();
 	const { value, saved, own, dirty, onChange, onSave, onLeave } = editing;
 	const [rewriting, setRewriting] = useState(false);
+	// 分栏随窗口宽度重新挂载，已花额度的试题和结果留在分栏外。
+	const [trialSite, setTrialSite] = useState("");
 	return (
 		<Columns
 			at="xl"
@@ -84,8 +87,9 @@ export function Profile({ editing }: { editing: Editing }) {
 				<SaveBar dirty={dirty} onSave={onSave} />
 			</Column>
 			<Column className="lg:max-xl:col-span-2">
-				<PersonaTalk sites={sites} persona={value} />
+				<PersonaTalk sites={sites} persona={value} onCompare={setTrialSite} />
 			</Column>
+			{trialSite && <PersonaTrial key={value.id} site={trialSite} persona={value} onClose={() => setTrialSite("")} />}
 			{rewriting && (
 				<Dialog title="用一句话改写" onClose={() => setRewriting(false)}>
 					<Idea
