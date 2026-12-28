@@ -128,6 +128,8 @@ zip -j toolbox.zip plugin examples/plugin-toolbox/plugin.json
 | `state` 钩子 | 按需返回角色状态快照（`state/snapshot`），宿主按 `valid_until` 缓存。可附带行为建议与轻量声音提示，适合零定时器的惰性计算插件 |
 | `decide` 钩子 | 在宿主决定是否参与聊天前返回行为建议（`hook/decide`，300 毫秒超时），仅在需要检查本条消息时实现 |
 | `voice` 钩子 | 在语音合成前返回供应商无关的演绎建议（`hook/voice`，300 毫秒超时，需申请 `voice.direct` 权限），由宿主按模型能力转换并控制标签冷却与零泄漏 |
+| `message`、`member` 钩子 | 先看到聊天室里的每条消息，收到群成员的变化，见[聊天平台](#聊天平台) |
+| `press` 钩子 | 接住插件发出的按钮 |
 | 模型来源 | 出现在后台“能力 → 模型”的来源种类中，支持流式输出、工具调用与内容检索用的文本向量 |
 
 `state`、`decide` 与 `voice` 钩子超过 300 毫秒会被跳过，其余钩子上限为 5 秒，工具和命令的上限是 2 分钟。插件能看到用户在该网站的标识、名称、稳定人设编号（`persona_id`）、对话场景（`scene`）和对话内容，拿不到登录凭据。自己写文件保存个人数据时用 `speaker` 区分：`owner` 在聊天室里是整个聊天室。用[存储](#保存数据)时不用自己区分。
@@ -196,7 +198,7 @@ Migrate: func(ctx context.Context, h *plugin.Host, from int, p plugin.Initialize
 | --- | --- |
 | `storage` | 保存数据 |
 | `users.read` | 读取存在这个插件里的所有人的数据，没有它时只能读写正在使用的人自己的 |
-| `models` | 用后台配置的模型，即 `host/generate` |
+| `models` | 用后台配置的模型，即 `host/generate`；带上 `images` 时由看图的模型回答 |
 | `search` | 检索网站的公开内容，即 `host/search` |
 | `render` | 把网页渲染成图片，即 `host/render` |
 | `uploads` | 在界面的表单里接收上传的文件 |
@@ -209,6 +211,9 @@ Migrate: func(ctx context.Context, h *plugin.Host, from int, p plugin.Initialize
 | `events.plugin` | 发出并订阅插件命名空间自定义事件（`plugin.<id>.*`） |
 | `schedule` | 登记和管理宿主持久化定时任务（`schedule/1`） |
 | `notify` | 发送受安静时段、退订与日限额保护的主动通知或主题广播（`notify/1`） |
+| `chat.read` | 看聊天室里的每条消息、附件和成员变化（`chat/1`） |
+| `chat.send` | 在聊天平台的聊天室和私聊里发消息，接住按钮（`chat/1`） |
+| `chat.moderate` | 删别人的消息、禁言、踢出和封禁（`moderation/1`） |
 | `service.call` | 调用其他插件公开的服务方法，也可缩小为 `service.call:<目标ID>`（`services/1`） |
 
 - 写了 `permissions` 就只能用列出来的，没有权限的请求会失败。省略时可以用 `models`、`search`、`render`。
@@ -232,6 +237,59 @@ Migrate: func(ctx context.Context, h *plugin.Host, from int, p plugin.Initialize
 - **持久化定时任务（`OnSchedule`）**：申请 `schedule` 权限后，用 `host.ScheduleSet` 登记一次性（`once`）、定时表达式（`cron`）或定周期（`interval`）任务，支持时区与错过策略（`skip` / `run_once`）。宿主持久化并在插件停用时暂停触发、卸载时清理。
 - **受控主动通知（`notify/1`）**：申请 `notify` 权限后，调用 `host.NotifySend` 向当前调用绑定的聊天室或用户发送通知，或通过 `host.NotifySubscribe` / `host.NotifyPublish` 按主题扇出。宿主统一执行安静时段、用户退订（`/mute`）、每日配额、屏蔽词和按 `idempotency_key` 幂等去重，所有投递与抑制原因可在后台“诊断”页查看（不含私聊与正文）。
 - **跨插件服务（`Services`）**：提供方在 `p.Services` 登记方法名与处理器；调用方申请 `service.call` 或 `service.call:<目标ID>` 后通过 `host.ServiceCall` 调用。目标停用或未安装时返回错误码 `-32020`，调用方应优雅降级。
+
+## 聊天平台
+
+> 从 0.2.35 起可以用，在 `requires` 里写 `chat/1`，要管群再写 `moderation/1`。类型都在 [`chat.go`](chat.go)。
+
+现在只有 Telegram 支持按钮、附件和管群，别的平台会返回 `ErrUnsupported`。平台的令牌不会交给插件，动作由 MofuBot 执行，每次都检查权限和使用范围。
+
+### 看消息
+
+```go
+Message: func(ctx context.Context, p plugin.MessageParams) (plugin.MessageResult, error) {
+	m := p.Message
+	if m.Sender.Manage || !isAd(m) {
+		return plugin.MessageResult{}, nil
+	}
+	err := host.ChatModerate(ctx, plugin.ChatModerateParams{Room: m.Room, Action: plugin.ModerateDelete, MessageIDs: []string{m.ID}})
+	return plugin.MessageResult{Handled: err == nil}, err
+},
+```
+
+- 在 MofuBot 理会这条消息之前执行，最长 2 秒，期间同一个机器人收到的消息都等着。看图、问模型这类慢的事放进 [`host.Background`](#返回以后继续做)。
+- `Handled` 为真时到此为止：不执行里面的命令，不接话，别的插件也收不到。能管群的插件先看到。出错或超时当作没有处理。
+- 改过的消息也会来，`Edited` 为真。自己发的不会来。私聊的也会来，`Direct` 为真。
+- `Text` 是原文。转发的看 `Forward`，藏在文字后面和按钮上的网址在 `Links`，附件在 `Attachments`，只有说明，要内容时用 `host.ChatMedia` 存成文件，最大 20 MB。
+- `host.ChatMessages` 查聊过的话。工具、命令和事件里的 `Scope.Message` 是引起它的那条消息，都要 `chat.read` 权限。只给群管理员用的，检查 `Scope.Message.Sender.Manage`。
+- 分话题的群，每个话题是一个聊天室，`GroupID` 相同。禁言和封禁对整个群有效，记录处罚时用它。
+
+`Member` 收到进群、离开和身份的变化，机器人要是群管理员。`Change` 是 `announced` 时，说的是群里“某人加入了群组”那条消息，名字里常常夹着广告，可以按 `MessageID` 删掉。
+
+### 发消息和按钮
+
+```go
+sent, err := host.ChatSend(ctx, plugin.ChatSendParams{
+	Room: p.Room, Text: "<@" + p.Person.ID + "> 点一下再说话", Mentions: []plugin.ChatPerson{p.Person},
+	Buttons: [][]plugin.ChatButton{{{Text: "我是人", Data: "ok:" + p.Person.ID}}},
+})
+```
+
+- 不经过模型，也不受安静时段和每日条数的限制，发多少由插件自己控制，要给管理员一个开关。`notify` 才有这些限制。Telegram 一个群每分钟大约收 20 条，超过时 MofuBot 最多等 30 秒再试一次。
+- `Text` 最多 4000 字，超过时返回错误，不会替你分成几条。`Markdown` 为真时可以写 `**加粗**`、`` `代码` `` 和 `[文字](https://…)`，别人写的内容先用 `plugin.EscapeChat` 处理。`NoPreview` 不显示网址的预览。
+- `Room` 可以存下来以后用，不需要正在处理的调用，后台界面里也能发。写了 `Person` 就私聊发给他，他没有找机器人说过话时返回 `ErrRefused`。
+- 点了按钮执行 `Press`，返回的 `Toast` 只有点的人看得到。按钮不会自己消失，做完用 `host.ChatEdit` 改掉。**群里谁都能点，`Data` 也可能是伪造的，一定要检查 `p.Person`。**
+
+### 管群
+
+`host.ChatModerate` 的动作有 `delete`、`mute`、`unmute`、`kick`、`ban`、`unban`。
+
+- 群主、管理员和机器人自己动不了，每次动手前都向平台查一遍，查不到时也不动手。
+- 做了什么都写进插件的日志。
+- Telegram 只能删 48 小时以内的消息。在超级群里封禁一个人，他说过的话会一起消失，解除后也回不来；`kick` 不删。
+- 禁言和封禁不足一分钟的按一分钟算，`Seconds` 是 0 时一直有效。
+
+误伤一个人比放过一条广告更糟。新写的规则先只记录不动手，看过一阵再打开。
 
 ## 返回以后继续做
 
@@ -275,6 +333,8 @@ Health: func(ctx context.Context) []plugin.Health {
 s := plugintest.Start(t, newPlugin(), plugintest.Options{Config: map[string]any{"sides": 6}})
 got, err := s.Command(t.Context(), plugin.Scope{SiteID: "site", Speaker: "user:1"}, "memo", "周六浇水")
 ```
+
+群里的事用 `plugintest.NewRoom`：把 `room.Host` 填进 `Options.Host`，用 `Message`、`Member`、`Press` 和 `Say` 触发，再用 `room.Posts()` 和 `room.Actions()` 看插件说了什么、处罚了谁。
 
 `Health` 执行一次数据来源的检查。用同一个 `StoreDir` 运行两次可以检查重启后的数据，写上 `MigrateFrom` 可以检查更新数据格式。完整的例子见 [`examples/plugin-toolbox/main_test.go`](../../examples/plugin-toolbox/main_test.go)。
 
@@ -574,6 +634,7 @@ raw, err := os.ReadFile(f.Path)
 | 到插件 | `ui/close`（通知） | 界面关掉了 |
 | 到插件 | `hook/before`、`hook/context`、`hook/after` | 只发给声明了对应钩子的插件 |
 | 到插件 | `state/snapshot`、`hook/decide`、`hook/voice` | 角色状态快照、发言前行为建议与语音合成前演绎建议（300ms 超时） |
+| 到插件 | `hook/message`、`hook/member`、`hook/press` | 只发给声明了对应钩子并且有权限的插件，见[聊天平台](#聊天平台) |
 | 到插件 | `event/deliver`、`schedule/fire`、`service/call` | 异步事件投递（不阻塞对话）、宿主持久化定时任务触发与跨插件服务调用 |
 | 到插件 | `health/check` | 只发给在能力里写了 `health` 的插件，返回 `[{"name": "…", "ok": false, "note": "…"}]` |
 | 到插件 | `model/generate`、`model/embed` | 只发给提供模型来源的插件 |
@@ -587,6 +648,9 @@ raw, err := os.ReadFile(f.Path)
 | 到 MofuBot | `host/schedule.set`、`host/schedule.delete`、`host/schedule.list` | 凭 `schedule` 权限管理持久化定时任务（支持 `once`/`cron`/`interval`、时区、`misfire` 与宿主绑定作用域） |
 | 到 MofuBot | `host/notify.send`、`host/notify.subscribe`、`host/notify.unsubscribe`、`host/notify.publish`、`host/notify.optout` | 凭 `notify` 权限向已绑定目标发送定向通知或按主题扇出，统一受安静时段、退订、每日配额与持久化幂等账本约束 |
 | 到 MofuBot | `host/service.call` | 凭 `service.call` 或 `service.call:<目标ID>` 调用其他插件公开的服务方法，支持环路检测并在目标停用时返回 `-32020` |
+| 到 MofuBot | `host/chat.rooms`、`host/chat.people`、`host/chat.messages`、`host/chat.media` | 凭 `chat.read` 查聊天室、管理员、聊过的话和附件。附件返回 `{"path": "…"}`，一天后删掉 |
+| 到 MofuBot | `host/chat.send`、`host/chat.edit`、`host/chat.delete` | 凭 `chat.send` 发消息，修改和删除自己发的 |
+| 到 MofuBot | `host/chat.moderate` | 凭 `chat.moderate` 管群。以上几个做不了时返回 `-32021`，平台不答应时返回 `-32022`，文件太大时返回 `-32023` |
 | 到 MofuBot | `host/call.hold`、`host/call.release`（通知） | 前者用收到的 `call` 换一个返回以后仍然有效的，最长 30 分钟，返回 `{"call": "…"}`；做完后用后者归还 |
 | 到 MofuBot | `storage/get`、`storage/list`、`storage/write` | 读写数据。`scope` 是 `plugin`、`site`、`room`、`user` 或 `persona`，除 `plugin` 外要带上收到的 `scope.call`。`storage/write` 一次最多写 100 条，要么全部写入要么都不写；没有 `value` 表示删除；带 `rev` 时只在没有被改过时才写，否则返回错误码 `-32010` |
 | 到 MofuBot | `ui/push` | 更新开着的界面，返回 `{"reached": 2}`。`event` 和 `data` 发给独立前端 |

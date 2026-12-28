@@ -34,7 +34,7 @@ type Options struct {
 	Granted []string
 	// MigrateFrom 不为空时，先让插件更新数据格式。
 	MigrateFrom *int
-	// Host 处理存储以外的请求，例如 host/generate，留空时这些请求都失败。
+	// Host 处理存储以外的请求，例如 host/generate，留空时这些请求都失败。要用聊天平台时填 Room.Host。
 	Host func(ctx context.Context, method string, params json.RawMessage) (any, error)
 	// Push 收到插件推送的界面更新，返回更新了几个，留空时当作没有人开着界面。
 	Push func(plugin.UIPushParams) int
@@ -136,6 +136,7 @@ func Run(t testing.TB, p *plugin.Plugin, o Options) (*Session, error) {
 			plugin.FeatureState, plugin.FeatureBehavior, plugin.FeatureVoice,
 			plugin.FeatureEvents, plugin.FeatureSchedule, plugin.FeatureNotify, plugin.FeatureServices,
 			plugin.FeatureBackground, plugin.FeatureHealth,
+			plugin.FeatureChat, plugin.FeatureModeration,
 		}
 	}
 	err := s.conn.Call(t.Context(), plugin.MethodInitialize, plugin.InitializeParams{
