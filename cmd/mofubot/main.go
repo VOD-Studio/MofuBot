@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -76,7 +77,7 @@ func run(ctx context.Context, args []string) error {
 		case "check":
 			return check(ctx, cfg, fs.Args()[1:])
 		case "exam":
-			return takeExam(ctx, cfg, fs.Args()[1:])
+			return takeExam(ctx, cfg, fs.Args()[1:], os.Stdout)
 		case "site":
 			return addSite(ctx, cfg, fs.Args()[1:])
 		}
@@ -102,7 +103,7 @@ func endpoint(cfg *config.Config) string {
 const examRuns = 3
 
 // takeExam 做一遍题目。有题目文件时把结果存在旁边，下次与它对照。
-func takeExam(ctx context.Context, cfg *config.Config, args []string) error {
+func takeExam(ctx context.Context, cfg *config.Config, args []string, out io.Writer) error {
 	if len(args) < 1 || len(args) > 2 {
 		return errors.New(usage)
 	}
@@ -128,25 +129,30 @@ func takeExam(ctx context.Context, cfg *config.Config, args []string) error {
 	if err != nil {
 		return err
 	}
-	passed := 0
+	graded, passed := 0, 0
 	for _, r := range results {
+		if r.Spoke != nil {
+			fmt.Fprintf(out, "○ 观察 %d/%d 次接话：%s\n", *r.Spoke, r.Runs, r.Name)
+			continue
+		}
+		graded++
 		mark := "✗"
-		if r.Passed == r.Runs {
+		if *r.Passed == r.Runs {
 			mark = "✓"
 			passed++
 		}
-		fmt.Printf("%s %d/%d %s\n", mark, r.Passed, r.Runs, r.Name)
+		fmt.Fprintf(out, "%s %d/%d %s\n", mark, *r.Passed, r.Runs, r.Name)
 		if r.Note != "" {
-			fmt.Println("      ", r.Note)
+			fmt.Fprintln(out, "      ", r.Note)
 		}
 	}
-	fmt.Printf("\n%d 题里 %d 题每次都通过\n", len(results), passed)
+	fmt.Fprintf(out, "\n%d 道计分题里 %d 道每次都通过；%d 道观察题不计分\n", graded, passed, len(results)-graded)
 	better, worse := exam.Compare(before, results)
 	for _, name := range better {
-		fmt.Println("比上次好：", name)
+		fmt.Fprintln(out, "比上次好：", name)
 	}
 	for _, name := range worse {
-		fmt.Println("比上次差：", name)
+		fmt.Fprintln(out, "比上次差：", name)
 	}
 	if saved == "" {
 		return nil

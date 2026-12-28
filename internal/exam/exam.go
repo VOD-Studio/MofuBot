@@ -1,6 +1,6 @@
 // Package exam 用一组固定的题目检查回答质量，换模型或改提示词前后可以对照。
 //
-// 题目有两类：网站的问题看回答里有没有该有的内容和出处；群聊片段看它该不该接话。
+// 题目有两类：网站的问题看回答里有没有该有的内容和出处；群聊片段检查或观察它会不会接话。
 // 判断只比较文字，不请模型打分，因此同样的回答总是得到同样的结果。
 package exam
 
@@ -33,8 +33,9 @@ type Question struct {
 type Chat struct {
 	Name  string   `json:"name"`
 	Lines []string `json:"lines"`
-	// Speak 表示看完之后应该接话。
-	Speak bool `json:"speak"`
+	// Speak 表示看完之后应该接话；Observe 为真时不计分。
+	Speak   bool `json:"speak"`
+	Observe bool `json:"observe,omitempty"`
 }
 
 // Paper 是一份题目。
@@ -54,9 +55,11 @@ func Chats() (list []Chat, err error) {
 // Result 是一道题的结果。
 type Result struct {
 	Name string `json:"name"`
-	// Passed 是 Runs 次里通过的次数。
-	Passed int `json:"passed"`
-	Runs   int `json:"runs"`
+	// Passed 是 Runs 次里通过的次数，只用于计分题。
+	Passed *int `json:"passed,omitempty"`
+	Runs   int  `json:"runs"`
+	// Spoke 是 Runs 次里接话的次数，只用于观察题。
+	Spoke *int `json:"spoke,omitempty"`
 	// Note 是最近一次没有通过的原因。
 	Note string `json:"note,omitempty"`
 }
@@ -79,16 +82,20 @@ func Run(ctx context.Context, c adminclient.Client, siteName string, paper Paper
 	}
 	base := "/v1/admin/sites/" + current.ID
 	type task struct {
-		name string
-		// check 返回没有通过的原因，通过时为空。
-		check func() (string, error)
+		name    string
+		observe bool
+		// check 返回这次是否应计入次数，以及计分题没有通过的原因。
+		check func() (bool, string, error)
 	}
-	var tasks []task
+	tasks := make([]task, 0, len(paper.Questions)+len(paper.Chats))
 	for _, q := range paper.Questions {
-		tasks = append(tasks, task{q.Ask, func() (string, error) {
+		tasks = append(tasks, task{name: q.Ask, check: func() (bool, string, error) {
 			var a Answer
-			err := c.Call(ctx, http.MethodPost, base+"/answers", map[string]string{"text": q.Ask}, &a)
-			return q.check(a), err
+			if err := c.Call(ctx, http.MethodPost, base+"/answers", map[string]string{"text": q.Ask}, &a); err != nil {
+				return false, "", err
+			}
+			note := q.check(a)
+			return note == "", note, nil
 		}})
 	}
 	for _, v := range paper.Chats {
@@ -96,10 +103,13 @@ func Run(ctx context.Context, c adminclient.Client, siteName string, paper Paper
 		if err != nil {
 			return nil, err
 		}
-		tasks = append(tasks, task{v.Name, func() (string, error) {
+		tasks = append(tasks, task{name: v.Name, observe: v.Observe, check: func() (bool, string, error) {
 			var d chat.Judgement
-			err := c.Call(ctx, http.MethodPost, base+"/judgements", map[string]any{"lines": lines}, &d)
-			return v.check(d), err
+			if err := c.Call(ctx, http.MethodPost, base+"/judgements", map[string]any{"lines": lines}, &d); err != nil {
+				return false, "", err
+			}
+			counted, note := v.check(d)
+			return counted, note, nil
 		}})
 	}
 	results := make([]Result, len(tasks))
@@ -110,17 +120,24 @@ func Run(ctx context.Context, c adminclient.Client, siteName string, paper Paper
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			results[i] = Result{Name: t.name, Runs: runs}
+			result := &results[i]
+			result.Name, result.Runs = t.name, runs
+			var count int
+			if t.observe {
+				result.Spoke = &count
+			} else {
+				result.Passed = &count
+			}
 			for range runs {
-				note, err := t.check()
+				counted, note, err := t.check()
 				if err != nil {
 					failures[i] = fmt.Errorf("%s：%w", t.name, err)
 					return
 				}
-				if note == "" {
-					results[i].Passed++
-				} else {
-					results[i].Note = note
+				if counted {
+					count++
+				} else if note != "" {
+					result.Note = note
 				}
 			}
 		})
@@ -163,14 +180,16 @@ func (c Chat) parse() ([]chat.NamedLine, error) {
 	return out, nil
 }
 
-func (c Chat) check(d chat.Judgement) string {
+func (c Chat) check(d chat.Judgement) (bool, string) {
 	switch {
+	case c.Observe:
+		return d.Speak, ""
 	case d.Speak == c.Speak:
-		return ""
+		return true, ""
 	case d.Speak:
-		return "不该接话却接了：" + d.Why
+		return false, "不该接话却接了：" + d.Why
 	}
-	return "该接话却没接：" + d.Why
+	return false, "该接话却没接：" + d.Why
 }
 
 func short(text string) string {
@@ -181,14 +200,19 @@ func short(text string) string {
 	return text
 }
 
-// Compare 对照上次的结果，返回变好和变差的题目。上次没有的题目不算。
+// Compare 对照上次的结果，返回变好和变差的题目。只比较两次都计分的题目。
 func Compare(before, after []Result) (better, worse []string) {
-	rate := func(r Result) float64 { return float64(r.Passed) / float64(max(r.Runs, 1)) }
+	rate := func(r Result) float64 { return float64(*r.Passed) / float64(max(r.Runs, 1)) }
 	old := map[string]float64{}
 	for _, r := range before {
-		old[r.Name] = rate(r)
+		if r.Passed != nil {
+			old[r.Name] = rate(r)
+		}
 	}
 	for _, r := range after {
+		if r.Passed == nil {
+			continue
+		}
 		was, ok := old[r.Name]
 		switch now := rate(r); {
 		case !ok || now == was:
