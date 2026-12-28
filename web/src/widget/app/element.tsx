@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { Api, type Config, type IdentitySource } from "#widget/features/chat/api/client.ts";
-import { Chat, type HostHooks } from "#widget/features/chat/model/chat.ts";
+import { Chat, type HostHooks, unanswered } from "#widget/features/chat/model/chat.ts";
 import { Widget } from "#widget/features/chat/ui/Widget.tsx";
 import { Look } from "./look.ts";
 
@@ -307,6 +307,8 @@ export class MofuBotElement extends HTMLElement {
 	#draw() {
 		if (!this.#session?.config) return;
 		const inline = this.mode === "inline";
+		// 要在卡片出现之前停用
+		this.#look.pause(this.#session.chat.state.messages.some((m) => unanswered(m).length > 0));
 		render(
 			<Widget
 				config={this.#session.config}

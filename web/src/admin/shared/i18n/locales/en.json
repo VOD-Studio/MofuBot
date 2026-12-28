@@ -1820,7 +1820,7 @@
 		"提示": "Notices",
 		"历史和记忆里的一行": "A row in history or memories",
 		"样式": "Styles",
-		"用部位的名称选中要改的地方，会盖过上面的设置。能写普通的 CSS，也能用 @apply 写 Tailwind 的类。图片只能用网站自己的相对地址或 data: 图片。确认操作的卡片只跟随颜色和圆角，这里改不了。": "Use a part's name to choose what to change. This overrides the settings above. Plain CSS works, and so do Tailwind classes with @apply. Images must be relative addresses on your own site or data: images. The card that confirms an action follows only the colors and corners and can't be changed here.",
+		"用部位的名称选中要改的地方，会盖过上面的设置。能写普通的 CSS，也能用 @apply 写 Tailwind 的类。图片只能用网站自己的相对地址或 data: 图片。确认操作的卡片改不了，它出现的时候这里的样式会先停用。": "Use a part's name to choose what to change. This overrides the settings above. Plain CSS works, and so do Tailwind classes with @apply. Images must be relative addresses on your own site or data: images. The card that confirms an action can't be changed, and these styles are switched off while it is showing.",
 		"能改的部位": "Parts you can change",
 		"点一下，加进上面的样式里。": "Tap one to add it to the styles above.",
 		"莫芙": "Mofu",
