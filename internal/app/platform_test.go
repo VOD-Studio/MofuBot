@@ -313,6 +313,21 @@ func (r *chatRoom) online(id string) {
 	r.eventually("平台连上", func() bool { return r.status(id).Status.State == "online" })
 }
 
+func (r *chatRoom) startAPI(a platform.Account) (*platform.View, string) {
+	r.t.Helper()
+	a.Kind, a.Enabled = "api", true
+	v, key, err := r.app.Platforms.Save(r.t.Context(), r.siteID, a)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if key == "" {
+		r.t.Fatal("新建对外接口没有返回密钥")
+	}
+	// Run 异步加载账号。注册前轮询会返回 401，注册后直到首次轮询才会从 connecting 变成 online。
+	r.eventually("对外接口等待轮询", func() bool { return r.status(v.ID).Status.State == "connecting" })
+	return v, key
+}
+
 // withPlatforms 只在被叫到时说话，并开始运行平台连接。
 func withPlatforms(t *testing.T) *chatRoom {
 	r := quietRoom(t)
@@ -703,14 +718,16 @@ func TestPlatformLink(t *testing.T) {
 
 func TestPlatformAPI(t *testing.T) {
 	r := withPlatforms(t)
-	v, key, err := r.app.Platforms.Save(t.Context(), r.siteID, platform.Account{Kind: "api", Name: "我的脚本", Enabled: true, Direct: platform.DirectAll, Groups: true, Stickers: true, Remember: true})
-	if err != nil || key == "" {
-		t.Fatal(key, err)
-	}
+	v, key := r.startAPI(platform.Account{Name: "我的脚本", Direct: platform.DirectAll, Groups: true, Stickers: true, Remember: true})
 	got := make(chan protocol.ChatOutgoing, 1)
 	go func() {
+		defer close(got)
 		for t.Context().Err() == nil {
-			_, out := r.post(key, "/v1/platform/events", protocol.PollRequest{WaitSeconds: 5})
+			status, out := r.post(key, "/v1/platform/events", protocol.PollRequest{WaitSeconds: 5})
+			if status != http.StatusOK {
+				t.Errorf("对外接口轮询返回 HTTP %d", status)
+				return
+			}
 			for _, e := range out.Events {
 				if !e.Chat.Typing {
 					got <- *e.Chat
@@ -947,15 +964,21 @@ func TestPlatformLinkByText(t *testing.T) {
 	if _, err := r.app.Sites.Hello(t.Context(), r.siteID, hello); err != nil {
 		t.Fatal(err)
 	}
-	v, key, err := r.app.Platforms.Save(t.Context(), r.siteID, platform.Account{Kind: "api", Name: "QQ 群", Enabled: true, Direct: platform.DirectAll, Groups: true})
-	if err != nil {
-		t.Fatal(err)
+	v, key := r.startAPI(platform.Account{Name: "QQ 群", Direct: platform.DirectAll, Groups: true})
+	if status, _ := r.post(key, "/v1/platform/events", protocol.PollRequest{}); status != http.StatusOK {
+		t.Fatalf("对外接口首次轮询返回 HTTP %d", status)
 	}
-	r.post(key, "/v1/platform/events", protocol.PollRequest{})
 	r.online(v.ID)
 	say := func(text string) string {
-		r.post(key, "/v1/platform/chat", protocol.ChatIncoming{Room: protocol.ChatRoom{ID: "d", Direct: true}, Message: protocol.ChatMessage{ID: text, Sender: protocol.ChatSender{ID: "u1", Name: "小明"}, Text: text}})
-		_, out := r.post(key, "/v1/platform/events", protocol.PollRequest{WaitSeconds: 5})
+		t.Helper()
+		in := protocol.ChatIncoming{Room: protocol.ChatRoom{ID: "d", Direct: true}, Message: protocol.ChatMessage{ID: text, Sender: protocol.ChatSender{ID: "u1", Name: "小明"}, Text: text}}
+		if status, _ := r.post(key, "/v1/platform/chat", in); status != http.StatusNoContent {
+			t.Fatalf("转交消息返回 HTTP %d", status)
+		}
+		status, out := r.post(key, "/v1/platform/events", protocol.PollRequest{WaitSeconds: 5})
+		if status != http.StatusOK {
+			t.Fatalf("领取回复返回 HTTP %d", status)
+		}
 		if len(out.Events) != 1 {
 			t.Fatalf("没有回复 %s：%v", text, out.Events)
 		}
