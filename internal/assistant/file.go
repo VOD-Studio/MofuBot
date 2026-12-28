@@ -849,16 +849,30 @@ func (r *run) sendFileTool() Tool {
 			if len(data) == 0 {
 				return "", toolError("文件内容不能为空")
 			}
-			if in.Archive && !strings.EqualFold(path.Ext(name), ".zip") {
-				packed, err := packSingleZip(name, data)
+			if in.Archive {
+				entryName := name
+				if strings.EqualFold(path.Ext(entryName), ".zip") {
+					stem := strings.TrimSuffix(entryName, path.Ext(entryName))
+					switch {
+					case stem == "":
+						entryName = "file.txt"
+					case path.Ext(stem) != "":
+						entryName = stem
+					default:
+						entryName = stem + ".txt"
+					}
+				}
+				packed, err := packSingleZip(entryName, data)
 				if err != nil {
 					return "", toolError("打包 zip 失败：%v", err)
 				}
-				stem := strings.TrimSuffix(name, path.Ext(name))
-				if stem == "" {
-					stem = name
+				if !strings.EqualFold(path.Ext(name), ".zip") {
+					stem := strings.TrimSuffix(name, path.Ext(name))
+					if stem == "" {
+						stem = name
+					}
+					name = protocol.CleanFileName(stem + ".zip")
 				}
-				name = protocol.CleanFileName(stem + ".zip")
 				data = packed
 			}
 			if len(data) > MaxFileSize {

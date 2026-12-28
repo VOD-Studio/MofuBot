@@ -154,4 +154,16 @@ func TestSendFileToolArchiveAndWantsFile(t *testing.T) {
 	if err != nil || len(zr.File) != 1 || zr.File[0].Name != "demo.html" {
 		t.Fatalf("zip 内容不符：err=%v files=%+v", err, zr)
 	}
+
+	// 模型把文件名直接写成 .zip 且开启 archive 时，依然必须打包为合法 zip。
+	if _, err := tool.Run(t.Context(), []byte(`{"name":"project.zip","content":"hello","archive":true}`)); err != nil {
+		t.Fatalf("sendFileTool project.zip 失败：%v", err)
+	}
+	if gotName != "project.zip" || gotMIME != "application/zip" {
+		t.Fatalf("期望保持 project.zip，实际 name=%q mime=%q", gotName, gotMIME)
+	}
+	zr2, err := zip.NewReader(bytes.NewReader(gotData), int64(len(gotData)))
+	if err != nil || len(zr2.File) != 1 || zr2.File[0].Name != "project.txt" {
+		t.Fatalf("project.zip 内容不符：err=%v files=%+v", err, zr2)
+	}
 }
