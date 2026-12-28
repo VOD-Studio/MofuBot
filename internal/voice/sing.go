@@ -128,13 +128,49 @@ func (s *Service) sing(t assistant.Scope, say speaker, list []songbook.Song, son
 			if say == nil {
 				return "", failure(why)
 			}
+			// 语音模型支持本音轻量化哼唱/清唱（如 Breeze Blue 的 [唱歌]/[哼歌]）时优先真的唱出来，不再机械退回朗读。
+			lang := llm.DetectSpeechLanguage(in.Lyrics, t.Lang)
+			perf, limit := "short_sing", maxShortSing
+			if strings.Contains(t.Text, "哼") && !strings.Contains(t.Text, "唱") {
+				perf, limit = "hum", maxHum
+			}
+			if s.Models.SupportsSpeechPerformance(ctx, perf, lang) {
+				sung := clipRunes(in.Lyrics, limit)
+				if _, err := say(ctx, sung, perf); err == nil {
+					kind := "清唱"
+					if perf == "hum" {
+						kind = "哼唱"
+					}
+					msg := "已经用本音" + kind + "好了，会作为语音发出去，不要把歌词再打一遍。"
+					if in.Song != "" {
+						return msg + "你不会《" + in.Song + "》的原曲，唱的是自己现编的，用一句话说明", nil
+					}
+					return msg + "没有别的要说就只输出 [语音]", nil
+				}
+			}
 			lyrics := []rune(in.Lyrics)
-			if _, err := say(ctx, string(lyrics[:min(len(lyrics), maxSpeech)])); err != nil {
+			if _, err := say(ctx, string(lyrics[:min(len(lyrics), maxSpeech)]), ""); err != nil {
 				return "", err
 			}
 			return why + "，所以只把歌词念了一遍发出去，不是唱的。用一句话老实告诉对方这是念的，不要说唱好了", nil
 		},
 	}
+}
+
+func clipRunes(s string, limit int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= limit {
+		return string(r)
+	}
+	cut := r[:limit]
+	// 尽量在换行或句末标点处收尾，不把最后一句腰斩。
+	for i := len(cut) - 1; i >= limit/2; i-- {
+		switch cut[i] {
+		case '\n', '。', '！', '？', '，', ',', '.', '!', '?':
+			return strings.TrimSpace(string(cut[:i+1]))
+		}
+	}
+	return strings.TrimSpace(string(cut))
 }
 
 // order 向网站点一首歌，做好后另外发出。网站没有这首歌时返回空。

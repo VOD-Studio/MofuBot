@@ -24,11 +24,11 @@ import (
 	"github.com/VOD-Studio/mofubot/protocol"
 )
 
-// maxSpeech 约合一分钟；轻量化哼唱与短句清唱严格限制长度，完整歌曲交由 mofu_sing 处理。
+// maxSpeech 约合一分钟；轻量化哼唱与短句清唱限制为短句范围，完整带伴奏歌曲交由歌曲模型或翻唱处理。
 const (
 	maxSpeech    = 300
-	maxHum       = 24
-	maxShortSing = 40
+	maxHum       = 48
+	maxShortSing = 120
 	keepTraces   = 50
 )
 
@@ -91,8 +91,8 @@ var (
 	unspeakable = regexp.MustCompile("```|https?://|[{}<>;=]{2}|\\w+\\(\\w*\\)")
 )
 
-// speaker 念一段话并放进这次的发言，返回给模型的说明。
-type speaker func(ctx context.Context, text string) (string, error)
+// speaker 念或清唱一段话并放进这次的发言，返回给模型的说明。
+type speaker func(ctx context.Context, text, performance string) (string, error)
 
 // Tools 实现 assistant.Extension。
 func (s *Service) Tools(ctx context.Context, t assistant.Scope) []assistant.Tool {
@@ -119,13 +119,13 @@ func (s *Service) Tools(ctx context.Context, t assistant.Scope) []assistant.Tool
 	var tools []assistant.Tool
 	var say speaker
 	if s.Models.Ready(ctx, models.TaskSpeech) {
-		say = func(ctx context.Context, text string) (string, error) {
-			return s.speak(ctx, t, text, mood.TurnEmotion{}, "")
+		say = func(ctx context.Context, text, performance string) (string, error) {
+			return s.speak(ctx, t, text, mood.TurnEmotion{}, performance)
 		}
 		tools = append(tools, once(assistant.Tool{
 			Name: "mofu_say", Title: "发语音", Icon: protocol.IconVoice, Last: true, Commits: true, Hint: wantsVoice, Claim: posted, Settles: true, Alone: true, Regret: "语音发不出来，先打字",
-			Description: "发一条说话的语音，每次最多一条。对方想听你的声音、让你读一段话，或者打招呼、道早晚安、喊人、安慰、撒娇、起哄这类说出来更有感觉的话时使用，不用等对方开口要；当前情况提示适合时也用。其余时候打字。开心时随口哼几声或用本音即兴清唱一两句原创短词时，可设置 performance 为 hum（≤24字）或 short_sing（≤40字）；唱完整带伴奏歌曲或翻唱必须用 mofu_sing。代码、链接和长篇内容念不出来，一律打字。发完这次就说完了，还有别的事要办就先办完再发。",
-			Parameters:  json.RawMessage(`{"type":"object","properties":{"text":{"type":"string","description":"要说出口或轻唱的话。普通说话一两句就好，最多 300 字；hum 最多 24 字；short_sing 最多 40 字。只写能念出来的内容，不要表情符号、链接和动作描写"},"performance":{"type":"string","enum":["speech","hum","short_sing"],"description":"可选：speech（默认正常说话）、hum（随口轻哼几声，≤24字）、short_sing（用自己原音即兴清唱一两句原创短词，≤40字；完整歌曲请用 mofu_sing）"},"emotion":{"type":"string","description":"可选：说这句话时此刻的简短情绪感受（例如“被夸得有点不好意思又开心”），不超过 24 字"},"tone":{"type":"string","enum":["bright","warm","gentle","shy","teasing","sleepy","sad","annoyed","comforting","surprised"],"description":"可选：本次语气倾向"},"cue":{"type":"string","enum":["chuckle","sigh","yawn","sniff","cough","whisper"],"description":"可选：贴合当前情绪或状态的声音细节"}},"required":["text"]}`),
+			Description: "发一条说话或即兴轻唱的语音，每次最多一条。对方想听你的声音、让你读一段话，或者打招呼、道早晚安、喊人、安慰、撒娇、起哄这类说出来更有感觉的话时使用，不用等对方开口要；当前情况提示适合时也用。其余时候打字。请按此刻的情绪自然填入 emotion、tone 与 cue（如轻笑 chuckle、笑 laugh、叹气 sigh、耳语 whisper、打哈欠 yawn 等声音细节）。随口轻哼或用本音清唱短句时，把 performance 设为 hum（≤48字）或 short_sing（≤120字）；唱完整带伴奏歌曲或翻唱用 mofu_sing。代码、链接和长篇内容念不出来，一律打字。发完这次就说完了，还有别的事要办就先办完再发。",
+			Parameters:  json.RawMessage(`{"type":"object","properties":{"text":{"type":"string","description":"要说出口或轻唱的话。普通说话一两句就好，最多 300 字；hum 最多 48 字；short_sing 最多 120 字。只写能念出来的内容，不要表情符号、链接、括号标签和动作描写"},"performance":{"type":"string","enum":["speech","hum","short_sing"],"description":"可选：speech（默认正常说话）、hum（随口轻哼几声，≤48字）、short_sing（用自己原音清唱几句短词，≤120字）"},"emotion":{"type":"string","description":"可选：说这句话时此刻的简短情绪感受（例如“被夸得有点不好意思又开心”），不超过 24 字"},"tone":{"type":"string","enum":["bright","warm","gentle","shy","teasing","sleepy","sad","annoyed","comforting","surprised"],"description":"可选：本次语气倾向"},"cue":{"type":"string","enum":["laugh","chuckle","giggle","sigh","whisper","pause","inhale","exhale","gasp","cough","sniff","clear_throat","yawn","sneeze","snort"],"description":"可选：贴合当前情绪或状态的声音细节（例如轻笑 chuckle、大笑 laugh、窃笑 giggle、叹气 sigh、耳语 whisper、惊呼 gasp、清嗓 clear_throat、打哈欠 yawn、吸鼻子 sniff、轻咳 cough）"}},"required":["text"]}`),
 			Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var in struct {
 					Text        string `json:"text"`
@@ -147,11 +147,11 @@ func (s *Service) Tools(ctx context.Context, t assistant.Scope) []assistant.Tool
 					}
 				case "hum":
 					if n := len([]rune(text)); n == 0 || n > maxHum {
-						return "", failure("轻哼内容需要 1 到 24 字，完整歌曲请改用 mofu_sing")
+						return "", failure("轻哼内容需要 1 到 48 字，完整歌曲请改用 mofu_sing")
 					}
 				case "short_sing":
 					if n := len([]rune(text)); n == 0 || n > maxShortSing {
-						return "", failure("短句清唱需要 1 到 40 字，完整歌曲请改用 mofu_sing")
+						return "", failure("短句清唱需要 1 到 120 字，完整歌曲请改用 mofu_sing")
 					}
 				default:
 					return "", failure("performance 只能是 speech、hum 或 short_sing")
@@ -274,7 +274,7 @@ func (s *Service) Context(ctx context.Context, t assistant.Scope) string {
 	if !heartfelt.MatchString(t.Text) && mathrand.Float64() >= chance { // #nosec G404 -- 不涉及安全
 		return ""
 	}
-	return "这次适合用语音：要说的是一两句能念出来的话时，用 mofu_say 说出来，不要再打一遍字。对方要的是资料、链接、代码、图片或唱歌时不用。"
+	return "这次适合用语音：要说的是一两句能念出来的话时，用 mofu_say 说出来，并按情绪填好 emotion、tone 和合适的小声细节 cue（不要再打一遍字）。轻哼或短句清唱可用 mofu_say 的 hum/short_sing；完整歌曲用 mofu_sing；资料、链接、代码、图片一律打字。"
 }
 
 // After 实现 assistant.Extension。

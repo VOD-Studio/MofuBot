@@ -196,11 +196,22 @@ func TestBreezeListLanguagesAndSpeakDirected(t *testing.T) {
 		t.Errorf("关闭 AudioTags 时绝不应注入标签：%v", got)
 	}
 
-	// 422 降级：保留正文和 instructions 回退成功。
+	// 422 降级：仅拒收 voice_settings 时应保留音频标签与 instructions，不误删标签。
 	captured = nil
 	rejectDirected = true
-	if _, usage, err := p.SpeakDirected(t.Context(), "tts-multi", "你好", dirZH, map[string]any{"voice": "v1"}); err != nil || len(captured) != 2 || captured[1]["text"] != "你好" || usage.Chars != 4 {
+	if _, usage, err := p.SpeakDirected(t.Context(), "tts-multi", "你好", dirZH, map[string]any{"voice": "v1"}); err != nil || len(captured) != 2 || captured[1]["text"] != "[吸鼻子]你好" || usage.Chars != 12 {
 		t.Fatalf("422 优雅降级失败：err=%v usage=%+v captured=%v", err, usage, captured)
+	}
+
+	// SupportsPerformance 应对 zh-CN 等带地区码的语言做归一化。
+	if !p.SupportsPerformance(SpeechCapabilities{Languages: []string{"zh", "en"}}, "short_sing", "zh-CN") {
+		t.Errorf("zh-CN 应支持 Breeze short_sing")
+	}
+	if !p.SupportsPerformance(SpeechCapabilities{Languages: []string{"zh", "en"}}, "hum", "en-US") {
+		t.Errorf("en-US 应支持 Breeze hum")
+	}
+	if p.SupportsPerformance(SpeechCapabilities{TagDialect: "none", Languages: []string{"zh"}}, "short_sing", "zh") {
+		t.Errorf("TagDialect=none 时不应声称支持 short_sing")
 	}
 }
 
