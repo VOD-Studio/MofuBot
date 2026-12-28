@@ -1732,7 +1732,7 @@
 		"即将把 MofuBot 从 {0} 更新到 {1}。更新期间服务会短暂重启几秒，完成后页面会自动刷新。": "MofuBot will update from {0} to {1}. The service will restart briefly for a few seconds and refresh automatically once ready.",
 		"如果新版本包含数据库迁移，启动时会自动先在数据目录的 backups 文件夹里留一份快照。数据库迁移不可逆，无法在界面直接降级。": "If the new version includes database migrations, a snapshot is saved automatically under the backups folder in the data directory before migrating. Migrations are one-way and cannot be downgraded from the UI.",
 		"升级到 {0}": "Upgrade to {0}",
-		"在服务器上执行下面的命令即可换上新版本，数据目录里的内容不会丢失：": "Run these commands on your server to switch to the new version. Data in the volume is preserved:",
+		"先在服务器上拉取新镜像，再把部署配置里 MofuBot 的镜像改成这个地址，按原来的方式重新创建容器，例如 Compose 部署运行 docker compose up -d。这样会沿用原有的数据卷、环境变量和网络：": "Pull the new image on your server, point the MofuBot image in your deployment config to this address, then recreate the container the way you deployed it, e.g. docker compose up -d for Compose. This keeps your existing data volume, environment variables and networks:",
 		"复制命令": "Copy command",
 		"固定摘要：{0}": "Pinned digest: {0}",
 		"升级提醒": "Upgrade notice",

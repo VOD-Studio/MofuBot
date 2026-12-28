@@ -33,10 +33,13 @@ function noticesUntil(releases: AvailableRelease[], target: AvailableRelease) {
 	return out;
 }
 
-/** 拼出可直接复制运行的手动升级命令 */
+/**
+ * 手动升级只给出拉取镜像的命令。容器名、数据卷（Compose 会按项目加前缀）、环境变量和网络都因部署而异，
+ * 在这里拼 `docker run` 会丢掉这些配置并可能挂上一个空数据卷，所以重建交给原来的部署方式。
+ */
 function upgradeCommand(release: AvailableRelease) {
 	const ref = release.image || `ghcr.io/vod-studio/mofubot:${release.version}`;
-	return `docker pull ${ref}\ndocker rm -f mofubot\ndocker run -d --name mofubot -p 8787:8787 -v mofubot:/data ${ref}`;
+	return `docker pull ${ref}`;
 }
 
 export function Updates({ currentVersion }: { currentVersion: string }) {
@@ -282,7 +285,10 @@ export function Updates({ currentVersion }: { currentVersion: string }) {
 			{manualFor && (
 				<Dialog title={`升级到 ${manualFor.version}`} onClose={() => setManualFor(null)}>
 					{noticesUntil(releases, manualFor).length > 0 && <NoticesBox groups={noticesUntil(releases, manualFor)} />}
-					<p className="text-sm">在服务器上执行下面的命令即可换上新版本，数据目录里的内容不会丢失：</p>
+					<p className="text-sm">
+						先在服务器上拉取新镜像，再把部署配置里 MofuBot 的镜像改成这个地址，按原来的方式重新创建容器，例如 Compose 部署运行
+						docker compose up -d。这样会沿用原有的数据卷、环境变量和网络：
+					</p>
 					<Copyable text={upgradeCommand(manualFor)} label="复制命令" />
 					{manualFor.image && <Hint>固定摘要：{manualFor.image}</Hint>}
 				</Dialog>
