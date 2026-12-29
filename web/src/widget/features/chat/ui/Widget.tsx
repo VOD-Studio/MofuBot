@@ -3,7 +3,25 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Avatar } from "#common/Avatar.tsx";
 import { when } from "#common/format.ts";
 import { Markdown } from "#common/Markdown.tsx";
-import { ADD, BACK, CLOCK, CLOSE, COPY, DOC, HEART, MORE, outlined, PICTURE, PLUGIN, SEND, TRASH } from "#common/shapes.ts";
+import {
+	ADD,
+	APP,
+	BACK,
+	CLOCK,
+	CLOSE,
+	COPY,
+	DOC,
+	EXTERNAL,
+	GAME,
+	HEART,
+	MORE,
+	outlined,
+	PICTURE,
+	PLUGIN,
+	SEND,
+	TOOLBOX,
+	TRASH,
+} from "#common/shapes.ts";
 import type { Attachment, CardData, Command, Config, Conversation, Entry, Memories, UploadFile } from "../api/client.ts";
 import { formatSize, readFile } from "../lib/file.ts";
 import { shrink } from "../lib/picture.ts";
@@ -13,16 +31,20 @@ import { Process, SourceStack } from "./Steps.tsx";
 
 const ICONS = {
 	add: outlined(ADD),
+	app: outlined(APP),
 	back: outlined(BACK),
 	clock: outlined(CLOCK),
 	close: outlined(CLOSE),
 	copy: outlined(COPY),
 	doc: outlined(DOC),
+	external: outlined(EXTERNAL),
+	game: outlined(GAME),
 	heart: outlined(HEART),
 	more: outlined(MORE),
 	picture: outlined(PICTURE),
 	plugin: outlined(PLUGIN),
 	send: outlined(SEND),
+	toolbox: outlined(TOOLBOX),
 	trash: outlined(TRASH),
 };
 const Icon = ({ name }: { name: keyof typeof ICONS }) => (
@@ -85,6 +107,13 @@ function ConfirmCard({ value, chat }: { value: PendingConfirmation; chat: Chat }
 	);
 }
 
+function cardIcon(card: CardData): keyof typeof ICONS {
+	if (card.icon && card.icon in ICONS) return card.icon as keyof typeof ICONS;
+	if (card.type === "game") return "game";
+	if (card.type === "tool") return "toolbox";
+	return "app";
+}
+
 /** 聊天流中可交互的应用或游戏卡片 */
 function AppCard({ card, chat }: { card: CardData; chat: Chat }) {
 	const [opening, setOpening] = useState(false);
@@ -102,7 +131,7 @@ function AppCard({ card, chat }: { card: CardData; chat: Chat }) {
 		<section class="app-card">
 			<div class="head">
 				<div class="icon-box" aria-hidden="true">
-					{card.type === "game" ? "🎮" : card.type === "tool" ? "🛠️" : "📱"}
+					<Icon name={cardIcon(card)} />
 				</div>
 				<div class="info">
 					<h4>{card.title || "互动应用"}</h4>
@@ -780,7 +809,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 							aria-label="在新标签打开"
 							onClick={() => state.app && chat.openApp(state.app.path, { newTab: true })}
 						>
-							<Icon name="more" />
+							<Icon name="external" />
 						</button>
 					)}
 					{!side && (

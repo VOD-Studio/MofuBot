@@ -50,6 +50,7 @@ export interface CardData {
 	summary?: string;
 	action?: string;
 	path?: string;
+	icon?: string;
 }
 
 export interface Extra {

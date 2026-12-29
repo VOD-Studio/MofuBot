@@ -871,7 +871,10 @@ blockquote > :last-child {
 	height: 42px;
 	border-radius: calc(12px * var(--mb-round));
 	background: color-mix(in srgb, var(--mb-shade) 10%, var(--mb-card));
-	font-size: 22px;
+}
+.app-card .icon-box .ico {
+	width: 26px;
+	height: 26px;
 }
 .app-card .info {
 	min-width: 0;
