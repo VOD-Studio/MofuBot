@@ -19,6 +19,7 @@ export function Page({
 	title,
 	back,
 	badge,
+	tabs,
 	view,
 	children,
 	actions,
@@ -26,6 +27,8 @@ export function Page({
 	title: string;
 	back?: ReactNode;
 	badge?: ReactNode;
+	/** 栏目导航，紧随标题靠左显示 */
+	tabs?: ReactNode;
 	actions?: ReactNode;
 	/** 页面里当前的栏目，换栏目后从头显示 */
 	view?: string;
@@ -45,6 +48,7 @@ export function Page({
 					</h1>
 				</div>
 				{badge}
+				{tabs}
 				<div className="ml-auto flex max-w-full flex-wrap items-center gap-2.5">
 					{actions}
 					<div ref={setHead} className="contents" />
