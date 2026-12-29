@@ -33,11 +33,24 @@ func telegramVoice(ctx context.Context, mime string, data []byte) ([]byte, int, 
 	var frame [rate / 50]float32 // 20 毫秒
 	var packet [4000]byte
 	used := 0
-	flush := func() error {
+	flush := func(last bool) error {
 		clear(frame[used:])
 		n, err := enc.Encode(frame[:], packet[:])
 		if err != nil {
 			return err
+		}
+		if last {
+			// Close 会另写空结束页。libopusfile 只在带 EOS 的音频页裁去补齐的静音。
+			page := ogg.Page{
+				HeaderType:   ogg.PageFlagEOS,
+				GranulePos:   w.GranulePos() + uint64(used),
+				SerialNumber: w.Serial(),
+				PageSequence: w.PageCount(),
+				Segments:     ogg.BuildSegmentTable(n),
+				Payload:      packet[:n],
+			}
+			buf.Write(page.Encode())
+			return nil
 		}
 		err = w.WritePacket(packet[:n], used)
 		used = 0
@@ -72,7 +85,7 @@ func telegramVoice(ctx context.Context, mime string, data []byte) ([]byte, int, 
 				phase += pcm.rate
 				used++
 				if used == len(frame) {
-					if err := flush(); err != nil {
+					if err := flush(false); err != nil {
 						return nil, 0, err
 					}
 				}
@@ -92,12 +105,9 @@ func telegramVoice(ctx context.Context, mime string, data []byte) ([]byte, int, 
 	for left := used + ogg.DefaultPreSkip; left > 0; left -= len(frame) {
 		clear(frame[used:min(left, len(frame))])
 		used = min(left, len(frame))
-		if err := flush(); err != nil {
+		if err := flush(left <= len(frame)); err != nil {
 			return nil, 0, err
 		}
-	}
-	if err := w.Close(); err != nil {
-		return nil, 0, err
 	}
 	return buf.Bytes(), max(1, (samples+rate/2)/rate), nil
 }

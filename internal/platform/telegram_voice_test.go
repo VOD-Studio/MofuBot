@@ -17,17 +17,14 @@ import (
 	"github.com/VOD-Studio/mofubot/protocol"
 )
 
-func TestTelegramVoice(t *testing.T) {
-	// 末尾不足一帧，补上编码延迟后会跨到下一帧。
-	wav := llm.Silence(1017 * time.Millisecond)
-	for i := 44; i < len(wav.Data); i += 2 {
-		wav.Data[i+1] = byte(i * 3)
-	}
-	type upload struct {
-		duration string
-		data     []byte
-	}
-	uploads := make(chan upload, 1)
+type voiceUpload struct {
+	duration string
+	data     []byte
+}
+
+func telegramVoiceSender(t *testing.T) func(string, []byte) voiceUpload {
+	t.Helper()
+	uploads := make(chan voiceUpload, 1)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /botTOK/sendVoice", func(w http.ResponseWriter, r *http.Request) {
 		file, head, err := r.FormFile("voice")
@@ -44,21 +41,30 @@ func TestTelegramVoice(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		uploads <- upload{r.FormValue("duration"), data}
+		uploads <- voiceUpload{r.FormValue("duration"), data}
 		_, _ = io.WriteString(w, `{"ok":true,"result":{"message_id":12}}`)
 	})
 	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	tg := &telegram{token: "TOK", base: srv.URL}
-	send := func(mime string, data []byte) {
+	return func(mime string, data []byte) voiceUpload {
 		t.Helper()
 		id, err := tg.send(t.Context(), outgoing{ChatOutgoing: protocol.ChatOutgoing{RoomID: "11/27", Voice: dataURL(mime, data)}})
 		if err != nil || id != "12" {
 			t.Fatalf("发送 %s 失败：%q %v", mime, id, err)
 		}
+		return <-uploads
 	}
-	send(wav.MIME, wav.Data)
-	encoded := <-uploads
+}
+
+func TestTelegramVoice(t *testing.T) {
+	// 末尾不足一帧，补上编码延迟后会跨到下一帧。
+	wav := llm.Silence(1017 * time.Millisecond)
+	for i := 44; i < len(wav.Data); i += 2 {
+		wav.Data[i+1] = byte(i * 3)
+	}
+	send := telegramVoiceSender(t)
+	encoded := send(wav.MIME, wav.Data)
 	if encoded.duration != "1" {
 		t.Fatalf("时长不符：%s", encoded.duration)
 	}
@@ -73,13 +79,10 @@ func TestTelegramVoice(t *testing.T) {
 	var pos uint64
 	var pcm [960]float32
 	var heard bool
-	for {
+	for !stream.EOF() {
 		packet, at, err := stream.ReadPacket()
-		if err == io.EOF {
-			break
-		}
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("结束页必须包含最后一帧语音：%v", err)
 		}
 		n, err := decoder.Decode(packet, pcm[:])
 		if err != nil {
@@ -93,8 +96,7 @@ func TestTelegramVoice(t *testing.T) {
 	if !heard || pos-uint64(stream.PreSkip()) != uint64(len(wav.Data)-44)/2*3 {
 		t.Fatalf("转码丢失声音或尾帧：有声音=%t 末尾=%d", heard, pos)
 	}
-	send("audio/ogg", encoded.data)
-	if !bytes.Equal((<-uploads).data, encoded.data) {
+	if !bytes.Equal(send("audio/ogg", encoded.data).data, encoded.data) {
 		t.Error("已有的 Ogg 语音不应重复转码")
 	}
 }
@@ -104,27 +106,41 @@ func TestTelegramMP3(t *testing.T) {
 	frame := make([]byte, 417)
 	copy(frame, "\xff\xfb\x90\x00")
 	sound := append([]byte("ID3\x04\x00\x00\x00\x00\x00\x00"), bytes.Repeat(frame, 40)...)
-	data, seconds, err := telegramVoice(t.Context(), "audio/mpeg", sound)
-	if err != nil || seconds != 1 {
-		t.Fatalf("MP3 转码时长 %d：%v", seconds, err)
+	send := telegramVoiceSender(t)
+	encoded := send("audio/mpeg", sound)
+	if encoded.duration != "1" {
+		t.Fatalf("MP3 转码时长：%s", encoded.duration)
 	}
+	checkVoiceLength(t, encoded.data, (40*1152*48000+44100-1)/44100)
+}
+
+func TestTelegramVoiceTail(t *testing.T) {
+	// 只有一帧、补齐编码延迟正好一帧、原声恰好一帧。
+	for _, d := range []time.Duration{time.Millisecond, 13500 * time.Microsecond, 20 * time.Millisecond} {
+		t.Run(d.String(), func(t *testing.T) {
+			wav := llm.Silence(d)
+			data, _, err := telegramVoice(t.Context(), wav.MIME, wav.Data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkVoiceLength(t, data, uint64(len(wav.Data)-44)/2*3)
+		})
+	}
+}
+
+func checkVoiceLength(t *testing.T, data []byte, want uint64) {
+	t.Helper()
 	stream, err := ogg.NewReader(bytes.NewReader(data))
-	if err != nil || stream.Channels() != 1 {
-		t.Fatalf("MP3 应转成单声道 Opus：%v", err)
+	if err != nil || stream.Channels() != 1 || stream.SampleRate() != 48000 {
+		t.Fatalf("应发出 48 kHz 单声道 Ogg/Opus：%v", err)
 	}
-	var last uint64
-	for {
-		_, at, err := stream.ReadPacket()
-		if err == io.EOF {
-			break
+	for !stream.EOF() {
+		if _, _, err := stream.ReadPacket(); err != nil {
+			t.Fatalf("结束页必须包含最后一帧语音：%v", err)
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		last = at
 	}
-	if last-uint64(stream.PreSkip()) != (40*1152*48000+44100-1)/44100 {
-		t.Fatalf("44.1 kHz 重采样后长度不符：%d", last)
+	if got := stream.GranulePos() - uint64(stream.PreSkip()); got != want {
+		t.Fatalf("语音样本数：得到 %d，预期 %d", got, want)
 	}
 }
 
