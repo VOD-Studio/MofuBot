@@ -3,8 +3,10 @@ package platform
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -160,4 +162,63 @@ func TestTelegramInvalidVoice(t *testing.T) {
 			t.Errorf("不应把空白或不完整的 %s 当作语音发出", sample.MIME)
 		}
 	}
+}
+
+func TestTelegramVoiceBitrateAndLongSongBudget(t *testing.T) {
+	if got := telegramVoiceBitrate(30); got != tgVoiceMaxBitrate {
+		t.Fatalf("短语音应保持最高码率 %d，实际 %d", tgVoiceMaxBitrate, got)
+	}
+	if got := telegramVoiceBitrate(181); got < tgVoiceMinBitrate || got >= tgVoiceMaxBitrate {
+		t.Fatalf("3 分钟歌曲应动态降码至 [%d, %d)，实际 %d", tgVoiceMinBitrate, tgVoiceMaxBitrate, got)
+	}
+	if got := telegramVoiceBitrate(600); got != tgVoiceMinBitrate {
+		t.Fatalf("超长歌曲应保底 %d，实际 %d", tgVoiceMinBitrate, got)
+	}
+
+	// 181 秒（3 分 01 秒）非静音复合音频经多包合页与动态码率转码后应稳在 Telegram 1 MiB 波形上限以内。
+	wav := llm.Silence(181 * time.Second)
+	var rng uint32 = 0x12345678
+	for i := 44; i+1 < len(wav.Data); i += 2 {
+		tSec := float64((i-44)/2) / 16000
+		rng = rng*1664525 + 1013904223
+		noise := float64(int32(rng>>16)-32768) / 32768 * 0.12
+		sig := 0.35*math.Sin(2*math.Pi*(220+80*math.Sin(2*math.Pi*0.25*tSec))*tSec) +
+			0.25*math.Sin(2*math.Pi*440*tSec) +
+			0.15*math.Sin(2*math.Pi*880*tSec) + noise
+		s := int16(max(-32767.0, min(32767.0, sig*28000)))
+		binary.LittleEndian.PutUint16(wav.Data[i:], uint16(s))
+	}
+	encodedWav, wavSeconds, err := telegramVoice(t.Context(), wav.MIME, wav.Data)
+	if err != nil {
+		t.Fatalf("长音频转码失败：%v", err)
+	}
+	if wavSeconds != 181 {
+		t.Fatalf("3 分 01 秒 WAV 时长异常：%d", wavSeconds)
+	}
+	t.Logf("181s 非静音音频转码大小：%d 字节（%.1f KiB）", len(encodedWav), float64(len(encodedWav))/1024)
+	if len(encodedWav) >= 1<<20 {
+		t.Fatalf("3 分钟非静音歌曲转码后为 %d 字节，超过 Telegram 1 MiB 波形上限", len(encodedWav))
+	}
+	checkVoiceLength(t, encodedWav, uint64(len(wav.Data)-44)/2*3)
+
+	// 181 秒（3 分 01 秒）MP3 校验帧头时长扫描与预算约束。
+	frame := make([]byte, 417)
+	copy(frame, "\xff\xfb\x90\x00")
+	// 181s * 44100 / 1152 ≈ 6929 帧
+	const frames = 6929
+	mp3Data := bytes.Repeat(frame, frames)
+	if got := mp3DurationSeconds(append([]byte{0xff, 0xfb, 0x90, 0x00, 0x01}, mp3Data...)); got < 180 || got > 182 {
+		t.Fatalf("含前导伪同步字节的 MP3 时长估算异常：%.2f", got)
+	}
+	encoded, seconds, err := telegramVoice(t.Context(), "audio/mpeg", mp3Data)
+	if err != nil {
+		t.Fatalf("长歌转码失败：%v", err)
+	}
+	if seconds < 180 || seconds > 182 {
+		t.Fatalf("3 分钟歌曲时长异常：%d", seconds)
+	}
+	if len(encoded) >= 1<<20 {
+		t.Fatalf("3 分钟歌曲转码后为 %d 字节，超过 Telegram 1 MiB 波形上限", len(encoded))
+	}
+	checkVoiceLength(t, encoded, (frames*1152*48000+44100-1)/44100)
 }
