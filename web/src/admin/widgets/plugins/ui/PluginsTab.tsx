@@ -21,6 +21,7 @@ import { incomplete } from "../lib/incomplete.ts";
 import { useOffers } from "../lib/offers.ts";
 import { useInstall } from "./Consent.tsx";
 import { type From, Shelf, Sources } from "./Market.tsx";
+import { MoreCapabilities } from "./MoreCapabilities.tsx";
 import { Titled } from "./Titled.tsx";
 
 export function PluginsTab() {
@@ -123,8 +124,8 @@ function PluginCard({
 	const language = useLanguage();
 	const all = settings.enabled ? gives(capabilities, manifest) : [];
 	const limit = channelTag(manifest.channels);
-	const room = TAGS - (update ? 2 : 0) - (state === "failed" || state === "starting" || setback ? 1 : 0) - (limit ? 1 : 0);
-	const shown = all.slice(0, Math.max(0, room));
+	const room = TAGS - (update ? 2 : 0) - (state === "failed" || state === "starting" || setback ? 1 : 0) - (limit ? 2 : 0);
+	const shown = Math.max(0, room);
 	return (
 		<li
 			className={cn("relative flex min-h-38 flex-col rounded-[28px]", pickTone(settings.enabled ? toneAt(order) : "off", false))}
@@ -142,20 +143,21 @@ function PluginCard({
 					<span className="line-clamp-2 text-mut text-sm">{about(manifest, language)}</span>
 				</span>
 			</Link>
-			<div className="flex items-center gap-1.5 px-5 pb-4">
-				{!settings.enabled && <Tag tone="paper">停用中</Tag>}
-				{state === "failed" && <Tag tone="pink">没启动</Tag>}
-				{state === "starting" && <Tag tone="lemon">启动中</Tag>}
-				{setback && <Tag tone="lemon">换回来了</Tag>}
-				{update && <Tag tone="lemon">有新版 {update}</Tag>}
-				{limit && <Tag tone="sky">{limit}</Tag>}
-				{shown.map((name) => (
-					<Tag key={name} tone="paper">
-						{name}
-					</Tag>
-				))}
-				{all.length > shown.length && <Tag tone="paper">+{all.length - shown.length}</Tag>}
-				<span className="ml-auto" />
+			<div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-5 pb-4">
+				<div className="flex flex-wrap items-center gap-1.5 *:h-auto *:min-h-6.5 *:max-w-full *:wrap-anywhere *:whitespace-normal">
+					{!settings.enabled && <Tag tone="paper">停用中</Tag>}
+					{state === "failed" && <Tag tone="pink">没启动</Tag>}
+					{state === "starting" && <Tag tone="lemon">启动中</Tag>}
+					{setback && <Tag tone="lemon">换回来了</Tag>}
+					{update && <Tag tone="lemon">有新版 {update}</Tag>}
+					{limit && <Tag tone="sky">{limit}</Tag>}
+					{all.slice(0, shown).map(({ id, tag }) => (
+						<Tag key={id} tone="paper">
+							{tag}
+						</Tag>
+					))}
+					{all.length > shown && <MoreCapabilities groups={all.slice(shown)} />}
+				</div>
 				<Toggle value={settings.enabled} onChange={onToggle} aria-label={`启用 ${manifest.name}`} />
 			</div>
 		</li>

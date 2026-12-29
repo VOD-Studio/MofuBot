@@ -66,10 +66,10 @@ export function Shelf({ market, query, from }: { market: Market; query: string; 
 								</span>
 								<span className="flex shrink-0 flex-wrap justify-end gap-1.5 max-sm:hidden">
 									{limit && <Tag tone="sky">{limit}</Tag>}
-									{gives(o.capabilities, o, true)
+									{gives(o.capabilities, o)
 										.slice(0, limit ? 2 : 3)
-										.map((name) => (
-											<Tag key={name} tone="paper">
+										.map(({ id, name }) => (
+											<Tag key={id} tone="paper">
 												{name}
 											</Tag>
 										))}
