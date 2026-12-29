@@ -46,8 +46,11 @@ func (m *Manager) readPlatforms(ctx context.Context) error {
 		// 数据库可能尚未完成对应迁移或处于早期测试中，不阻断 Manager 启动
 		return nil
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.platformsMu.Lock()
+	defer m.platformsMu.Unlock()
+	if m.platforms == nil {
+		m.platforms = map[string]string{}
+	}
 	for _, v := range list {
 		m.platforms[v.id] = v.kind
 		cachePlatformKind(v.id, v.kind)
@@ -60,9 +63,12 @@ func (m *Manager) SetPlatformKind(id, kind string) {
 	if id == "" {
 		return
 	}
-	m.mu.Lock()
+	m.platformsMu.Lock()
+	if m.platforms == nil {
+		m.platforms = map[string]string{}
+	}
 	m.platforms[id] = kind
-	m.mu.Unlock()
+	m.platformsMu.Unlock()
 	cachePlatformKind(id, kind)
 }
 
@@ -71,18 +77,20 @@ func (m *Manager) platformKind(account string) string {
 	if account == "" {
 		return ""
 	}
-	if k, ok := m.platforms[account]; ok {
+	m.platformsMu.RLock()
+	k, ok := m.platforms[account]
+	m.platformsMu.RUnlock()
+	if ok {
 		return k
 	}
 	if k := defaultPlatformKind(account); k != "" {
-		m.platforms[account] = k
+		m.SetPlatformKind(account, k)
 		return k
 	}
 	if m.db != nil {
 		var kind string
 		if err := m.db.Read.QueryRow(`SELECT kind FROM platforms WHERE id = ?`, account).Scan(&kind); err == nil && kind != "" {
-			m.platforms[account] = kind
-			cachePlatformKind(account, kind)
+			m.SetPlatformKind(account, kind)
 			return kind
 		}
 	}
