@@ -150,22 +150,26 @@ export function RobotsPage() {
 		<Page
 			title={value.name || "新的机器人"}
 			view={`${robot}/${tab}`}
-			back={<Face src={value.avatar} name={value.name} className="size-13" />}
+			back={<Face src={value.avatar} name={value.name} className="size-13 shrink-0" />}
 			badge={
-				<nav aria-label="别的机器人" className="flex max-w-full items-center gap-2 overflow-x-auto py-1 [scrollbar-width:none]">
-					{near.map((p) => (
-						<Link
-							key={p.id}
-							to="/robots/{-$tab}/{-$robot}"
-							params={{ tab, robot: p.id }}
-							aria-label={p.name}
-							title={p.name}
-							activeProps={{}}
-							className="shrink-0 rounded-full transition-transform duration-300 ease-spring hover:-rotate-6 hover:scale-110"
-						>
-							<Face src={p.avatar} name={p.name} className="size-11" />
-						</Link>
-					))}
+				<div className="flex max-w-1/2 shrink-0 items-center gap-2">
+					{near.length > 0 && (
+						<nav aria-label="别的机器人" className="flex min-w-0 items-center gap-2 overflow-x-auto py-1 [scrollbar-width:none]">
+							{near.map((p) => (
+								<Link
+									key={p.id}
+									to="/robots/{-$tab}/{-$robot}"
+									params={{ tab, robot: p.id }}
+									aria-label={p.name}
+									title={p.name}
+									activeProps={{}}
+									className="shrink-0 rounded-full transition-transform duration-300 ease-spring hover:-rotate-6 hover:scale-110"
+								>
+									<Face src={p.avatar} name={p.name} className="size-11" />
+								</Link>
+							))}
+						</nav>
+					)}
 					<button
 						type="button"
 						aria-label="加一个机器人"
@@ -175,7 +179,7 @@ export function RobotsPage() {
 					>
 						<Icon name="add" size={28} className="wiggle" />
 					</button>
-				</nav>
+				</div>
 			}
 			tabs={
 				<Tabs

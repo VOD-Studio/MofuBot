@@ -14,7 +14,7 @@ import { Hint } from "#admin/shared/ui/display.tsx";
 import { toast } from "#admin/shared/ui/feedback.tsx";
 import { Check } from "#admin/shared/ui/field.tsx";
 import { Count, Percent } from "#admin/shared/ui/number.tsx";
-import { Card, HeadActions } from "#admin/shared/ui/page.tsx";
+import { Bar, Card } from "#admin/shared/ui/page.tsx";
 import { Column, Columns } from "#admin/shared/ui/scroll.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
 import { Styles } from "#admin/shared/ui/styles.tsx";
@@ -69,154 +69,49 @@ export function LookTab({ base, site }: { base: string; site: Site }) {
 	};
 
 	return (
-		<>
-			<HeadActions>
-				<FileButton icon="upload" accept=".json,application/json" onFiles={imported}>
-					导入
-				</FileButton>
-				<Button icon="download" onClick={() => saveText("mofubot-theme.json", write(color, theme))}>
-					导出
-				</Button>
-			</HeadActions>
-			<Columns className="lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,32.5rem)]">
-				<Column label="外观的设置" className="gap-9">
-					<Card title="风格" help="选一套再慢慢改。自己写的样式会留着。">
-						<ul className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-3">
-							{Object.entries(PRESETS).map(([id, preset]) => (
-								<li key={id}>
-									<button
-										type="button"
-										aria-pressed={same(theme, color, preset)}
-										onClick={() => wear(preset)}
-										className="flex w-full flex-col items-center gap-2 rounded-[24px] bg-off px-2 py-3 transition-colors hover:bg-lilac aria-pressed:bg-lemon"
-									>
-										<Sample preset={preset} />
-										{preset.label}
-									</button>
-								</li>
-							))}
-						</ul>
-					</Card>
-					<Card title="颜色" className="gap-2">
-						<Colors value={color} onChange={(next) => setDraft({ color: next, theme })} />
-						<Check
-							label="按原样使用主题色"
-							help="关着时会把深色调浅，好让按钮上的深色字看得清。打开后颜色不变，字的深浅自动挑。"
-							{...choose("exact")}
-						/>
-						<div className="flex min-h-13 flex-wrap items-center justify-between gap-3">
-							<span>分别调整</span>
-							<Seg
-								label="调整哪一套颜色"
-								value={tint}
-								onChange={setTint}
-								items={[
-									["light", "浅色"],
-									["dark", "深色"],
-								]}
-							/>
-						</div>
-						{(Object.keys(LABELS) as (keyof Palette)[]).map((name) => (
-							<Swatch key={name} label={LABELS[name]} value={theme[tint][name]} onChange={(value) => paint({ [name]: value })} />
+		<Columns className="lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,32.5rem)]">
+			<Column
+				label="外观的设置"
+				className="gap-9"
+				tools={
+					<Bar>
+						<FileButton icon="upload" accept=".json,application/json" onFiles={imported}>
+							导入
+						</FileButton>
+						<Button icon="download" onClick={() => saveText("mofubot-theme.json", write(color, theme))}>
+							导出
+						</Button>
+					</Bar>
+				}
+			>
+				<Card title="风格" help="选一套再慢慢改。自己写的样式会留着。">
+					<ul className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-3">
+						{Object.entries(PRESETS).map(([id, preset]) => (
+							<li key={id}>
+								<button
+									type="button"
+									aria-pressed={same(theme, color, preset)}
+									onClick={() => wear(preset)}
+									className="flex w-full flex-col items-center gap-2 rounded-[24px] bg-off px-2 py-3 transition-colors hover:bg-lilac aria-pressed:bg-lemon"
+								>
+									<Sample preset={preset} />
+									{preset.label}
+								</button>
+							</li>
 						))}
-						{/* 一直占着一行，出现时下面不动 */}
-						<div role="status" className="min-h-5">
-							{faint && <Hint>文字和底色太接近，有些人会看不清。</Hint>}
-						</div>
-					</Card>
-					<Card title="形状" className="gap-2">
-						<Count label="窗口圆角" unit="px" zero="直角" step={2} max={40} {...choose("radius")} />
-						<Percent
-							label="气泡和按钮的圆角"
-							value={Math.min(1, theme.round / 100)}
-							onChange={(value) => patch({ round: Math.round(value * 100) })}
-						/>
-						<Row label="气泡">
-							<Seg
-								label="气泡的样子"
-								{...choose("bubble")}
-								items={[
-									["tail", "带小尾巴"],
-									["round", "四角一样"],
-								]}
-							/>
-						</Row>
-						<Row label="卡片">
-							<Seg
-								label="气泡和卡片的边缘"
-								{...choose("surface")}
-								items={[
-									["shadow", "影子"],
-									["flat", "扁平"],
-									["line", "描边"],
-								]}
-							/>
-						</Row>
-						<Row label="背景">
-							<Seg
-								label="窗口的背景"
-								{...choose("pattern")}
-								items={[
-									["dots", "圆点"],
-									["plain", "纯色"],
-									["grid", "格子"],
-									["glow", "晕染"],
-								]}
-							/>
-						</Row>
-					</Card>
-					<Card title="细节" className="gap-2">
-						<Row label="字体">
-							<Seg
-								label="窗口的字体"
-								{...choose("font")}
-								items={[
-									["system", "系统"],
-									["page", "跟随网页"],
-									["serif", "宋体"],
-									["round", "圆体"],
-									["mono", "等宽"],
-								]}
-							/>
-						</Row>
-						<Row label="图标">
-							<Seg
-								label="图标的样子"
-								{...choose("icons")}
-								items={[
-									["sticker", "彩色贴纸"],
-									["line", "单色线条"],
-								]}
-							/>
-						</Row>
-						<Row label="动画">
-							<Seg
-								label="动画的多少"
-								{...choose("motion")}
-								items={[
-									["lively", "活泼"],
-									["calm", "平稳"],
-									["off", "关掉"],
-								]}
-							/>
-						</Row>
-					</Card>
-					<Card title="自己写样式">
-						<Styles
-							value={theme.css}
-							error={error}
-							help="用部位的名称选中要改的地方，会盖过上面的设置。能写普通的 CSS，也能用 @apply 写 Tailwind 的类。图片只能用网站自己的相对地址或 data: 图片。确认操作的卡片改不了，它出现的时候这里的样式会先停用。"
-							example={EXAMPLE}
-							parts={NAMES}
-							onChange={(css) => patch({ css })}
-						/>
-					</Card>
-					<SaveBar dirty={draft !== null} onSave={save} />
-				</Column>
-				<Column label="预览" className="gap-4 max-lg:order-first">
-					<div className="flex flex-wrap justify-center gap-2.5">
+					</ul>
+				</Card>
+				<Card title="颜色" className="gap-2">
+					<Colors value={color} onChange={(next) => setDraft({ color: next, theme })} />
+					<Check
+						label="按原样使用主题色"
+						help="关着时会把深色调浅，好让按钮上的深色字看得清。打开后颜色不变，字的深浅自动挑。"
+						{...choose("exact")}
+					/>
+					<div className="flex min-h-13 flex-wrap items-center justify-between gap-3">
+						<span>分别调整</span>
 						<Seg
-							label="预览的明暗"
+							label="调整哪一套颜色"
 							value={tint}
 							onChange={setTint}
 							items={[
@@ -224,38 +119,146 @@ export function LookTab({ base, site }: { base: string; site: Site }) {
 								["dark", "深色"],
 							]}
 						/>
-						<Seg
-							label="预览的大小"
-							value={device}
-							onChange={setDevice}
-							items={[
-								["desktop", "电脑"],
-								["phone", "手机"],
-							]}
-						/>
-						<Seg
-							label="预览展开还是收起"
-							value={view}
-							onChange={setView}
-							items={[
-								["open", "展开"],
-								["closed", "收起"],
-							]}
-						/>
 					</div>
-					<Stage
-						device={device}
-						color={color}
-						position={saved.position}
-						theme={{ ...theme, style }}
-						dark={tint === "dark"}
-						open={view === "open"}
-						name={robot.name}
-						avatar={robot.avatar ?? ""}
+					{(Object.keys(LABELS) as (keyof Palette)[]).map((name) => (
+						<Swatch key={name} label={LABELS[name]} value={theme[tint][name]} onChange={(value) => paint({ [name]: value })} />
+					))}
+					{/* 一直占着一行，出现时下面不动 */}
+					<div role="status" className="min-h-5">
+						{faint && <Hint>文字和底色太接近，有些人会看不清。</Hint>}
+					</div>
+				</Card>
+				<Card title="形状" className="gap-2">
+					<Count label="窗口圆角" unit="px" zero="直角" step={2} max={40} {...choose("radius")} />
+					<Percent
+						label="气泡和按钮的圆角"
+						value={Math.min(1, theme.round / 100)}
+						onChange={(value) => patch({ round: Math.round(value * 100) })}
 					/>
-				</Column>
-			</Columns>
-		</>
+					<Row label="气泡">
+						<Seg
+							label="气泡的样子"
+							{...choose("bubble")}
+							items={[
+								["tail", "带小尾巴"],
+								["round", "四角一样"],
+							]}
+						/>
+					</Row>
+					<Row label="卡片">
+						<Seg
+							label="气泡和卡片的边缘"
+							{...choose("surface")}
+							items={[
+								["shadow", "影子"],
+								["flat", "扁平"],
+								["line", "描边"],
+							]}
+						/>
+					</Row>
+					<Row label="背景">
+						<Seg
+							label="窗口的背景"
+							{...choose("pattern")}
+							items={[
+								["dots", "圆点"],
+								["plain", "纯色"],
+								["grid", "格子"],
+								["glow", "晕染"],
+							]}
+						/>
+					</Row>
+				</Card>
+				<Card title="细节" className="gap-2">
+					<Row label="字体">
+						<Seg
+							label="窗口的字体"
+							{...choose("font")}
+							items={[
+								["system", "系统"],
+								["page", "跟随网页"],
+								["serif", "宋体"],
+								["round", "圆体"],
+								["mono", "等宽"],
+							]}
+						/>
+					</Row>
+					<Row label="图标">
+						<Seg
+							label="图标的样子"
+							{...choose("icons")}
+							items={[
+								["sticker", "彩色贴纸"],
+								["line", "单色线条"],
+							]}
+						/>
+					</Row>
+					<Row label="动画">
+						<Seg
+							label="动画的多少"
+							{...choose("motion")}
+							items={[
+								["lively", "活泼"],
+								["calm", "平稳"],
+								["off", "关掉"],
+							]}
+						/>
+					</Row>
+				</Card>
+				<Card title="自己写样式">
+					<Styles
+						value={theme.css}
+						error={error}
+						help="用部位的名称选中要改的地方，会盖过上面的设置。能写普通的 CSS，也能用 @apply 写 Tailwind 的类。图片只能用网站自己的相对地址或 data: 图片。确认操作的卡片改不了，它出现的时候这里的样式会先停用。"
+						example={EXAMPLE}
+						parts={NAMES}
+						onChange={(css) => patch({ css })}
+					/>
+				</Card>
+				<SaveBar dirty={draft !== null} onSave={save} />
+			</Column>
+			<Column label="预览" className="gap-4 max-lg:order-first">
+				<div className="flex flex-wrap justify-center gap-2.5">
+					<Seg
+						label="预览的明暗"
+						value={tint}
+						onChange={setTint}
+						items={[
+							["light", "浅色"],
+							["dark", "深色"],
+						]}
+					/>
+					<Seg
+						label="预览的大小"
+						value={device}
+						onChange={setDevice}
+						items={[
+							["desktop", "电脑"],
+							["phone", "手机"],
+						]}
+					/>
+					<Seg
+						label="预览展开还是收起"
+						value={view}
+						onChange={setView}
+						items={[
+							["open", "展开"],
+							["closed", "收起"],
+						]}
+					/>
+				</div>
+				<Stage
+					device={device}
+					color={color}
+					position={saved.position}
+					theme={{ ...theme, style }}
+					dark={tint === "dark"}
+					open={view === "open"}
+					name={robot.name}
+					avatar={robot.avatar ?? ""}
+				/>
+			</Column>
+		</Columns>
 	);
 }
 
