@@ -6,7 +6,7 @@ import { Loading } from "#admin/shared/ui/display.tsx";
 import { Overlays, onExpired, report } from "#admin/shared/ui/feedback.tsx";
 import { AppPage } from "#portal/pages/app/ui/AppPage.tsx";
 import { Apps, SignedOut, Stuck } from "#portal/pages/away/ui/AwayPage.tsx";
-import { arrival, spotOf, useHash } from "#portal/shared/location.ts";
+import { arrival, embedded, initialTheme, spotOf, useHash } from "#portal/shared/location.ts";
 import { useMe } from "#portal/shared/me.ts";
 import { exchange, token } from "#portal/shared/session.ts";
 import "@fontsource-variable/fredoka/index.css";
@@ -14,11 +14,26 @@ import "@fontsource-variable/nunito/index.css";
 import "@fontsource/zcool-kuaile/index.css";
 import "./style.css";
 
+function applyScheme(theme: string) {
+	document.documentElement.style.colorScheme = theme === "light" || theme === "dark" ? theme : "";
+	dispatchEvent(new Event("mofubot:theme"));
+}
+
+/** 通知外层宿主容器画面已经准备好，并同步标题 */
+function notifyParent(message: Record<string, unknown>) {
+	if (!embedded() || window.parent === window) return;
+	try {
+		window.parent.postMessage(message, "*");
+	} catch {
+		// 宿主关闭或不可达时忽略
+	}
+}
+
 /** 登录码只能用一次，马上从地址里去掉 */
 async function enter() {
 	const found = arrival(location.hash);
 	if (!found) return;
-	history.replaceState(null, "", `#${found.to}`);
+	history.replaceState(null, "", `${location.pathname}${location.search}#${found.to}`);
 	dispatchEvent(new Event("hashchange"));
 	await exchange(found.code);
 }
@@ -36,8 +51,21 @@ function Portal() {
 		const again = () => {
 			if (arrival(location.hash)) enter().then(() => location.reload(), report);
 		};
+		const onMessage = (e: MessageEvent) => {
+			if (e.source !== window.parent) return;
+			if (e.data?.type === "mofubot:portal:theme" && typeof e.data.theme === "string") {
+				applyScheme(e.data.theme);
+			}
+		};
 		addEventListener("hashchange", again);
-		return () => removeEventListener("hashchange", again);
+		addEventListener("message", onMessage);
+		return () => {
+			removeEventListener("hashchange", again);
+			removeEventListener("message", onMessage);
+		};
+	}, []);
+	useEffect(() => {
+		notifyParent({ type: "mofubot:portal:ready" });
 	}, []);
 	return (
 		<>
@@ -74,6 +102,10 @@ function Signed({ hash, onExpired }: { hash: string; onExpired: () => void }) {
 export function start() {
 	history.scrollRestoration = "manual";
 	document.title = "MofuBot";
+	if (embedded()) {
+		const theme = initialTheme();
+		if (theme) applyScheme(theme);
+	}
 	const show = () => createRoot(document.getElementById("app") as HTMLElement).render(<Portal />);
 	enter().then(show, (error) => {
 		show();

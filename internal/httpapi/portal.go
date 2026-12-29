@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -140,23 +141,55 @@ func (s *Server) portalRoutes() {
 // kit 是独立前端可以直接引用的脚本和样式。网页放在哪一层都能写成 ./mofubot/app.css，所以每一层都有这个文件夹。
 const kit = "mofubot/"
 
+// siteFrameAncestors 返回允许嵌入应用页面的站点来源列表，已剔除格式非法或包含指令字符的值。
+func (s *Server) siteFrameAncestors(ctx context.Context, siteID string) []string {
+	if siteID == "" || s.Sites == nil {
+		return nil
+	}
+	current, err := s.Sites.Get(ctx, siteID)
+	if err != nil || !current.Enabled {
+		return nil
+	}
+	var out []string
+	for _, raw := range current.Hello.Origins {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+			continue
+		}
+		origin := u.Scheme + "://" + u.Host
+		if strings.ContainsAny(origin, " \t\r\n;,") {
+			continue
+		}
+		if !slices.Contains(out, origin) {
+			out = append(out, origin)
+		}
+	}
+	return out
+}
+
 // pluginWeb 提供独立前端的文件。响应头让它们只能在隔离的框里运行，直接打开也一样。
 func (s *Server) pluginWeb(files *assets) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token, name := r.PathValue("token"), r.PathValue("path")
-		_, base, err := s.Plugins.WebBase(token)
+		_, base, siteID, err := s.Plugins.WebBase(token)
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
 		own := base + "plugin-web/" + token + "/"
 		origin, _ := url.Parse(base)
+		ancestors := []string{origin.Scheme + "://" + origin.Host}
+		for _, allowed := range s.siteFrameAncestors(r.Context(), siteID) {
+			if !slices.Contains(ancestors, allowed) {
+				ancestors = append(ancestors, allowed)
+			}
+		}
 		h := w.Header()
 		h.Set("Content-Security-Policy", strings.Join([]string{
 			"sandbox allow-scripts allow-forms allow-downloads", "default-src 'none'",
 			"script-src " + own + " 'wasm-unsafe-eval'", "worker-src blob:", "style-src " + own + " 'unsafe-inline'", "font-src " + own + " data:",
 			"img-src " + own + " " + base + "v1/plugin-media/ data: blob:", "media-src " + own + " " + base + "v1/plugin-media/ data: blob:",
-			"connect-src 'none'", "form-action 'none'", "base-uri 'none'", "frame-ancestors " + origin.Scheme + "://" + origin.Host,
+			"connect-src 'none'", "form-action 'none'", "base-uri 'none'", "frame-ancestors " + strings.Join(ancestors, " "),
 		}, "; "))
 		h.Set("Referrer-Policy", "no-referrer")
 		// 隔离以后来源是空的，读取自己的模块和字体也算跨站。

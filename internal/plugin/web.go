@@ -27,7 +27,9 @@ const pageLife = 12 * time.Hour
 type webGrant struct {
 	Plugin string `json:"p"`
 	// Base 见 Screen.Base。
-	Base    string `json:"b"`
+	Base string `json:"b"`
+	// SiteID 是打开这个应用的网站，用于允许该网站已登记的来源内嵌应用页面。
+	SiteID  string `json:"s,omitempty"`
 	Expires int64  `json:"e"`
 }
 
@@ -35,11 +37,11 @@ type webGrant struct {
 var plainBase = regexp.MustCompile(`^https?://[A-Za-z0-9.:\[\]_-]+(/[A-Za-z0-9._~%-]+)*/$`)
 
 // page 给出独立前端的网页的地址。
-func (m *media) page(id, base, entry string) (string, error) {
+func (m *media) page(id, base, siteID, entry string) (string, error) {
 	if !plainBase.MatchString(base) {
 		return "", refusal("不知道是哪个页面在打开应用")
 	}
-	raw, err := json.Marshal(webGrant{id, base, time.Now().Add(pageLife).Unix()})
+	raw, err := json.Marshal(webGrant{Plugin: id, Base: base, SiteID: siteID, Expires: time.Now().Add(pageLife).Unix()})
 	if err != nil {
 		return "", err
 	}
@@ -49,7 +51,7 @@ func (m *media) page(id, base, entry string) (string, error) {
 
 // Web 打开独立前端的一个文件。插件停用后读不到。
 func (m *Manager) Web(token, name string) (*os.File, error) {
-	id, _, err := m.WebBase(token)
+	id, _, _, err := m.WebBase(token)
 	if err != nil {
 		return nil, err
 	}
@@ -73,20 +75,20 @@ func (m *Manager) Web(token, name string) (*os.File, error) {
 	return f, nil
 }
 
-// WebBase 检查地址里的凭据，返回插件和它的 Screen.Base。
-func (m *Manager) WebBase(token string) (id, base string, err error) {
+// WebBase 检查地址里的凭据，返回插件、它的 Screen.Base 以及打开它的网站编号。
+func (m *Manager) WebBase(token string) (id, base, siteID string, err error) {
 	body, mac, _ := strings.Cut(token, ".")
 	raw, err := base64.RawURLEncoding.DecodeString(body)
 	var g webGrant
 	if err != nil || !hmac.Equal([]byte(mac), []byte(m.media.mac("web", body))) || json.Unmarshal(raw, &g) != nil || time.Now().Unix() > g.Expires {
-		return "", "", store.ErrNotFound
+		return "", "", "", store.ErrNotFound
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if i := m.items[g.Plugin]; i == nil || i.process == nil {
-		return "", "", store.ErrNotFound
+		return "", "", "", store.ErrNotFound
 	}
-	return g.Plugin, g.Base, nil
+	return g.Plugin, g.Base, g.SiteID, nil
 }
 
 // addressed 把内容里写成 remote:https:// 或 asset: 的整段文字换成能直接用的图片地址，不改动原来的内容。

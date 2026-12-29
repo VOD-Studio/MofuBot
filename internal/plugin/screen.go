@@ -248,6 +248,60 @@ func (m *Manager) Entries(v plugin.Viewer) []Entry {
 	return out
 }
 
+// AppMeta 是展示应用入口时的公开元信息，不含任何用户或聊天室数据。
+type AppMeta struct {
+	Plugin       string            `json:"plugin"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Title        string            `json:"title"`
+	Locales      map[string]string `json:"locales,omitempty"`
+	Description  string            `json:"description,omitempty"`
+	Descriptions map[string]string `json:"descriptions,omitempty"`
+	Icon         string            `json:"icon,omitempty"`
+	Audience     string            `json:"audience"`
+	View         string            `json:"view,omitempty"`
+}
+
+// AppInfo 按插件、应用编号与是否带聊天室查找公开的应用元信息。
+func (m *Manager) AppInfo(id, uiID string, room bool) (AppMeta, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.items[id]
+	if i == nil || i.process == nil {
+		return AppMeta{}, false
+	}
+	for _, u := range i.manifest.UI {
+		if u.ID != uiID || u.At != plugin.AtApp || u.Audience == plugin.ForAdmin {
+			continue
+		}
+		if (u.Audience == plugin.ForRoom) != room || m.closed(id, u) {
+			continue
+		}
+		var descriptions map[string]string
+		for lang, text := range i.manifest.Locales {
+			if text.Description != "" {
+				if descriptions == nil {
+					descriptions = map[string]string{}
+				}
+				descriptions[lang] = text.Description
+			}
+		}
+		return AppMeta{
+			Plugin:       id,
+			ID:           u.ID,
+			Name:         i.manifest.Name,
+			Title:        u.Title,
+			Locales:      u.Locales,
+			Description:  i.manifest.Description,
+			Descriptions: descriptions,
+			Icon:         cmp.Or(u.Icon, i.manifest.Icon),
+			Audience:     u.Audience,
+			View:         u.View,
+		}, true
+	}
+	return AppMeta{}, false
+}
+
 // OpenScreen 打开一个界面，或在打开的界面里换路径。换路径时没完成的上一次会取消。
 func (m *Manager) OpenScreen(ctx context.Context, id, name string, v plugin.Viewer, in Screen) (Opened, error) {
 	if err := in.valid(); err != nil {
@@ -278,7 +332,7 @@ func (m *Manager) OpenScreen(ctx context.Context, id, name string, v plugin.View
 	m.mu.Unlock()
 
 	if info.View == plugin.ViewApp {
-		src, err := m.media.page(id, in.Base, entryOf(info))
+		src, err := m.media.page(id, in.Base, v.SiteID, entryOf(info))
 		m.mu.Lock()
 		s.base, s.context = in.Base, in.Context
 		m.mu.Unlock()

@@ -415,3 +415,93 @@ func TestPluginButtons(t *testing.T) {
 		t.Errorf("聊天窗口里能进的，不含聊天室的：%s", got)
 	}
 }
+
+// 嵌入模式只放行已登记站点的来源，并能匿名读取应用的公开元信息。
+func TestPluginAppEmbedAndInfo(t *testing.T) {
+	r := newChatRoom(t)
+	r.installKeeper()
+
+	// 不带 site 时禁止被嵌入
+	plainResp, err := http.Get(r.url + "/app/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = plainResp.Body.Close()
+	if got := plainResp.Header.Get("X-Frame-Options"); got != "DENY" {
+		t.Errorf("默认 /app/ 应禁止嵌入，得到 X-Frame-Options=%q", got)
+	}
+	if csp := plainResp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Errorf("默认 /app/ CSP 应禁止嵌入：%q", csp)
+	}
+
+	// 带有效已启用 site 时只放行该站点的 Origins
+	embedResp, err := http.Get(r.url + "/app/?site=" + url.QueryEscape(r.site.ID) + "&embed=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = embedResp.Body.Close()
+	if got := embedResp.Header.Get("X-Frame-Options"); got != "" {
+		t.Errorf("嵌入模式不应设 X-Frame-Options：%q", got)
+	}
+	if csp := embedResp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'self' https://plants.example") {
+		t.Errorf("嵌入模式应允许站点来源：%q", csp)
+	}
+
+	// 未知站点仍拒绝嵌入
+	badResp, err := http.Get(r.url + "/app/?site=unknown&embed=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = badResp.Body.Close()
+	if got := badResp.Header.Get("X-Frame-Options"); got != "DENY" {
+		t.Errorf("未知站点仍应禁止嵌入：%q", got)
+	}
+
+	// 独立前端 /plugin-web/ 也向该站点来源开放 frame-ancestors，才能在两层 iframe 里正常加载
+	alice := r.user("alice").enter()
+	var opened plugin.Opened
+	if code := alice.at(sdk.ForSite, "").call("POST", "/screens/open/keeper/canvas", plugin.Screen{Base: "https://mofu.example/bot/"}, &opened); code != 200 || opened.App == nil {
+		t.Fatalf("打开独立前端失败：%d %+v", code, opened)
+	}
+	rest, ok := strings.CutPrefix(opened.App.Src, "https://mofu.example/bot/")
+	if !ok {
+		t.Fatalf("意外的独立前端地址：%s", opened.App.Src)
+	}
+	webResp, err := http.Get(r.url + "/" + rest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = webResp.Body.Close()
+	if csp := webResp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "https://plants.example") {
+		t.Errorf("独立前端 CSP 应包含已登记站点来源：%q", csp)
+	}
+
+	// /apps/info 无需登录即可返回应用的公开元信息（受站点 Origin 保护）
+	getInfo := func(path string) (int, plugin.AppMeta) {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, r.url+"/v1/widget/"+r.site.ID+"/apps/info?path="+url.QueryEscape(path), nil)
+		req.Header.Set("Origin", "https://plants.example")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var meta plugin.AppMeta
+		if resp.StatusCode == 200 {
+			_ = json.NewDecoder(resp.Body).Decode(&meta)
+		}
+		return resp.StatusCode, meta
+	}
+	if code, meta := getInfo("/keeper/wall~r1/draw"); code != 200 || meta.Plugin != "keeper" || meta.ID != "wall" || meta.Title != "Wall" || meta.Audience != sdk.ForRoom || meta.Icon != "book" {
+		t.Errorf("群聊应用元信息不对：%d %+v", code, meta)
+	}
+	if code, meta := getInfo("/keeper/canvas"); code != 200 || meta.Audience != sdk.ForSite || meta.View != sdk.ViewApp {
+		t.Errorf("站内应用元信息不对：%d %+v", code, meta)
+	}
+	if code, _ := getInfo("/keeper/wall"); code != 404 {
+		t.Errorf("聊天室应用缺少房间号应返回 404：%d", code)
+	}
+	if code, _ := getInfo("/keeper/keep"); code != 404 {
+		t.Errorf("非 app 界面不应返回：%d", code)
+	}
+}

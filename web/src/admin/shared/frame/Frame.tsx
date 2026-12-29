@@ -46,7 +46,13 @@ export function Frame({ host, plugin, ui, lang, title, route, go, context, fill,
 	const frame = useRef<HTMLIFrameElement>(null);
 	const send = useRef<(message: Message) => void>(undefined);
 	const instance = useRef<string>(undefined);
-	const state = (): State => ({ lang, dark: matchMedia(DARK).matches, route, lead });
+	const isDark = () => {
+		const scheme = document.documentElement.style.colorScheme;
+		if (scheme === "dark") return true;
+		if (scheme === "light") return false;
+		return matchMedia(DARK).matches;
+	};
+	const state = (): State => ({ lang, dark: isDark(), route, lead });
 	const now = useRef({ state, route, go, context });
 	now.current = { state, route, go, context };
 
@@ -166,7 +172,11 @@ export function Frame({ host, plugin, ui, lang, title, route, go, context, fill,
 		const media = matchMedia(DARK);
 		const changed = () => send.current?.({ state: now.current.state() });
 		media.addEventListener("change", changed);
-		return () => media.removeEventListener("change", changed);
+		addEventListener("mofubot:theme", changed);
+		return () => {
+			media.removeEventListener("change", changed);
+			removeEventListener("mofubot:theme", changed);
+		};
 	}, []);
 
 	return (

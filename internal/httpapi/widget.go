@@ -26,6 +26,7 @@ import (
 	"github.com/VOD-Studio/mofubot/internal/persona"
 	"github.com/VOD-Studio/mofubot/internal/platform"
 	"github.com/VOD-Studio/mofubot/internal/plugin"
+	"github.com/VOD-Studio/mofubot/internal/portal"
 	"github.com/VOD-Studio/mofubot/internal/settings"
 	"github.com/VOD-Studio/mofubot/internal/site"
 	"github.com/VOD-Studio/mofubot/internal/songbook"
@@ -134,7 +135,7 @@ func (s *Server) widgetRoutes() {
 			} else if guest := r.Header.Get("X-Mofubot-Guest"); guestID.MatchString(guest) {
 				v.owner = "guest:" + guest
 			}
-			if v.owner == "" && path != "/config" {
+			if v.owner == "" && path != "/config" && path != "/apps/info" {
 				writeError(w, http.StatusUnauthorized, "unauthorized", "缺少用户身份")
 				return
 			}
@@ -369,6 +370,24 @@ func (s *Server) widgetRoutes() {
 			_, err = s.Sites.Identify(r.Context(), current, bearer(r))
 		}
 		return err == nil
+	})
+	handle("GET /apps/info", func(w http.ResponseWriter, r *http.Request, _ *visitor) {
+		if s.Plugins == nil {
+			writeError(w, http.StatusNotFound, "not_found", "没有这个应用")
+			return
+		}
+		pluginID, uiID, room, ok := portal.ParsePath(r.URL.Query().Get("path"))
+		if !ok {
+			writeError(w, http.StatusNotFound, "not_found", "没有这个应用")
+			return
+		}
+		meta, ok := s.Plugins.AppInfo(pluginID, uiID, room != "")
+		if !ok {
+			writeError(w, http.StatusNotFound, "not_found", "没有这个应用")
+			return
+		}
+		w.Header().Set("Cache-Control", "public, max-age=60")
+		writeJSON(w, http.StatusOK, meta)
 	})
 	handle("POST /apps/code", s.appCode)
 	handle("POST /confirmations/{id}", func(w http.ResponseWriter, r *http.Request, v *visitor) {
