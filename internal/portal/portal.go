@@ -266,6 +266,30 @@ func Path(pluginID, ui, room string, to sdk.Route) string {
 	return out
 }
 
+// ParsePath 解析应用路径（/插件/界面[~聊天室]/...），返回插件编号、界面编号与可选聊天室编号。
+func ParsePath(raw string) (pluginID, uiID, room string, ok bool) {
+	raw = strings.TrimPrefix(strings.TrimSpace(raw), "#")
+	pathPart, _, _ := strings.Cut(raw, "?")
+	pathPart = strings.TrimPrefix(pathPart, "/")
+	parts := strings.SplitN(pathPart, "/", 3)
+	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", "", false
+	}
+	pluginID = parts[0]
+	uiPart, roomPart, hasRoom := strings.Cut(parts[1], "~")
+	if uiPart == "" {
+		return "", "", "", false
+	}
+	if hasRoom {
+		decoded, err := url.PathUnescape(roomPart)
+		if err != nil || decoded == "" {
+			return "", "", "", false
+		}
+		room = decoded
+	}
+	return pluginID, uiPart, room, true
+}
+
 // Link 给出能打开应用的网址。人在网站上时经过网站的页面，由那里的聊天窗口用本人的身份登录；
 // 在聊天平台上时，私聊里直接给本人的登录网址，群里给出到私聊去打开的网址。
 func (s *Service) Link(ctx context.Context, id string, info sdk.UIInfo, to sdk.Route, who sdk.Scope) (string, error) {

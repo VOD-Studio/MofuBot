@@ -154,10 +154,15 @@ function AppPane({ app }: { app: ActiveApp }) {
 
 	useEffect(() => {
 		setReady(false);
+		const appOrigin = new URL(app.url, location.href).origin;
 		const onMessage = (e: MessageEvent) => {
-			if (e.source === frameRef.current?.contentWindow) {
+			if (e.source === frameRef.current?.contentWindow && e.origin === appOrigin) {
 				const data = e.data;
-				if (data && typeof data === "object" && (data.method === "ready" || data.type === "ready")) {
+				if (
+					data &&
+					typeof data === "object" &&
+					(data.type === "mofubot:portal:ready" || data.method === "ready" || data.type === "ready")
+				) {
 					setReady(true);
 				}
 			}
@@ -807,7 +812,7 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 							class="icon"
 							part="icon-button"
 							aria-label="在新标签打开"
-							onClick={() => state.app && chat.openApp(state.app.path, { newTab: true })}
+							onClick={() => state.app && void chat.openApp(state.app.path, { newTab: true }).catch(() => undefined)}
 						>
 							<Icon name="external" />
 						</button>

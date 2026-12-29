@@ -1,7 +1,15 @@
 import type { IdentitySource } from "#widget/features/chat/api/client.ts";
-import { type ConfirmHandler, MofuBotElement, type NavigateHandler, TAG } from "./element.tsx";
+import { APP_TAG, MofuBotAppElement } from "./app-element.tsx";
+import {
+	type ConfirmHandler,
+	MofuBotElement,
+	type NavigateHandler,
+	type OpenAppOptions,
+	type ResolvedAppInfo,
+	TAG,
+} from "./element.tsx";
 
-/** 用一行脚本接入时，网站页面通过它操作聊天窗口 */
+/** 用一行脚本接入时，网站页面通过它操作聊天窗口与插件应用 */
 export interface MofuBotWidget {
 	/** 提供当前用户的身份令牌，访客返回空值 */
 	identity(source: IdentitySource): void;
@@ -18,6 +26,12 @@ export interface MofuBotWidget {
 	close(): void;
 	/** 打开窗口并发送一条消息 */
 	send(text: string): void;
+	/** 在统一弹出层（或新标签）中打开插件应用，传入路径或本站 #mofubot-app= 链接 */
+	openApp(path: string, options?: OpenAppOptions): Promise<void>;
+	/** 关闭正在展示的插件应用弹出层 */
+	closeApp(): void;
+	/** 查询插件应用的公开展示信息（标题、说明、图标、可见范围） */
+	appInfo(path: string): Promise<ResolvedAppInfo | null>;
 	/** 窗口是否可用，未配置模型或已停用时为 false */
 	readonly ready: boolean;
 }
@@ -25,6 +39,7 @@ export interface MofuBotWidget {
 const script = document.currentScript as HTMLScriptElement | null;
 if (script?.src) MofuBotElement.defaultEndpoint = new URL(".", script.src).href;
 if (!customElements.get(TAG)) customElements.define(TAG, MofuBotElement);
+if (!customElements.get(APP_TAG)) customElements.define(APP_TAG, MofuBotAppElement);
 
 /** 脚本带有 data-site 时自动放一个悬浮窗口，并提供 window.MofuBot */
 function start(source: HTMLScriptElement, site: string) {
@@ -53,6 +68,9 @@ function start(source: HTMLScriptElement, site: string) {
 		open: () => element.open(),
 		close: () => element.close(),
 		send: (text) => element.send(text),
+		openApp: (path, options) => element.openApp(path, options),
+		closeApp: () => element.closeApp(),
+		appInfo: (path) => element.appInfo(path),
 		get ready() {
 			return element.ready;
 		},

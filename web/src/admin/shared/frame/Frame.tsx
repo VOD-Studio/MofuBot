@@ -46,9 +46,17 @@ export function Frame({ host, plugin, ui, lang, title, route, go, context, fill,
 	const frame = useRef<HTMLIFrameElement>(null);
 	const send = useRef<(message: Message) => void>(undefined);
 	const instance = useRef<string>(undefined);
-	const state = (): State => ({ lang, dark: matchMedia(DARK).matches, route, lead });
+	const isDark = () => {
+		const scheme = document.documentElement.style.colorScheme;
+		if (scheme === "dark") return true;
+		if (scheme === "light") return false;
+		return matchMedia(DARK).matches;
+	};
+	const state = (): State => ({ lang, dark: isDark(), route, lead });
 	const now = useRef({ state, route, go, context });
 	now.current = { state, route, go, context };
+	const fallbackTimer = useRef<number | undefined>(undefined);
+	const loadTimer = useRef<number | undefined>(undefined);
 
 	const open = useCallback(
 		async (signal: AbortSignal) => {
@@ -147,15 +155,24 @@ export function Frame({ host, plugin, ui, lang, title, route, go, context, fill,
 			});
 			frame.current.contentWindow?.postMessage({ type: WELCOME, state: now.current.state() }, "*", [channel.port2]);
 			// 兜底延时：旧插件没有调用 host.ready() 时也能平滑展示
-			setTimeout(() => setReady(true), 250);
+			clearTimeout(fallbackTimer.current);
+			fallbackTimer.current = window.setTimeout(() => setReady(true), 250);
 		};
 		addEventListener("message", greet);
 		return () => {
 			removeEventListener("message", greet);
+			clearTimeout(fallbackTimer.current);
 			port?.close();
 			send.current = undefined;
 		};
 	}, [host, again, lang]);
+
+	useEffect(() => {
+		return () => {
+			clearTimeout(fallbackTimer.current);
+			clearTimeout(loadTimer.current);
+		};
+	}, [src, turn]);
 
 	const where = keyOf(route);
 	useEffect(() => {
@@ -166,7 +183,11 @@ export function Frame({ host, plugin, ui, lang, title, route, go, context, fill,
 		const media = matchMedia(DARK);
 		const changed = () => send.current?.({ state: now.current.state() });
 		media.addEventListener("change", changed);
-		return () => media.removeEventListener("change", changed);
+		addEventListener("mofubot:theme", changed);
+		return () => {
+			media.removeEventListener("change", changed);
+			removeEventListener("mofubot:theme", changed);
+		};
 	}, []);
 
 	return (
@@ -205,7 +226,10 @@ export function Frame({ host, plugin, ui, lang, title, route, go, context, fill,
 					sandbox="allow-scripts allow-forms allow-downloads"
 					referrerPolicy="no-referrer"
 					// 没有接通也显示出来，里面可能写着原因
-					onLoad={() => setTimeout(() => setReady(true), 1500)}
+					onLoad={() => {
+						clearTimeout(loadTimer.current);
+						loadTimer.current = window.setTimeout(() => setReady(true), 1500);
+					}}
 					className={cn("size-full grow border-0 transition-opacity duration-300", !ready && "opacity-0")}
 				/>
 			)}

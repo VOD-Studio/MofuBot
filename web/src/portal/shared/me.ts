@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Unauthorized } from "#admin/shared/api/client.ts";
 import { type Language, served, useLanguage } from "#admin/shared/i18n/i18n.ts";
+import { embedded } from "./location.ts";
 import { type Audience, headers, home } from "./session.ts";
 
 /** 能打开的一个应用 */
@@ -19,11 +20,26 @@ export interface App {
 export interface Me {
 	user: { name: string };
 	robot: { name: string; avatar: string };
-	site: { name: string; url: string };
+	site: { id: string; name: string; url: string; origins?: string[] };
 	room?: { id: string; name: string; manage: boolean };
 	/** 离开时回到的页面 */
 	back: string;
 	apps: App[];
+}
+
+/** 根据已验签的站点来源列表确定嵌入模式下安全通信的宿主 origin */
+export function embedOriginOf(me: Me): string | null {
+	const origins = me.site.origins ?? [];
+	if (origins.length === 0) return null;
+	if (me.back) {
+		try {
+			const backOrigin = new URL(me.back).origin;
+			if (origins.includes(backOrigin)) return backOrigin;
+		} catch {
+			// 回落到登记的第一个来源
+		}
+	}
+	return origins[0] ?? null;
 }
 
 /** 插件用的语言代码，zh-CN 写作 zh */
@@ -46,7 +62,10 @@ export function useMe(room?: string) {
 	const load = useCallback(async () => {
 		try {
 			const me = await read(room);
-			if (me.site.url) home.set({ name: me.site.name, url: me.site.url });
+			const wantSite = embedded() ? new URLSearchParams(location.search).get("site") : null;
+			if (me.site.url && (!wantSite || me.site.id === wantSite)) {
+				home.set({ name: me.site.name, url: me.site.url });
+			}
 			setFound({ room, me });
 		} catch (failure) {
 			setFound({ room, failure: failure instanceof Error ? failure : new Error(String(failure)) });

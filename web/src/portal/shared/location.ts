@@ -70,3 +70,12 @@ export function arrival(hash: string) {
 /** 回到网站的地址，那里的聊天窗口看到标记会登录后再打开这个应用 */
 export const returning = (site: string, hash: string) =>
 	`${site.replace(/#.*$/, "")}#mofubot-app=${encodeURIComponent(hash.replace(/^#/, ""))}`;
+
+/** 当前是不是被宿主页面通过弹窗或内嵌方式打开 */
+export const embedded = () => new URLSearchParams(location.search).get("embed") === "1";
+
+/** 宿主通过地址指定的初始明暗主题 */
+export const initialTheme = () => {
+	const value = new URLSearchParams(location.search).get("theme");
+	return value === "light" || value === "dark" ? value : "";
+};

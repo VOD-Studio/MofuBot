@@ -1,4 +1,4 @@
-import { ADD, BACK, CLOSE, DOC, MORE, outlined, PLUGIN, SEND, TOOLBOX, TRASH } from "#common/shapes.ts";
+import { ADD, APP, BACK, CLOSE, DOC, GAME, MORE, outlined, PLUGIN, SEND, TOOLBOX, TRASH } from "#common/shapes.ts";
 
 const SHAPES = {
 	home: '<path d="M12 28V50Q12 56 18 56H46Q52 56 52 50V28Z" fill="#ffffff"/><path d="M29 9Q32 6.5 35 9L59 29Q61 32 58 34H6Q3 32 5 29Z" fill="#ff9dbb"/><ellipse cx="20.4" cy="47.6" rx="2.6" ry="1.7" fill="#ff8fae" stroke="none"/><ellipse cx="43.6" cy="47.6" rx="2.6" ry="1.7" fill="#ff8fae" stroke="none"/><circle cx="25" cy="43" r="2.1" fill="#43355f" stroke="none"/><circle cx="39" cy="43" r="2.1" fill="#43355f" stroke="none"/><path d="M29 46.4q1.5 2 3 0q1.5 2 3 0" fill="none" stroke="#43355f" stroke-width="2"/>',
@@ -12,6 +12,8 @@ const SHAPES = {
 		'<path d="M32 14V7" fill="none" stroke="#43355f" stroke-width="3"/><circle cx="32" cy="7" r="3.4" fill="#ff9dbb" stroke="#43355f" stroke-width="3"/><path d="M8 31Q3 31 3 36T8 42ZM56 31Q61 31 61 36T56 42Z" fill="#ffdf70"/><path d="M19 14H45Q56 14 56 25V43Q56 54 45 54H19Q8 54 8 43V25Q8 14 19 14Z" fill="#c9b5ff"/><path d="M21 23H43Q49 23 49 29V39Q49 45 43 45H21Q15 45 15 39V29Q15 23 21 23Z" fill="#f7f2ff" stroke-width="2.6"/><ellipse cx="21.4" cy="37.6" rx="2.6" ry="1.7" fill="#ff8fae" stroke="none"/><ellipse cx="42.6" cy="37.6" rx="2.6" ry="1.7" fill="#ff8fae" stroke="none"/><circle cx="25" cy="33" r="2.1" fill="#43355f" stroke="none"/><circle cx="39" cy="33" r="2.1" fill="#43355f" stroke="none"/><path d="M29 36.4q1.5 2 3 0q1.5 2 3 0" fill="none" stroke="#43355f" stroke-width="2"/><path d="M14 25Q14 20 19 20" fill="none" stroke="#ffffff" stroke-width="3" opacity=".75"/>',
 	link: '<g transform="rotate(-42 32 32)"><path d="M12 21H30Q41 21 41 32T30 43H12Q1 43 1 32T12 21ZM13 28.5Q9 28.5 9 32T13 35.5H29Q33 35.5 33 32T29 28.5Z" fill="#8fe3c6" fill-rule="evenodd"/><path d="M34 21H52Q63 21 63 32T52 43H34Q23 43 23 35H31Q32 35.5 35 35.5H51Q55 35.5 55 32T51 28.5H35Q31 28.5 31 31H23Q23 21 34 21Z" fill="#ff9dbb"/></g><path d="M51 47l1.8 4.2 4.2 1.8-4.2 1.8L51 59l-1.8-4.2-4.2-1.8 4.2-1.8Z" fill="#ffe070" stroke-width="2.2"/>',
 	plugin: PLUGIN,
+	app: APP,
+	game: GAME,
 	usage:
 		'<path d="M8 34H20Q22 34 22 36V54H6V36Q6 34 8 34Z" fill="#7cc4ff"/><path d="M26 12H38Q40 12 40 14V54H24V14Q24 12 26 12Z" fill="#ff9dbb"/><path d="M44 24H56Q58 24 58 26V54H42V26Q42 24 44 24Z" fill="#ffdf70"/><path d="M4 54H60" fill="none" stroke="#43355f" stroke-width="3"/><path d="M12 40v5M30.5 18v7M48.5 30v6" fill="none" stroke="#ffffff" stroke-width="3" opacity=".75"/>',
 	toolbox: TOOLBOX,
