@@ -429,8 +429,11 @@ func TestTelegramCommands(t *testing.T) {
 	tg.quiet()
 
 	menu := func(name string) string { return tg.read(func() string { return tg.menus[name] }) }
-	r.eventually("菜单设置好", func() bool { return menu("all_group_chatsja") != "" && menu("all_private_chatsja") != "" })
+	r.eventually("菜单设置好", func() bool { return menu("all_chat_administratorsja") != "" })
 	group, private := menu("all_group_chats"), menu("all_private_chats")
+	if managers := menu("all_chat_administrators"); managers != group {
+		t.Errorf("未安装群管插件时，群管理员应看到相同的群命令而非网站管理菜单：%s", managers)
+	}
 	if en := menu("all_private_chatsen"); !strings.Contains(en, "See what I can do") {
 		t.Errorf("英文菜单不对：%s", en)
 	}
@@ -445,7 +448,12 @@ func TestTelegramCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.eventually("藏起来的命令从菜单里去掉", func() bool {
-		return !strings.Contains(menu("all_private_chats"), "quiet") && strings.Contains(menu("all_private_chats"), "help")
+		for _, scope := range []string{"all_private_chats", "all_group_chats", "all_chat_administrators"} {
+			if list := menu(scope); strings.Contains(list, "quiet") || !strings.Contains(list, "help") {
+				return false
+			}
+		}
+		return true
 	})
 	list, err := r.app.Platforms.Menu(t.Context(), r.siteID, v.ID)
 	if err != nil || !slices.ContainsFunc(list, func(c protocol.ChatCommand) bool { return c.Name == "quiet" }) {

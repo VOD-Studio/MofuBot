@@ -20,6 +20,7 @@ import { Card } from "#admin/shared/ui/page.tsx";
 import { Column } from "#admin/shared/ui/scroll.tsx";
 import { Credentials, Manners, Name } from "./PlatformFields.tsx";
 import { Links, Recent, Reconnect, Remove } from "./PlatformParts.tsx";
+import { TelegramSafety } from "./TelegramSafety.tsx";
 
 type Props = { place: Place; platform: Platform; kind: PlatformKind };
 
@@ -35,6 +36,7 @@ export function Telegram({ place, platform, kind, library }: Props & { library: 
 	return (
 		<>
 			<Column className="gap-4">
+				<TelegramSafety path={path} platform={platform} />
 				{state === "error" && <Reconnect path={base} platform={platform} kind={kind} error={error} />}
 				<Looks place={place} platform={platform} onFollow={(on) => save({ profile: on ? "on" : "off" })} />
 				<Links path={`${path}/links`} platform={platform} place={place} />
@@ -141,7 +143,7 @@ function Plugins({
 	return (
 		<PlacePlugins
 			where={{ site: place.site.id, platform: place.id, kind: "telegram" }}
-			help={<p>点开一个，可以挑哪些命令放进输入 / 时的菜单。没放进去的照样能用。</p>}
+			help={<p>私聊、群成员和群管理员各有一份菜单。点开插件可以隐藏命令，不影响手动输入。举报和处罚命令不会放进菜单。</p>}
 			first={
 				<>
 					{own && (

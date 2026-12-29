@@ -127,10 +127,13 @@ type MessageResult struct {
 
 // 群成员的变化。
 const (
-	MemberJoined = "joined"
-	MemberLeft   = "left"
-	MemberBanned = "banned"
-	// MemberChanged 是身份变了，例如成了管理员，或被禁言。
+	MemberJoined       = "joined"
+	MemberLeft         = "left"
+	MemberBanned       = "banned"
+	MemberUnbanned     = "unbanned"
+	MemberRestricted   = "restricted"
+	MemberUnrestricted = "unrestricted"
+	// MemberChanged 是其他身份变化，例如成了管理员。
 	MemberChanged = "changed"
 	// MemberAnnounced 是群里出现了“某人加入了群组”这样一条消息，MessageID 是它的编号。
 	MemberAnnounced = "announced"

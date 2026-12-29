@@ -53,24 +53,46 @@ type tgRefusal struct{ reason string }
 func (e tgRefusal) Error() string        { return "Telegram：" + e.explain() }
 func (e tgRefusal) Is(target error) bool { return target == ErrRefused }
 
-// explain 把常见的原因说成管理员看得懂的话，其余照抄。
-func (e tgRefusal) explain() string {
-	text := strings.ToLower(e.reason)
-	for _, v := range []struct{ mark, say string }{
-		{"not enough rights", "机器人不是群管理员，或没有这项权限"},
-		{"chat_admin_required", "机器人不是群管理员，或没有这项权限"},
-		{"need administrator rights", "机器人不是群管理员，或没有这项权限"},
-		{"user is an administrator", "对方是群管理员"},
-		{"can't remove chat owner", "对方是群主"},
-		{"only for supergroups", "普通群做不了，要先升级成超级群"},
-		{"message can't be deleted", "这条消息删不了，可能已经超过 48 小时，或机器人没有删消息的权限"},
-		{"can't initiate conversation", "对方没有找机器人说过话，私信发不过去"},
-		{"bot was blocked by the user", "对方屏蔽了机器人"},
-		{"user is deactivated", "对方的账号已经注销"},
-		{"chat not found", "找不到这个聊天室或这个人，对方可能没有找机器人说过话"},
-		{"file is too big", "文件超过 20 MB"},
-	} {
+var tgReasons = []struct{ mark, say string }{
+	{"not enough rights", "机器人不是群管理员，或没有这项权限"},
+	{"chat_admin_required", "机器人不是群管理员，或没有这项权限"},
+	{"need administrator rights", "机器人不是群管理员，或没有这项权限"},
+	{"user is an administrator", "对方是群管理员"},
+	{"can't remove chat owner", "对方是群主"},
+	{"only for supergroups", "普通群做不了，要先升级成超级群"},
+	{"message can't be deleted", "这条消息删不了，可能已经超过 48 小时，或机器人没有删消息的权限"},
+	{"can't initiate conversation", "对方没有找机器人说过话，私信发不过去"},
+	{"bot was blocked by the user", "对方屏蔽了机器人"},
+	{"user is deactivated", "对方的账号已经注销"},
+	{"chat not found", "找不到这个聊天室或这个人，对方可能没有找机器人说过话"},
+	{"file is too big", "文件超过 20 MB"},
+	{"message is not modified", "消息没有变化"},
+	{"message to delete not found", "消息已不存在"},
+	{"not a member", "机器人不在这个群里"},
+	{"was kicked", "机器人被移出群组"},
+	{"chat_write_forbidden", "机器人不能在这里发消息"},
+	{"message thread not found", "找不到这个话题"},
+	{"topic_closed", "话题已关闭"},
+	{tgMediaRefused, "不支持这个附件格式"},
+}
+
+// 不引用代理或平台返回的原文，错误链、告警、日志只接收已知短语或状态码。
+func tgReason(code int, detail string) string {
+	text := strings.ToLower(detail)
+	for _, v := range tgReasons {
 		if strings.Contains(text, v.mark) {
+			return v.mark
+		}
+	}
+	if code == http.StatusBadRequest && telegramBadMedia(text) {
+		return tgMediaRefused
+	}
+	return fmt.Sprintf("Bot API %d", code)
+}
+
+func (e tgRefusal) explain() string {
+	for _, v := range tgReasons {
+		if e.reason == v.mark {
 			return v.say
 		}
 	}
@@ -254,7 +276,7 @@ func (t *telegram) punish(ctx context.Context, room, person, action string, seco
 			allowed[name] = action == plugin.ModerateUnmute
 		}
 		in["permissions"], in["use_independent_chat_permissions"] = allowed, true
-		return false, t.call(ctx, "restrictChatMember", in, &done)
+		return false, t.callAPI(ctx, "restrictChatMember", in, &done, action == plugin.ModerateUnmute)
 	case plugin.ModerateKick:
 		if super { // 在群里时解除封禁就是移出去，不删他说过的话，也还能再进来
 			return false, t.call(ctx, "unbanChatMember", map[string]string{"chat_id": chat, "user_id": person}, &done)
@@ -266,7 +288,7 @@ func (t *telegram) punish(ctx context.Context, room, person, action string, seco
 		if !super {
 			return false, fmt.Errorf("%w：普通群没有封禁，直接把人拉回来就行", ErrUnsupported)
 		}
-		return false, t.call(ctx, "unbanChatMember", map[string]any{"chat_id": chat, "user_id": person, "only_if_banned": true}, &done)
+		return false, t.callAPI(ctx, "unbanChatMember", map[string]any{"chat_id": chat, "user_id": person, "only_if_banned": true}, &done, true)
 	}
 	return false, fmt.Errorf("%w: 不认识的动作 %q", ErrInvalid, action)
 }
@@ -338,10 +360,10 @@ func (t *telegram) tapped(ctx context.Context, h host, id string, from tgUser, c
 	}
 }
 
-// place 是聊天室的编号，话题群的每个话题是单独的聊天室。
+// place 保留默认话题原来的群编号；其他话题按独立聊天室处理。
 func place(chat tgChat, thread int64) string {
 	id := strconv.FormatInt(chat.ID, 10)
-	if thread != 0 {
+	if thread > 1 {
 		id += "/" + strconv.FormatInt(thread, 10)
 	}
 	return id
@@ -369,10 +391,18 @@ func (t *telegram) moved(ctx context.Context, h host, m *tgMove) {
 	switch {
 	case m.New.Status == "kicked":
 		change = plugin.MemberBanned
+	case m.Old.Status == "kicked" && m.New.Status == "left":
+		change = plugin.MemberUnbanned
 	case !m.Old.in() && m.New.in():
 		change = plugin.MemberJoined
 	case m.Old.in() && !m.New.in():
 		change = plugin.MemberLeft
+	case m.Old.manages() || m.New.manages():
+		change = plugin.MemberChanged
+	case m.New.Status == "restricted":
+		change = plugin.MemberRestricted
+	case m.Old.Status == "restricted" && m.New.Status == "member":
+		change = plugin.MemberUnrestricted
 	}
 	p := plugin.MemberParams{RoomName: m.Chat.Title, Change: change, Person: m.New.User.person(), By: m.From.person()}
 	p.Person.Manage, p.Person.Self, p.By.Self = m.New.manages(), m.New.User.ID == me, m.From.ID == me
@@ -395,8 +425,6 @@ type tgMedia struct {
 	Name     string  `json:"file_name"`
 	Title    string  `json:"title"`
 	MIME     string  `json:"mime_type"`
-	Width    int     `json:"width"`
-	Height   int     `json:"height"`
 	Length   int     `json:"length"`
 	Duration int     `json:"duration"`
 	Thumb    *tgFile `json:"thumbnail"`
@@ -404,6 +432,9 @@ type tgMedia struct {
 
 func (m tgMedia) attachment(kind string) plugin.Attachment {
 	out := plugin.Attachment{Ref: m.ID, Kind: kind, Name: m.Name, MIME: m.MIME, Size: m.Size, Width: max(m.Width, m.Length), Height: max(m.Height, m.Length), Duration: m.Duration}
+	if out.MIME == "" && m.Name != "" {
+		out.MIME = telegramFileType(m.Name)
+	}
 	if out.Name == "" {
 		out.Name = m.Title
 	}
@@ -420,7 +451,7 @@ func (m *tgMessage) attachments() (out []plugin.Attachment) {
 		out = append(out, plugin.Attachment{Ref: best.ID, Kind: plugin.AttachImage, MIME: "image/jpeg", Size: best.Size, Width: best.Width, Height: best.Height, ThumbRef: m.Photo[0].ID})
 	}
 	if s := m.Sticker; s != nil {
-		v := plugin.Attachment{Ref: s.ID, Kind: plugin.AttachSticker, Name: s.Emoji, Size: s.Size}
+		v := plugin.Attachment{Ref: s.ID, Kind: plugin.AttachSticker, Name: s.Emoji, MIME: s.mime(), Size: s.Size, Width: s.Width, Height: s.Height}
 		if s.Thumb != nil {
 			v.ThumbRef = s.Thumb.ID
 		}
@@ -453,25 +484,57 @@ func (m *tgMessage) attachments() (out []plugin.Attachment) {
 	return out
 }
 
-// mark 用文字说明取不来内容的附件，模型看到的是它。
-func mark(list []plugin.Attachment) (out string) {
+// mark 标出动态或暂时无法查看的内容；引用只带文字，不会重新下载原消息。
+func mark(list []plugin.Attachment, all bool) string {
+	var out strings.Builder
 	for _, a := range list {
-		name := map[string]string{plugin.AttachVideo: "视频", plugin.AttachAudio: "音频", plugin.AttachContact: "联系人", plugin.AttachPoll: "投票", plugin.AttachStory: "动态"}[a.Kind]
-		if name == "" {
+		var label string
+		switch a.Kind {
+		case plugin.AttachSticker:
+			label = "贴纸"
+		case plugin.AttachAnimation:
+			label = "动图"
+		case plugin.AttachVoice:
+			label = "语音"
+		case plugin.AttachVideo:
+			label = "视频"
+		case plugin.AttachAudio:
+			label = "音频"
+		case plugin.AttachContact:
+			label = "联系人"
+		case plugin.AttachPoll:
+			label = "投票"
+		case plugin.AttachStory:
+			label = "动态"
+		case plugin.AttachImage:
+			if !all {
+				continue
+			}
+			label = "图片"
+		case plugin.AttachFile:
+			if !all {
+				continue
+			}
+			label = "文件"
+		default:
 			continue
 		}
+		out.WriteString("［" + label)
 		if a.Name != "" {
-			name += "：" + clip(strings.Join(strings.Fields(a.Name), " "), 200)
+			out.WriteString("：" + clip(strings.Join(strings.Fields(a.Name), " "), 200))
 		}
-		out += "［" + name + "］"
+		out.WriteString("］")
 	}
-	return out
+	return out.String()
 }
 
 // full 是给插件看的完整内容，编号由 Service 补上平台。
 func (t *telegram) full(m *tgMessage, person plugin.ChatPerson, edited bool) *plugin.ChatMessage {
-	out := &plugin.ChatMessage{GroupID: strconv.FormatInt(m.Chat.ID, 10), Sender: person, Text: m.Text + m.Caption, SentAt: m.Date, Edited: edited, Album: m.Album, Attachments: m.attachments()}
-	if m.Reply != nil && m.Reply.ID != m.Thread {
+	out := &plugin.ChatMessage{
+		GroupID: place(m.Chat, 0), Room: plugin.RoomRef{RoomID: place(m.Chat, m.topicThread())},
+		Sender: person, Text: m.Text + m.Caption, SentAt: m.Date, Edited: edited, Album: m.Album, Attachments: m.attachments(),
+	}
+	if m.hasReply() {
 		out.ReplyTo = strconv.FormatInt(m.Reply.ID, 10)
 	}
 	if m.Via != nil {

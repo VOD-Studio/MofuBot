@@ -60,8 +60,10 @@ type host struct {
 	// state 是上次用 save 保存的内容，第一次为空。
 	state json.RawMessage
 	save  func(state any)
-	// commands 列出私聊或群里现在能用的命令，随插件变化。
-	commands func(ctx context.Context, direct bool) ([]protocol.ChatCommand, error)
+	// commands 区分私聊、群成员和群管理员。群管理员并不是网站管理员。
+	commands func(ctx context.Context, direct, managers bool) ([]protocol.ChatCommand, error)
+	// renameRoom 只更名，不以改名通知新建聊天室或刷新活跃时间。
+	renameRoom func(ctx context.Context, room, name string) error
 	// look 是机器人现在的样子，decide 保存新账号的资料要不要跟着它。
 	look   func(ctx context.Context) (look, error)
 	decide func(ctx context.Context, profile string) error

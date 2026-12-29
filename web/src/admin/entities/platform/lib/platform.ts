@@ -11,8 +11,12 @@ export const STATES = {
 	error: { tone: "pink", label: "没连上" },
 } as const;
 /** 对外接口要等程序来取消息才算连上 */
-export const stateOf = (p: Platform, kind?: PlatformKind) =>
-	p.status.state === "connecting" && kind?.key ? { tone: "lemon" as const, label: "等程序来取" } : STATES[p.status.state];
+export const stateOf = (p: Platform, kind?: PlatformKind) => {
+	if (p.paused) return { tone: "pink" as const, label: "已紧急暂停" };
+	if (p.status.state === "online" && p.alerts?.some((a) => !a.seen)) return { tone: "lemon" as const, label: "有新告警" };
+	if (p.status.state === "connecting" && kind?.key) return { tone: "lemon" as const, label: "等程序来取" };
+	return STATES[p.status.state];
+};
 
 export const blank = (kind: PlatformKind): PlatformAccount => ({
 	id: "",

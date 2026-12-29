@@ -5,14 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 
@@ -25,6 +28,8 @@ import (
 // telegram 用 Bot API 的长轮询收消息，不需要公网地址。
 type telegram struct {
 	base, token string
+	paused      atomic.Bool
+	notify      func(context.Context, Alert)
 
 	// poke 提醒 tend 马上看一遍。
 	poke chan struct{}
@@ -102,12 +107,7 @@ type tgMessage struct {
 	Text     string  `json:"text"`
 	Caption  string  `json:"caption"`
 	Entities []tgEntity
-	Reply    *struct {
-		ID      int64   `json:"message_id"`
-		From    *tgUser `json:"from"`
-		Text    string  `json:"text"`
-		Caption string  `json:"caption"`
-	} `json:"reply_to_message"`
+	Reply    *tgMessage `json:"reply_to_message"`
 	// Forward 说明转发自谁，按来源只有其中一项。
 	Forward *struct {
 		User   *tgUser `json:"sender_user"`
@@ -115,21 +115,15 @@ type tgMessage struct {
 		Sender *tgChat `json:"sender_chat"`
 		Chat   *tgChat `json:"chat"`
 	} `json:"forward_origin"`
-	Photo     []tgFile `json:"photo"`
-	Voice     *tgMedia `json:"voice"`
-	Document  *tgMedia `json:"document"`
-	Video     *tgMedia `json:"video"`
-	VideoNote *tgMedia `json:"video_note"`
-	Animation *tgMedia `json:"animation"`
-	Audio     *tgMedia `json:"audio"`
-	Sticker   *struct {
-		tgFile
-		Emoji    string  `json:"emoji"`
-		Animated bool    `json:"is_animated"`
-		Video    bool    `json:"is_video"`
-		Thumb    *tgFile `json:"thumbnail"`
-	} `json:"sticker"`
-	Contact *struct {
+	Photo     []tgFile   `json:"photo"`
+	Voice     *tgMedia   `json:"voice"`
+	Document  *tgMedia   `json:"document"`
+	Video     *tgMedia   `json:"video"`
+	VideoNote *tgMedia   `json:"video_note"`
+	Animation *tgMedia   `json:"animation"`
+	Audio     *tgMedia   `json:"audio"`
+	Sticker   *tgSticker `json:"sticker"`
+	Contact   *struct {
 		First string `json:"first_name"`
 		Last  string `json:"last_name"`
 		Phone string `json:"phone_number"`
@@ -160,7 +154,10 @@ type tgMessage struct {
 		} `json:"inline_keyboard"`
 	} `json:"reply_markup"`
 	// Joined 不为空时，这条消息说的是他们加入了群。
-	Joined []tgUser `json:"new_chat_members"`
+	Joined       []tgUser      `json:"new_chat_members"`
+	TopicCreated *tgTopicEvent `json:"forum_topic_created"`
+	TopicEdited  *tgTopicEvent `json:"forum_topic_edited"`
+	inaccessible bool
 }
 
 type tgChat struct {
@@ -168,6 +165,7 @@ type tgChat struct {
 	Type     string `json:"type"`
 	Title    string `json:"title"`
 	Username string `json:"username"`
+	Forum    bool   `json:"is_forum"`
 }
 
 // UnmarshalJSON 把图片说明的格式标记并入 Entities，两者不会同时出现。
@@ -175,6 +173,7 @@ func (m *tgMessage) UnmarshalJSON(raw []byte) error {
 	type plain tgMessage
 	var v struct {
 		plain
+		Date            *int64     `json:"date"`
 		Entities        []tgEntity `json:"entities"`
 		CaptionEntities []tgEntity `json:"caption_entities"`
 	}
@@ -182,6 +181,9 @@ func (m *tgMessage) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 	*m = tgMessage(v.plain)
+	if v.Date != nil {
+		m.Date, m.inaccessible = *v.Date, *v.Date == 0
+	}
 	m.Entities = append(v.Entities, v.CaptionEntities...)
 	return nil
 }
@@ -196,29 +198,27 @@ type tgUpdate struct {
 	} `json:"managed_bot"`
 	// Press 是有人点了消息下面的按钮。
 	Press *struct {
-		ID      string `json:"id"`
-		From    tgUser `json:"from"`
-		Data    string `json:"data"`
-		Message *struct {
-			ID      int64  `json:"message_id"`
-			Chat    tgChat `json:"chat"`
-			Thread  int64  `json:"message_thread_id"`
-			InTopic bool   `json:"is_topic_message"`
-		} `json:"message"`
+		ID      string     `json:"id"`
+		From    tgUser     `json:"from"`
+		Data    string     `json:"data"`
+		Message *tgMessage `json:"message"`
 	} `json:"callback_query"`
 	// Moved 是群成员有变化，机器人是群管理员时才有。
-	Moved *tgMove `json:"chat_member"`
+	Moved    *tgMove `json:"chat_member"`
+	BotMoved *tgMove `json:"my_chat_member"`
 }
 
 // tgState 是保存下来的位置，Next 是下一条没有处理的更新。
 type tgState struct {
-	Next int64 `json:"next"`
+	Next   int64                   `json:"next"`
+	Topics map[string]tgTopicTitle `json:"topics,omitempty"`
 	// Avatar 是换到 Telegram 上的头像的摘要，没有换过时为空。
 	Avatar string `json:"avatar,omitempty"`
 }
 
 type tgResponse struct {
 	OK          bool            `json:"ok"`
+	Code        int             `json:"error_code"`
 	Result      json.RawMessage `json:"result"`
 	Description string          `json:"description"`
 	Parameters  struct {
@@ -228,7 +228,12 @@ type tgResponse struct {
 
 // call 调用一个方法，被限流时等待后重试一次。
 func (t *telegram) call(ctx context.Context, method string, in, out any) error {
-	return t.retry(ctx, func() (*http.Request, error) {
+	return t.callAPI(ctx, method, in, out, false)
+}
+
+// 解禁和移出群可能是同一个 API，不能只看方法名放行。
+func (t *telegram) callAPI(ctx context.Context, method string, in, out any, release bool) error {
+	return t.retry(ctx, method, release, func() (*http.Request, error) {
 		raw, err := json.Marshal(in)
 		if err != nil {
 			return nil, err
@@ -262,7 +267,7 @@ func (t *telegram) upload(ctx context.Context, method, field, name string, data 
 }
 
 func (t *telegram) post(ctx context.Context, method, field, name string, data []byte, values map[string]string, out any) error {
-	return t.retry(ctx, func() (*http.Request, error) {
+	return t.retry(ctx, method, false, func() (*http.Request, error) {
 		var body bytes.Buffer
 		form := multipart.NewWriter(&body)
 		for k, v := range values {
@@ -270,7 +275,10 @@ func (t *telegram) post(ctx context.Context, method, field, name string, data []
 				return nil, err
 			}
 		}
-		part, err := form.CreateFormFile(field, name)
+		part, err := form.CreatePart(textproto.MIMEHeader{
+			"Content-Disposition": {multipart.FileContentDisposition(field, name)},
+			"Content-Type":        {telegramPartType(name, data)},
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -288,36 +296,55 @@ func (t *telegram) post(ctx context.Context, method, field, name string, data []
 	}, out)
 }
 
-func (t *telegram) retry(ctx context.Context, build func() (*http.Request, error), out any) error {
+func (t *telegram) retry(ctx context.Context, method string, release bool, build func() (*http.Request, error), out any) error {
 	for attempt := 0; ; attempt++ {
+		if !release && t.blocked(method) {
+			return errPaused
+		}
 		req, err := build()
 		if err != nil {
+			t.alert(ctx, method, 0, "Invalid endpoint")
 			return errors.New("接口地址无效")
 		}
 		resp, err := outbound.Do(client, req)
 		if err != nil {
+			t.alert(ctx, method, 0, "Connection failed")
 			return err
 		}
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 		_ = resp.Body.Close()
 		if err != nil {
+			t.alert(ctx, method, 0, "Incomplete response")
 			return err
 		}
+		code := resp.StatusCode
 		var v tgResponse
-		if err := json.Unmarshal(raw, &v); err != nil {
-			return &statusError{resp.StatusCode, raw}
+		if json.Unmarshal(raw, &v) != nil || (!v.OK && v.Description == "" && v.Code == 0) ||
+			(v.OK && (code/100 != 2 || json.Unmarshal(v.Result, out) != nil)) {
+			t.alert(ctx, method, code, "Invalid Bot API response")
+			return fmt.Errorf("无法识别 Telegram 接口响应（状态 %d）", code)
+		}
+		if v.OK {
+			return nil
+		}
+		if v.Code != 0 {
+			code = v.Code
+		}
+		reason := tgReason(code, v.Description)
+		if reason != "message is not modified" && reason != "message to delete not found" {
+			t.alert(ctx, method, code, reason)
 		}
 		switch {
-		case v.OK:
-			return json.Unmarshal(v.Result, out)
-		case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound:
+		case code == http.StatusUnauthorized:
 			return permanent("Telegram 不认识这个令牌，请重新从 @BotFather 复制")
-		case resp.StatusCode == http.StatusTooManyRequests && attempt == 0 && v.Parameters.RetryAfter <= 30:
+		case code == http.StatusNotFound:
+			return permanent("Telegram 接口不存在，请检查接口地址和令牌")
+		case code == http.StatusTooManyRequests && attempt == 0 && v.Parameters.RetryAfter <= 30:
 			if !wait(ctx, time.Duration(v.Parameters.RetryAfter)*time.Second) {
 				return ctx.Err()
 			}
 		default:
-			return tgRefusal{v.Description}
+			return tgRefusal{reason}
 		}
 	}
 }
@@ -335,8 +362,6 @@ func (t *telegram) run(ctx context.Context, h host) error {
 	if err := t.call(ctx, "deleteWebhook", struct{}{}, &done); err != nil {
 		return err
 	}
-	h.ready("@"+me.Username, "")
-
 	if len(h.state) > 0 {
 		_ = json.Unmarshal(h.state, &t.state)
 	} else {
@@ -351,6 +376,8 @@ func (t *telegram) run(ctx context.Context, h host) error {
 		}
 		t.save(h, func(v *tgState) { v.Next = next })
 	}
+	// 先划清积压消息的边界，不能跳过显示在线后才收到的第一条消息。
+	h.ready("@"+me.Username, "")
 	tending, stop := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() { t.tend(tending, h) })
@@ -358,12 +385,20 @@ func (t *telegram) run(ctx context.Context, h host) error {
 	defer stop()
 	for ctx.Err() == nil {
 		var updates []tgUpdate
-		if err := t.call(ctx, "getUpdates", map[string]any{"offset": t.next(), "timeout": 50, "allowed_updates": []string{"message", "edited_message", "managed_bot", "callback_query", "chat_member"}}, &updates); err != nil {
+		if err := t.call(ctx, "getUpdates", map[string]any{"offset": t.next(), "timeout": 50, "allowed_updates": []string{"message", "edited_message", "managed_bot", "callback_query", "chat_member", "my_chat_member"}}, &updates); err != nil {
 			return err
 		}
 		for _, u := range updates {
-			if err := t.take(ctx, h, u); err != nil {
-				return err
+			switch {
+			case u.BotMoved != nil:
+				t.membership(ctx, u.BotMoved)
+			case t.paused.Load() && u.Press != nil:
+				var answered bool
+				_ = t.call(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": u.Press.ID, "text": "机器人已紧急暂停", "show_alert": true}, &answered)
+			case !t.paused.Load() || u.Moved != nil || u.Managed != nil:
+				if err := t.take(ctx, h, u); err != nil {
+					return err
+				}
 			}
 			t.save(h, func(v *tgState) { v.Next = u.ID + 1 })
 		}
@@ -395,18 +430,14 @@ func (t *telegram) take(ctx context.Context, h host, u tgUpdate) error {
 		return nil
 	}
 	if p := u.Press; p != nil {
-		if strings.HasPrefix(p.Data, tapMark) && p.Message != nil {
-			thread := int64(0)
-			if p.Message.InTopic {
-				thread = p.Message.Thread
-			}
-			go t.tapped(ctx, h, p.ID, p.From, p.Message.Chat, p.Message.ID, thread, p.Data)
+		if strings.HasPrefix(p.Data, tapMark) && p.Message != nil && !p.Message.inaccessible {
+			go t.tapped(ctx, h, p.ID, p.From, p.Message.Chat, p.Message.ID, p.Message.topicThread(), p.Data)
 			return nil
 		}
 		var done bool
 		// 先让按钮停止转圈，再去掉按钮，免得重复点。都不影响结果。
 		_ = t.call(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": p.ID}, &done)
-		if p.Message == nil || p.Message.Chat.Type != "private" {
+		if p.Message == nil || p.Message.inaccessible || p.Message.Chat.Type != "private" {
 			return nil
 		}
 		var edited json.RawMessage
@@ -426,6 +457,14 @@ func (t *telegram) take(ctx context.Context, h host, u tgUpdate) error {
 		t.announced(ctx, h, m)
 		return nil
 	}
+	if m.TopicCreated != nil || m.TopicEdited != nil {
+		return t.topicEvent(ctx, h, m)
+	}
+	if root := m.topicRoot(m.topicThread()); root != nil {
+		if err := t.rememberTopic(ctx, h, m.Chat, root.ID, root.ID, root.TopicCreated.Name); err != nil {
+			return err
+		}
+	}
 	in, ok := t.incoming(ctx, m, u.Edited == nil)
 	if !ok {
 		return nil
@@ -438,10 +477,8 @@ func (t *telegram) incoming(ctx context.Context, m *tgMessage, fresh bool) (in p
 	t.mu.Lock()
 	me := t.me
 	t.mu.Unlock()
-	in.Room = protocol.ChatRoom{ID: strconv.FormatInt(m.Chat.ID, 10), Name: m.Chat.Title, Direct: m.Chat.Type == "private"}
-	if m.InTopic {
-		in.Room.ID = place(m.Chat, m.Thread)
-	}
+	thread := m.topicThread()
+	in.Room = protocol.ChatRoom{ID: place(m.Chat, thread), Name: t.topicName(m, thread), Direct: m.Chat.Type == "private"}
 	in.Message = protocol.ChatMessage{ID: strconv.FormatInt(m.ID, 10), Text: m.Text + m.Caption, SentAt: time.Unix(m.Date, 0)}
 	switch {
 	case m.Sender != nil && m.Sender.ID != 0:
@@ -455,11 +492,18 @@ func (t *telegram) incoming(ctx context.Context, m *tgMessage, fresh bool) (in p
 	if in.Room.Direct {
 		in.Room.Name = in.Message.Sender.Name
 	}
-	if m.Reply != nil && m.Reply.ID != m.Thread {
+	if m.hasReply() {
 		in.Message.ReplyTo = strconv.FormatInt(m.Reply.ID, 10)
-		in.Message.Mentioned = m.Reply.From != nil && m.Reply.From.ID == me.ID
-		if m.Reply.From != nil {
-			in.Message.Quote = &protocol.ChatQuote{Name: m.Reply.From.name(), Text: m.Reply.Text + m.Reply.Caption, Self: in.Message.Mentioned}
+		person := m.Reply.speaker()
+		in.Message.Mentioned = me.ID != 0 && person.ID == strconv.FormatInt(me.ID, 10)
+		text := m.Reply.Text + m.Reply.Caption
+		if m.Quoted != nil {
+			text = m.Quoted.Text
+		} else if text == "" {
+			text = mark(m.Reply.attachments(), true)
+		}
+		if person.ID != "" {
+			in.Message.Quote = &protocol.ChatQuote{Name: person.Name, Text: text, Self: in.Message.Mentioned}
 		}
 	}
 	units := utf16.Encode([]rune(in.Message.Text))
@@ -484,7 +528,7 @@ func (t *telegram) incoming(ctx context.Context, m *tgMessage, fresh bool) (in p
 	if fresh {
 		t.attach(ctx, m, &in.Message)
 	}
-	in.Message.Text += mark(m.attachments())
+	in.Message.Text += mark(m.attachments(), !fresh)
 	if m.Forward != nil {
 		name, _, _ := m.origin()
 		// 转发的话不是这个人说的，里面 @ 了谁也不算。
@@ -494,65 +538,22 @@ func (t *telegram) incoming(ctx context.Context, m *tgMessage, fresh bool) (in p
 	return in, len(in.Message.Forward) > 0 || strings.TrimSpace(in.Message.Text) != "" || len(in.Message.Images) > 0 || len(in.Message.Files) > 0 || in.Message.Voice != ""
 }
 
-// attach 取回图片、表情、语音和文件。取不到时写成文字，不丢掉整条消息。
-func (t *telegram) attach(ctx context.Context, m *tgMessage, out *protocol.ChatMessage) {
-	get := func(f tgFile, label string) []byte {
-		data, err := t.file(ctx, f)
-		if err != nil {
-			slog.Warn("取回 Telegram 附件失败", "error", err)
-			out.Text += label
-		}
-		return data
-	}
-	if n := len(m.Photo); n > 0 {
-		// 由小到大排列，取长边在 1280 左右的一张就够看清。
-		if image := picture(get(m.Photo[min(n-1, 2)], "［图片］")); image != "" {
-			out.Images = append(out.Images, image)
-		}
-	}
-	if s := m.Sticker; s != nil {
-		file := s.tgFile
-		if s.Animated || s.Video {
-			if s.Thumb == nil {
-				out.Text += "［表情：" + s.Emoji + "］"
-				return
-			}
-			file = *s.Thumb // 动态表情看缩略图
-		}
-		if image := picture(get(file, "［表情："+s.Emoji+"］")); image != "" {
-			out.Images = append(out.Images, image)
-		}
-	}
-	if m.Voice != nil {
-		if data := get(m.Voice.tgFile, "［语音］"); len(data) > 0 {
-			out.Voice = dataURL("audio/ogg", data)
-		}
-	}
-	if d := m.Document; d != nil && len(out.Files) < protocol.MaxChatFiles {
-		name := strings.TrimSpace(d.Name)
-		label := "［文件］"
-		if name != "" {
-			label = "［文件：" + protocol.CleanFileName(name) + "］"
-		}
-		if data := get(d.tgFile, label); len(data) > 0 {
-			kind := d.MIME
-			if kind == "" {
-				kind = detectMIME(name, data)
-			}
-			out.Files = append(out.Files, protocol.NewChatFile(name, kind, data))
-		}
-	}
-}
-
 func (t *telegram) file(ctx context.Context, f tgFile) ([]byte, error) {
 	if f.Size > maxMedia {
-		return nil, errors.New("文件太大")
+		return nil, ErrTooLarge
 	}
 	var info struct {
 		Path string `json:"file_path"`
+		Size int64  `json:"file_size"`
 	}
 	if err := t.call(ctx, "getFile", map[string]string{"file_id": f.ID}, &info); err != nil {
 		return nil, err
+	}
+	if info.Size > maxMedia {
+		return nil, ErrTooLarge
+	}
+	if info.Path == "" {
+		return nil, ErrUnsupported
 	}
 	return download(ctx, t.base+"/file/bot"+t.token+"/"+info.Path)
 }
@@ -560,66 +561,18 @@ func (t *telegram) file(ctx context.Context, f tgFile) ([]byte, error) {
 func (t *telegram) send(ctx context.Context, out outgoing) (string, error) {
 	chat, thread, _ := strings.Cut(out.RoomID, "/")
 	values := map[string]string{"chat_id": chat}
-	if thread != "" {
+	if thread != "" && thread != "1" {
 		values["message_thread_id"] = thread
 	}
 	if out.Typing {
 		var done bool
 		return "", t.call(ctx, "sendChatAction", merge(values, "action", "typing"), &done)
 	}
-	if out.File != nil {
-		name, _, data, err := out.File.Decode()
-		if err != nil {
-			return "", err
-		}
-		if caption := strings.TrimSpace(out.plain()); caption != "" {
-			values["caption"] = caption
-		}
-		return t.upload(ctx, "sendDocument", "document", name, data, values)
-	}
-	if out.Voice != "" {
-		mime, data, err := decode(out.Voice)
-		if err != nil {
-			return "", err
-		}
-		// 语音消息只接受 ogg、mp3 和 m4a，其他格式作为文件发出。
-		if name, ok := map[string]string{"audio/ogg": "voice.ogg", "audio/mpeg": "voice.mp3", "audio/mp3": "voice.mp3", "audio/mp4": "voice.m4a"}[mime]; ok {
-			return t.upload(ctx, "sendVoice", "voice", name, data, values)
-		}
-		return t.upload(ctx, "sendDocument", "document", "voice.wav", data, values)
-	}
-	if image := out.Sticker + out.Image; image != "" {
-		mime, data, err := decode(image)
-		if err != nil {
-			return "", err
-		}
-		switch {
-		case mime == "image/gif":
-			return t.upload(ctx, "sendAnimation", "animation", "sticker.gif", data, values)
-		case mime == "image/webp" && out.Sticker != "":
-			if id, err := t.upload(ctx, "sendSticker", "sticker", "sticker.webp", data, values); err == nil {
-				return id, nil
-			}
-		}
-		return t.upload(ctx, "sendPhoto", "photo", "picture."+strings.TrimPrefix(mime, "image/"), data, values)
-	}
 	text, entities := out.entities()
-	message := map[string]any{"text": text, "entities": entities}
-	for k, v := range values {
-		message[k] = v
+	if out.File != nil || out.Voice != "" || out.Sticker != "" || out.Image != "" {
+		return t.sendMedia(ctx, out, text, entities, values)
 	}
-	if id, err := strconv.ParseInt(out.ReplyTo, 10, 64); err == nil {
-		message["reply_parameters"] = map[string]any{"message_id": id, "allow_sending_without_reply": true}
-	}
-	if out.noPreview {
-		message["link_preview_options"] = map[string]bool{"is_disabled": true}
-	}
-	if len(out.buttons) > 0 {
-		message["reply_markup"] = keyboard(out.buttons)
-	}
-	var sent tgMessage
-	err := t.call(ctx, "sendMessage", message, &sent)
-	return strconv.FormatInt(sent.ID, 10), err
+	return t.sendText(ctx, text, entities, values, out.ReplyTo, out.buttons, out.noPreview)
 }
 
 func merge(m map[string]string, key, value string) map[string]string {

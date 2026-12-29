@@ -38,6 +38,17 @@ export interface PlatformAccount {
 }
 export interface Platform extends PlatformAccount {
 	site_id: string;
+	/** Telegram 的紧急开关、告警单独更新，不随账号草稿保存。 */
+	paused?: boolean;
+	alerts?: {
+		kind: string;
+		method: string;
+		status: number;
+		detail: string;
+		at: string;
+		hits: number;
+		seen: boolean;
+	}[];
 	status: {
 		state: "off" | "connecting" | "online" | "error";
 		name: string;

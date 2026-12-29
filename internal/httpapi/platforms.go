@@ -60,9 +60,25 @@ func (s *Server) platformRoutes() {
 	s.admin("DELETE /v1/admin/sites/{id}/platforms/{platform}/menu", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, r, nil, s.Platforms.TakeMenu(r.Context(), r.PathValue("id"), r.PathValue("platform")))
 	})
+	save(s, "PUT /v1/admin/sites/{id}/platforms/{platform}/pause", 1<<10, func(ctx context.Context, r *http.Request, in struct {
+		On *bool `json:"on"`
+	},
+	) (map[string]any, error) {
+		if in.On == nil {
+			return nil, platform.ErrInvalid
+		}
+		return map[string]any{}, s.Platforms.PauseTelegram(context.WithoutCancel(ctx), r.PathValue("id"), r.PathValue("platform"), *in.On)
+	})
+	save(s, "PUT /v1/admin/sites/{id}/platforms/{platform}/alerts/{kind}/seen", 1<<10, func(ctx context.Context, r *http.Request, in struct {
+		Hits int64 `json:"hits"`
+	},
+	) (map[string]any, error) {
+		return map[string]any{}, s.Platforms.ReadAlert(ctx, r.PathValue("id"), r.PathValue("platform"), r.PathValue("kind"), in.Hits)
+	})
 	save(s, "PUT /v1/admin/sites/{id}/platforms/{platform}/reads-all", 1<<10, func(ctx context.Context, r *http.Request, in struct {
 		On bool `json:"on"`
-	}) (map[string]any, error) {
+	},
+	) (map[string]any, error) {
 		return map[string]any{}, s.Platforms.SetReadsAll(ctx, r.PathValue("id"), r.PathValue("platform"), in.On)
 	})
 	s.admin("POST /v1/admin/sites/{id}/platforms/{platform}/token", func(w http.ResponseWriter, r *http.Request) {
@@ -73,12 +89,14 @@ func (s *Server) platformRoutes() {
 	save(s, "POST /v1/admin/sites/{id}/births", 16<<10, func(ctx context.Context, r *http.Request, in struct {
 		Username string           `json:"username"`
 		Account  platform.Account `json:"account"`
-	}) (*platform.Birth, error) {
+	},
+	) (*platform.Birth, error) {
 		return s.Platforms.StartBirth(ctx, r.PathValue("id"), in.Username, in.Account)
 	})
 	save(s, "POST /v1/admin/sites/{id}/births/{birth}", 1<<10, func(ctx context.Context, r *http.Request, in struct {
 		Accept bool `json:"accept"`
-	}) (*platform.Birth, error) {
+	},
+	) (*platform.Birth, error) {
 		return s.Platforms.PollBirth(ctx, r.PathValue("id"), r.PathValue("birth"), in.Accept)
 	})
 	// 平台上的编号可能含有斜杠，因此放在查询参数里。
@@ -87,12 +105,14 @@ func (s *Server) platformRoutes() {
 	})
 	save(s, "POST /v1/admin/sites/{id}/scans", 4<<10, func(ctx context.Context, r *http.Request, in struct {
 		Platform string `json:"platform"`
-	}) (*platform.Scan, error) {
+	},
+	) (*platform.Scan, error) {
 		return s.Platforms.StartScan(ctx, r.PathValue("id"), in.Platform)
 	})
 	save(s, "POST /v1/admin/sites/{id}/scans/{scan}", 4<<10, func(ctx context.Context, r *http.Request, in struct {
 		Code string `json:"code"`
-	}) (*platform.Scan, error) {
+	},
+	) (*platform.Scan, error) {
 		return s.Platforms.PollScan(ctx, r.PathValue("id"), r.PathValue("scan"), in.Code)
 	})
 }

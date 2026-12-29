@@ -214,6 +214,12 @@ func (m *Manager) Tools(_ context.Context, s assistant.Scope) []assistant.Tool {
 func (m *Manager) Commands(_ context.Context, s assistant.Scope) []assistant.Command {
 	var out []assistant.Command
 	for _, a := range m.available(s) {
+		// Telegram 点选命令会立即发送，不能等用户选好原消息或填好处置对象。
+		manual := false
+		if a.moderates {
+			_, platform := m.channelAndPlatform(s)
+			manual = platform == "telegram"
+		}
 		for _, c := range a.caps.Commands {
 			if c.Admin && !isAdmin(s) {
 				continue
@@ -224,7 +230,7 @@ func (m *Manager) Commands(_ context.Context, s assistant.Scope) []assistant.Com
 				delete(locales, "zh")
 				locales["en"] = c.Description
 			}
-			out = append(out, assistant.Command{Name: c.Name, Aliases: c.Aliases, Description: cmp.Or(c.Locales["zh"], c.Description), Locales: locales, Source: a.name, Admin: c.Admin, Run: func(ctx context.Context, args string) (string, error) {
+			out = append(out, assistant.Command{Name: c.Name, Aliases: c.Aliases, Description: cmp.Or(c.Locales["zh"], c.Description), Locales: locales, Source: a.name, Admin: c.Admin, Manual: manual, Run: func(ctx context.Context, args string) (string, error) {
 				return a.run(ctx, s, plugin.MethodCommand, func(who plugin.Scope) any { return plugin.CommandParams{Name: c.Name, Args: args, Scope: who} })
 			}})
 		}
