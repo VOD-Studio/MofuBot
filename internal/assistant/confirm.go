@@ -135,6 +135,8 @@ type Command struct {
 	Source string `json:"source,omitempty"`
 	// Admin 表示只有网站管理员看得到、用得了。
 	Admin bool `json:"admin,omitempty"`
+	// Manual 表示默认需要手动输入，只有约定的面板入口能放进相应人群的菜单。
+	Manual bool `json:"-"`
 	// Mention 表示在群里要 @ 它才执行。
 	Mention bool                                                   `json:"-"`
 	Run     func(ctx context.Context, args string) (string, error) `json:"-"`

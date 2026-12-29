@@ -37,12 +37,24 @@ function Participation({
 	return (
 		<Advanced title="群聊参与">
 			<Hint>写话题或情形，不是关键词。只影响群里没被叫到时要不要接话；私聊和点名办事不受影响。每项最多 500 字。</Hint>
-			<div className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
-				{(["eager", "selective", "listen", "avoid"] as const).map((key) => (
-					<Field key={key} label={PARTICIPATION[key].label} help={PARTICIPATION[key].help}>
-						<Area rows={1} value={value?.[key] ?? ""} onChange={(text) => onChange({ ...value, [key]: text })} />
-					</Field>
-				))}
+			<div className="@container">
+				<div className="grid grid-cols-1 gap-x-5 gap-y-3 @lg:grid-cols-2 [&_textarea]:field-sizing-fixed [&_textarea]:overflow-y-auto">
+					{(["eager", "selective", "listen", "avoid"] as const).map((key) => {
+						const text = value?.[key] ?? "";
+						const length = personaDetailLength(text);
+						const invalid = length > PERSONA_DETAIL_LIMIT;
+						return (
+							<Field
+								key={key}
+								label={PARTICIPATION[key].label}
+								help={PARTICIPATION[key].help}
+								note={<span className={invalid ? "text-bad" : undefined}>{`${length} / ${PERSONA_DETAIL_LIMIT} 字`}</span>}
+							>
+								<Area rows={4} value={text} aria-invalid={invalid} onChange={(next) => onChange({ ...value, [key]: next })} />
+							</Field>
+						);
+					})}
+				</div>
 			</div>
 		</Advanced>
 	);

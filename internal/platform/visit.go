@@ -19,7 +19,12 @@ const StartApp = "app-"
 // Visitor 是从平台打开应用的人。
 type Visitor struct {
 	SiteID, Owner, Name, Account string
+	// PlatformOwner 是真正点开链接的账号，与是否绑定网站用户无关。
+	PlatformOwner string
 }
+
+// VisitLink 是宿主签发给私聊本人的应用网址。
+type VisitLink struct{ URL, MiniApp string }
 
 // Member 是一个人在群里的情况。
 type Member struct {
@@ -100,21 +105,30 @@ func (s *Service) Start(room, payload string) string {
 // visit 处理从群里点过来打开应用的人，网址只在私聊里给他本人。
 func (s *Service) visit(ctx context.Context, r *running, account Account, in protocol.ChatIncoming, payload string) error {
 	person := in.Message.Sender.ID
+	if !in.Room.Direct || person == "" || (account.Kind == "telegram" && in.Room.ID != person) {
+		return nil
+	}
 	owner, err := s.owner(ctx, account.ID, person)
 	if err != nil {
 		return err
 	}
+	platformOwner := account.Kind + ":" + person
 	if owner == "" {
-		owner = account.Kind + ":" + person
+		owner = platformOwner
 	}
-	address := ""
+	var link VisitLink
 	if s.Resume != nil {
-		address = s.Resume(Visitor{SiteID: account.SiteID, Owner: owner, Name: clip(in.Message.Sender.Name, 80), Account: account.ID}, payload)
+		link = s.Resume(Visitor{SiteID: account.SiteID, Owner: owner, Name: clip(in.Message.Sender.Name, 80), Account: account.ID, PlatformOwner: platformOwner}, payload)
 	}
-	if address == "" {
+	if link.URL == "" {
 		s.say(ctx, r, in, "这个链接过期了，回群里再点一次吧")
 		return nil
 	}
-	s.say(ctx, r, in, "点下面打开。这个链接只给你用，10 分钟内有效，不要转发。", button{Text: "打开 ↗", URL: address})
+	text := "点下面打开。这个链接只给你用，10 分钟内有效，不要转发。"
+	if account.Kind == "telegram" && link.MiniApp != "" {
+		s.say(ctx, r, in, text, button{Text: "在 Telegram 中打开", URL: link.MiniApp, WebApp: true}, button{Text: "在浏览器中打开", URL: link.URL})
+	} else {
+		s.say(ctx, r, in, text, button{Text: "打开 ↗", URL: link.URL})
+	}
 	return nil
 }

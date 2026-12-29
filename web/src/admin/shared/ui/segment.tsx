@@ -7,7 +7,7 @@ const ON = ':is([aria-pressed="true"], [aria-current="page"], [data-on="true"])'
  * 垫在选中项下面的滑块，切换时滑过去。放在列表里的第一位，列表要有 relative，
  * 选中项是列表的直接子元素（或 li 的子元素），用 aria-pressed、aria-current 或 data-on 标出
  */
-export function Thumb({ className }: { className: string }) {
+export function Thumb({ className, reveal }: { className: string; reveal?: boolean }) {
 	const ref = useRef<HTMLSpanElement>(null);
 	useLayoutEffect(() => {
 		const thumb = ref.current;
@@ -17,9 +17,16 @@ export function Thumb({ className }: { className: string }) {
 			const on = list.querySelector<HTMLElement>(`:scope > ${ON}, :scope > li > ${ON}`);
 			thumb.style.opacity = on ? "1" : "0";
 			if (!on) return;
-			thumb.style.width = `${on.offsetWidth}px`;
+			const left = on.offsetLeft;
+			const width = on.offsetWidth;
+			// 字体加载或窗口变窄时也要让当前栏目完整可见，只滚动这一行。
+			if (reveal) {
+				if (left < list.scrollLeft) list.scrollLeft = left;
+				else if (left + width > list.scrollLeft + list.clientWidth) list.scrollLeft = left + width - list.clientWidth;
+			}
+			thumb.style.width = `${width}px`;
 			thumb.style.height = `${on.offsetHeight}px`;
-			thumb.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
+			thumb.style.transform = `translate(${left}px, ${on.offsetTop}px)`;
 			// 第一次直接放好，之后才有滑动
 			requestAnimationFrame(() => thumb.toggleAttribute("data-placed", true));
 		};
@@ -38,7 +45,7 @@ export function Thumb({ className }: { className: string }) {
 			resized.disconnect();
 			changed.disconnect();
 		};
-	}, []);
+	}, [reveal]);
 	return (
 		<span
 			ref={ref}

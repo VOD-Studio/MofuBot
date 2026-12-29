@@ -228,6 +228,15 @@ var tgCommandName = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 // menuLanguages 是另外写一份菜单的语言，其他语言的人看到中文的说明。
 var menuLanguages = []string{"", "en", "ja"}
 
+var menuScopes = []struct {
+	name             string
+	direct, managers bool
+}{
+	{name: "all_private_chats", direct: true},
+	{name: "all_group_chats"},
+	{name: "all_chat_administrators", managers: true},
+}
+
 // menu 返回的函数把现在能用的命令放进输入框旁的菜单，和上次一样时不联系 Telegram。
 // 管理员在 @BotFather 那里自己写过菜单时不去改它。
 func (t *telegram) menu(h host) func(ctx context.Context) {
@@ -243,8 +252,8 @@ func (t *telegram) menu(h host) func(ctx context.Context) {
 		if err != nil {
 			return
 		}
-		for scope, direct := range map[string]bool{"all_private_chats": true, "all_group_chats": false} {
-			commands, err := h.commands(ctx, direct)
+		for _, scope := range menuScopes {
+			commands, err := h.commands(ctx, scope.direct, scope.managers)
 			if err != nil {
 				continue
 			}
@@ -255,17 +264,18 @@ func (t *telegram) menu(h host) func(ctx context.Context) {
 						list = append(list, tgCommand{c.Name, clip(cmp.Or(c.Locales[language], strings.TrimSpace(c.Description), c.Name), 200)})
 					}
 				}
-				key := scope + language
+				key := scope.name + language
 				if old, ok := shown[key]; ok && slices.Equal(list, old) {
 					continue
 				}
-				shown[key] = list // 失败了也等到下次变化或重新连接再试
-				in := map[string]any{"commands": list, "scope": map[string]string{"type": scope}}
+				in := map[string]any{"commands": list, "scope": map[string]string{"type": scope.name}}
 				if language != "" {
 					in["language_code"] = language
 				}
 				var done bool
-				if err := t.call(ctx, "setMyCommands", in, &done); err != nil && ctx.Err() == nil {
+				if err := t.call(ctx, "setMyCommands", in, &done); err == nil {
+					shown[key] = list
+				} else if ctx.Err() == nil {
 					slog.Warn("设置 Telegram 命令菜单失败", "error", err)
 				}
 			}

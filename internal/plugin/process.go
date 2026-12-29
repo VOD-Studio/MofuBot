@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,12 +28,13 @@ const (
 
 // process 是一个正在运行的插件进程。
 type process struct {
-	conn *rpc.Conn
-	caps plugin.Capabilities
-	cmd  *exec.Cmd
-	in   io.Closer
-	done chan struct{}
-	err  error
+	conn      *rpc.Conn
+	caps      plugin.Capabilities
+	moderates bool
+	cmd       *exec.Cmd
+	in        io.Closer
+	done      chan struct{}
+	err       error
 }
 
 // launch 启动插件并完成初始化。
@@ -64,6 +66,7 @@ func launch(ctx context.Context, dir string, m *plugin.Manifest, params plugin.I
 		return nil, fmt.Errorf("启动失败: %w", err)
 	}
 	p := &process{conn: rpc.New(out, in, h), cmd: cmd, in: in, done: make(chan struct{})}
+	p.moderates = slices.Contains(params.Granted, plugin.PermissionChatModerate)
 	over := make(chan struct{})
 	if memory > 0 {
 		go p.limit(memory, over)

@@ -268,6 +268,10 @@ Message: func(ctx context.Context, p plugin.MessageParams) (plugin.MessageResult
 
 `Member` 收到进群、离开和身份的变化，机器人要是群管理员。`Change` 是 `announced` 时，说的是群里“某人加入了群组”那条消息，名字里常常夹着广告，可以按 `MessageID` 删掉。
 
+Telegram 还会报告限制（`restricted`）、解除限制（`unrestricted`）、封禁（`banned`）和解除封禁（`unbanned`）。用 `By` 区分操作人；`By.Self` 是本机器人操作的回执，不能再处罚一次。限制可能只涉及部分权限，不等于封号。
+
+有 `chat.moderate` 权限的插件，命令默认只在帮助里列出，避免在 Telegram 菜单里点一下就执行。约定 `/moderation` 只给群管理员打开面板，`/appeal` 只在私聊中打开申诉入口。命令和按钮都应在操作前重新检查本人和实际权限，不能把菜单当成授权。
+
 ### 发消息和按钮
 
 ```go

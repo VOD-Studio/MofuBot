@@ -4,7 +4,7 @@ import { cn } from "#admin/shared/lib/utils.ts";
 import { Digits } from "#admin/shared/ui/digits.tsx";
 import { Empty, Hint } from "#admin/shared/ui/display.tsx";
 import { Tape } from "#admin/shared/ui/icon.tsx";
-import { Card, HeadActions } from "#admin/shared/ui/page.tsx";
+import { Card } from "#admin/shared/ui/page.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
 import { about, number, yuan } from "#common/format.ts";
 import { type By, painter, slots, sum, trial } from "../lib/usage.ts";
@@ -39,9 +39,6 @@ export function UsageTab() {
 	const failures = named(data.failures).filter((f) => !only || span === 1 || f.day === only.key);
 	return (
 		<>
-			<HeadActions>
-				<DayLimits />
-			</HeadActions>
 			<div className="flex flex-wrap items-start gap-3.5">
 				<p className="sr-only" aria-live="polite">
 					{label}，{calls} 次调用，{cost}
@@ -58,19 +55,21 @@ export function UsageTab() {
 					</span>
 					<div className="mt-2 text-mut">估算费用</div>
 				</div>
-				<Seg
-					label="周期"
-					value={String(chosen)}
-					items={SPANS.map((days) => [String(days), days === 1 ? "今天" : `${days} 天`])}
-					onChange={(next) => {
-						setChosen(Number(next));
-						start(() => {
-							setSpan(Number(next));
-							setPicked("");
-						});
-					}}
-					className="max-sm:order-first max-sm:w-full sm:ml-auto"
-				/>
+				<div className="flex max-w-full flex-wrap items-center gap-2.5 max-sm:order-first max-sm:w-full sm:ml-auto">
+					<Seg
+						label="周期"
+						value={String(chosen)}
+						items={SPANS.map((days) => [String(days), days === 1 ? "今天" : `${days} 天`])}
+						onChange={(next) => {
+							setChosen(Number(next));
+							start(() => {
+								setSpan(Number(next));
+								setPicked("");
+							});
+						}}
+					/>
+					<DayLimits />
+				</div>
 			</div>
 			{all.length === 0 ? (
 				<Empty title="还没有用量">{span === 1 ? "今天没有调用过模型。" : `最近 ${span} 天没有调用过模型。`}</Empty>

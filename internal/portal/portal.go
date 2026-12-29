@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -43,6 +44,8 @@ const (
 	Hash = "mofubot-app"
 	// StartPrefix 开头的是从群里点过来、要在私聊里打开的应用。
 	StartPrefix = platform.StartApp
+	// TelegramQuery 只选择 Mini App 外壳，不能用来登录。
+	TelegramQuery = "telegram"
 )
 
 var (
@@ -66,6 +69,10 @@ type Person struct {
 	Token string
 	// Account 是从哪个平台账号过来的，从网站过来时为空。
 	Account string
+	// RoomID 非空时，这次登录只能看这个聊天室。
+	RoomID string
+	// roomOwner 是平台上实际点开的人，不能借用同一网站用户绑定的其他账号的群权限。
+	roomOwner string
 	// Back 是离开应用时回到的页面。
 	Back string
 }
@@ -87,7 +94,7 @@ type checked struct {
 }
 
 // target 是群里的网址要打开的应用。
-type target struct{ siteID, path string }
+type target struct{ siteID, account, room, path string }
 
 // Service 保存登录状态。只在内存里：重启后要重新打开。
 type Service struct {
@@ -192,7 +199,10 @@ func (s *Service) Revoke(siteID string, tokens []string) {
 
 // Room 核对一个人现在能不能看聊天室。
 func (s *Service) Room(ctx context.Context, p Person, id string) (Room, error) {
-	key := p.SiteID + "\n" + p.Owner + "\n" + id
+	if p.RoomID != "" && p.RoomID != id {
+		return Room{}, ErrNoAccess
+	}
+	key := p.SiteID + "\n" + cmp.Or(p.roomOwner, p.Owner) + "\n" + id
 	s.mu.Lock()
 	e, ok := s.rooms[key]
 	s.mu.Unlock()
@@ -212,7 +222,7 @@ func (s *Service) Room(ctx context.Context, p Person, id string) (Room, error) {
 
 func (s *Service) ask(ctx context.Context, p Person, id string) (Room, error) {
 	if strings.HasPrefix(id, assistant.ExternalPrefix) {
-		m, err := s.Platforms.Member(ctx, p.SiteID, id, p.Owner)
+		m, err := s.Platforms.Member(ctx, p.SiteID, id, cmp.Or(p.roomOwner, p.Owner))
 		switch {
 		case errors.Is(err, platform.ErrNoMembers):
 			return Room{}, ErrNoRooms
@@ -304,7 +314,7 @@ func (s *Service) Link(ctx context.Context, id string, info sdk.UIInfo, to sdk.R
 		return "", fmt.Errorf("%w: 地址太长", ErrNoAddress)
 	}
 	if at := strings.TrimPrefix(who.Owner, "room:"); strings.HasPrefix(at, assistant.ExternalPrefix) {
-		return s.outside(ctx, at, path, who)
+		return s.outside(ctx, at, room, path, who)
 	}
 	current, err := s.Sites.Get(ctx, who.SiteID)
 	if err != nil {
@@ -318,7 +328,7 @@ func (s *Service) Link(ctx context.Context, id string, info sdk.UIInfo, to sdk.R
 	return cmp.Or(home.String(), "/") + "#" + Hash + "=" + url.QueryEscape(path), nil
 }
 
-func (s *Service) outside(ctx context.Context, room, path string, who sdk.Scope) (string, error) {
+func (s *Service) outside(ctx context.Context, room, appRoom, path string, who sdk.Scope) (string, error) {
 	if s.Address == "" {
 		return "", fmt.Errorf("%w：没有设置 MOFUBOT_PUBLIC_URL", ErrNoAddress)
 	}
@@ -326,8 +336,13 @@ func (s *Service) outside(ctx context.Context, room, path string, who sdk.Scope)
 	if err != nil {
 		return "", err
 	}
+	account := platform.AccountOf(room)
 	if direct && who.Speaker != "" {
-		return s.Login(platform.Visitor{SiteID: who.SiteID, Owner: who.Speaker, Name: who.UserName, Account: platform.AccountOf(room)}, path), nil
+		link := s.login(Person{SiteID: who.SiteID, Owner: who.Speaker, Name: who.UserName, Account: account}, path, false)
+		if link.URL == "" {
+			return "", ErrNoAddress
+		}
+		return link.URL, nil
 	}
 	payload := StartPrefix + rand.Text()
 	address := s.Platforms.Start(room, payload)
@@ -335,26 +350,65 @@ func (s *Service) outside(ctx context.Context, room, path string, who sdk.Scope)
 		return "", ErrNoAddress
 	}
 	s.mu.Lock()
-	put(&s.links, payload, target{who.SiteID, path}, keepLink, maxLinks)
+	put(&s.links, payload, target{siteID: who.SiteID, account: account, room: appRoom, path: path}, keepLink, maxLinks)
 	s.mu.Unlock()
 	return address, nil
 }
 
-// Login 是平台上的本人打开应用的网址，只能用一次。
-func (s *Service) Login(v platform.Visitor, path string) string {
-	code := s.code(Person{SiteID: v.SiteID, Owner: v.Owner, Name: v.Name, Account: v.Account}, linkTTL)
-	return s.Address + "/app/#" + url.Values{"login": {code}, "to": {path}}.Encode()
+// login 保持票据在片段里，不让 Web 服务器、代理或 Referer 读到。两个入口只能成功使用其中一个。
+func (s *Service) login(p Person, path string, webApp bool) platform.VisitLink {
+	u, err := url.Parse(s.Address)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+		return platform.VisitLink{}
+	}
+	code := s.code(p, linkTTL)
+	fragment := "#" + url.Values{"login": {code}, "to": {path}}.Encode()
+	link := platform.VisitLink{URL: u.String() + "/app/" + fragment}
+	if webApp && u.Scheme == "https" && publicHost(u.Hostname()) {
+		link.MiniApp = u.String() + "/app/?" + TelegramQuery + "=1" + fragment
+	}
+	return link
 }
 
+// publicHost 排除本机和内网地址，不替公网配置做 DNS 探测。
+func publicHost(host string) bool {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ip = ip.Unmap()
+		return ip.IsGlobalUnicast() && !ip.IsPrivate() && !sharedNetwork.Contains(ip)
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	at := strings.LastIndexByte(host, '.')
+	if at < 0 {
+		return false
+	}
+	last := host[at+1:]
+	// 浏览器也把 127.1 和 127.0.0.0x1 等写法看成 IP。
+	if last == "" || last[0] < 'a' || last[0] > 'z' {
+		return false
+	}
+	switch last {
+	case "localhost", "local", "internal", "lan":
+		return false
+	}
+	return host != "home.arpa" && !strings.HasSuffix(host, ".home.arpa")
+}
+
+var sharedNetwork = netip.MustParsePrefix("100.64.0.0/10")
+
 // Resume 见 platform.Service.Resume。
-func (s *Service) Resume(v platform.Visitor, payload string) string {
+func (s *Service) Resume(v platform.Visitor, payload string) platform.VisitLink {
 	s.mu.Lock()
 	e, ok := s.links[payload]
 	s.mu.Unlock()
-	if !ok || e.value.siteID != v.SiteID || !time.Now().Before(e.expires) || s.Address == "" {
-		return ""
+	t := e.value
+	if !ok || t.siteID != v.SiteID || t.account != v.Account || !time.Now().Before(e.expires) || (t.room != "" && v.PlatformOwner == "") {
+		return platform.VisitLink{}
 	}
-	return s.Login(v, e.value.path)
+	p := Person{SiteID: v.SiteID, Owner: v.Owner, Name: v.Name, Account: v.Account, RoomID: t.room}
+	if t.room != "" {
+		p.roomOwner = v.PlatformOwner
+	}
+	return s.login(p, t.path, t.room != "" && strings.HasPrefix(v.PlatformOwner, "telegram:"))
 }
 
 // Viewer 是登录的人看用户或网站的应用时的身份。
@@ -365,6 +419,10 @@ func (p Person) Viewer(audience string) sdk.Viewer {
 // In 是他在一个聊天室里的身份。
 func (p Person) In(room Room) sdk.Viewer {
 	v := p.Viewer(sdk.ForRoom)
+	if room.ID == p.RoomID && strings.HasPrefix(p.roomOwner, "telegram:") {
+		// 群管操作应记录真实的 Telegram 用户，不是他绑定的网站账号。
+		v.UserID = p.roomOwner
+	}
 	v.RoomID, v.RoomName, v.Manage = room.ID, room.Name, room.Manage
 	return v
 }

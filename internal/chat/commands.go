@@ -25,7 +25,7 @@ func (s *Service) Commands(ctx context.Context, current *site.Site, in protocol.
 	if in.Room.Comments {
 		return []protocol.ChatCommand{}, nil // 评论区不执行命令
 	}
-	return s.Menu(ctx, current.ID, in)
+	return s.Menu(ctx, current.ID, in, false)
 }
 
 func roomControls(scope assistant.Scope) []assistant.Command {
@@ -40,7 +40,7 @@ func roomControls(scope assistant.Scope) []assistant.Command {
 }
 
 // Menu 与 Commands 相同，但不检查聊天室，其他平台用它注册自己的命令菜单。
-func (s *Service) Menu(ctx context.Context, siteID string, in protocol.ChatCommandsRequest) ([]protocol.ChatCommand, error) {
+func (s *Service) Menu(ctx context.Context, siteID string, in protocol.ChatCommandsRequest, managers bool) ([]protocol.ChatCommand, error) {
 	_, p, err := s.profile(ctx, siteID, in.Room.ID)
 	if err != nil {
 		return nil, err
@@ -65,7 +65,9 @@ func (s *Service) Menu(ctx context.Context, siteID string, in protocol.ChatComma
 	list = append(list, s.Assistant.Commands(ctx, scope)...)
 	seen := map[string]bool{}
 	for _, c := range list {
-		if seen[c.Name] {
+		// 群管命令默认不放进点选即发送的菜单。两个约定入口只打开面板，不代表获得操作权限。
+		entry := in.Room.Direct && c.Name == "appeal" || managers && !in.Room.Direct && c.Name == "moderation"
+		if seen[c.Name] || c.Manual && !entry {
 			continue
 		}
 		seen[c.Name] = true

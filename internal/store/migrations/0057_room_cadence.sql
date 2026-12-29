@@ -1,0 +1,2 @@
+ALTER TABLE chat_rooms ADD COLUMN cadence TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE chat_rooms ADD COLUMN last_proactive_at INTEGER NOT NULL DEFAULT 0;

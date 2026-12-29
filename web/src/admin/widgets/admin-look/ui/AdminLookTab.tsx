@@ -11,7 +11,7 @@ import { SaveBar } from "#admin/shared/ui/dialog.tsx";
 import { Hint } from "#admin/shared/ui/display.tsx";
 import { toast } from "#admin/shared/ui/feedback.tsx";
 import { Percent } from "#admin/shared/ui/number.tsx";
-import { Card, HeadActions } from "#admin/shared/ui/page.tsx";
+import { Bar, Card } from "#admin/shared/ui/page.tsx";
 import { Column, Columns } from "#admin/shared/ui/scroll.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
 import { Styles } from "#admin/shared/ui/styles.tsx";
@@ -94,23 +94,6 @@ export function AdminLookTab() {
 	};
 	return (
 		<>
-			<HeadActions>
-				<FileButton
-					icon="upload"
-					accept=".json,application/json"
-					onFiles={async ([file]) => {
-						if (!file) return;
-						const next = parse(await file.text());
-						setDraft(next);
-						toast(next.css.trim() ? "读到了，里面带着自定义 CSS，看过再保存" : "读到了，看看效果，满意再保存");
-					}}
-				>
-					导入
-				</FileButton>
-				<Button icon="download" onClick={() => saveText("mofubot-admin-theme.json", write(options, css))}>
-					导出
-				</Button>
-			</HeadActions>
 			{plain() && (
 				<Card
 					tone="lemon"
@@ -119,7 +102,29 @@ export function AdminLookTab() {
 				/>
 			)}
 			<Columns className="lg:grid-cols-2">
-				<Column label="风格和颜色" className="gap-9">
+				<Column
+					label="风格和颜色"
+					className="gap-9"
+					tools={
+						<Bar>
+							<FileButton
+								icon="upload"
+								accept=".json,application/json"
+								onFiles={async ([file]) => {
+									if (!file) return;
+									const next = parse(await file.text());
+									setDraft(next);
+									toast(next.css.trim() ? "读到了，里面带着自定义 CSS，看过再保存" : "读到了，看看效果，满意再保存");
+								}}
+							>
+								导入
+							</FileButton>
+							<Button icon="download" onClick={() => saveText("mofubot-admin-theme.json", write(options, css))}>
+								导出
+							</Button>
+						</Bar>
+					}
+				>
 					<Card title="风格" help="选了马上换上，保存之前只有你看得到。自己写的样式会留着。">
 						<ul className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-3">
 							{Object.entries(PRESETS).map(([id, preset]) => (

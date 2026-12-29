@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/VOD-Studio/mofubot/internal/plugin"
+	"github.com/VOD-Studio/mofubot/protocol"
 	sdk "github.com/VOD-Studio/mofubot/sdk/plugin"
 )
 
@@ -39,6 +40,10 @@ func TestTelegramPluginModeration(t *testing.T) {
 	tg.members = map[string]string{"1": "creator", "5": "member", "6": "member", "7": "administrator"}
 	v := r.connect(tg, nil)
 	r.guard(sdk.PermissionChatRead, sdk.PermissionChatSend, sdk.PermissionChatModerate)
+	menu, err := r.app.Platforms.Menu(t.Context(), r.siteID, v.ID)
+	if err != nil || slices.ContainsFunc(menu, func(c protocol.ChatCommand) bool { return c.Name == "do" }) {
+		t.Fatalf("有群管理权限的命令不应出现在点选即发送的菜单里：%+v %v", menu, err)
+	}
 	const group = -1001
 	text := func(want string) {
 		t.Helper()
@@ -86,6 +91,10 @@ func TestTelegramPluginModeration(t *testing.T) {
 	// 命令知道是谁说的、回复了哪条。
 	tg.say(group, 1, "/do me", "reply_to_message", map[string]any{"message_id": 77, "from": map[string]any{"id": 5}})
 	text("telegram:1  管理=true 回复=77")
+	tg.say(group, 1, "/do me", "message_thread_id", 78, "reply_to_message", map[string]any{"message_id": 78, "from": map[string]any{"id": 5}})
+	text("telegram:1  管理=true 回复=78")
+	tg.say(group, 1, "/do me", "is_topic_message", true, "message_thread_id", 79, "reply_to_message", map[string]any{"message_id": 79, "from": map[string]any{"id": 5}})
+	text("telegram:1  管理=true 回复=")
 	tg.say(group, 5, "/do me")
 	text("telegram:5  管理=false 回复=")
 
@@ -211,8 +220,12 @@ func TestTelegramPluginButtons(t *testing.T) {
 func TestTelegramPluginReadsWithoutMessageHook(t *testing.T) {
 	r, tg := withPlatforms(t), newFakeTelegram(t)
 	tg.members = map[string]string{"5": "member", "7": "administrator"}
-	r.connect(tg, nil)
+	v := r.connect(tg, nil)
 	r.guard(sdk.PermissionChatRead, sdk.PermissionEventsChat, sdk.PermissionChatSend)
+	menu, err := r.app.Platforms.Menu(t.Context(), r.siteID, v.ID)
+	if err != nil || !slices.ContainsFunc(menu, func(c protocol.ChatCommand) bool { return c.Name == "do" }) {
+		t.Fatalf("普通插件命令应留在菜单中：%+v %v", menu, err)
+	}
 	for _, tc := range []struct {
 		person int
 		want   string

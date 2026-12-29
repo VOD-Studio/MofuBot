@@ -8,7 +8,7 @@ import { Tip } from "./tip.tsx";
 import { TONES, type Tone } from "./tone.ts";
 
 const Head = createContext<HTMLElement | null>(null);
-/** 放到标题栏右侧的操作，写在栏目里，跟着栏目出现和消失 */
+/** 没有栏目导航的页面，可以从内容里把操作放到标题栏右侧 */
 export const HeadActions = ({ children }: { children: ReactNode }) => {
 	const head = useContext(Head);
 	return head && createPortal(children, head);
@@ -27,8 +27,9 @@ export function Page({
 	title: string;
 	back?: ReactNode;
 	badge?: ReactNode;
-	/** 栏目导航，紧随标题靠左显示 */
+	/** 栏目导航靠右，栏目专属操作放到内容区 */
 	tabs?: ReactNode;
+	/** 没有栏目导航时的标题栏操作 */
 	actions?: ReactNode;
 	/** 页面里当前的栏目，换栏目后从头显示 */
 	view?: string;
@@ -45,24 +46,43 @@ export function Page({
 		if (el && getComputedStyle(el).overflowY !== "visible") el.scrollTop = 0;
 		else document.scrollingElement?.scrollTo(0, 0);
 	}, [view]);
+	const heading = (
+		<div className="flex min-w-0 items-center gap-2">
+			{back}
+			<h1 data-part="title" className="min-w-0 truncate font-cute text-[32px]/11">
+				<span className="marked">{title}</span>
+			</h1>
+		</div>
+	);
 	return (
 		<main
 			data-part="page"
 			className="flex min-w-0 flex-1 flex-col max-md:gap-5 max-md:px-2.5 max-md:pt-5 max-md:pb-32 md:my-4 md:mr-4 md:overflow-hidden md:rounded-[38px] md:bg-card md:shadow-[0_14px_30px_-14px_var(--shade)]"
 		>
-			<header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2.5 max-md:px-2.5 md:min-h-17.5 md:px-8 md:pt-6.5">
-				<div className="flex min-w-0 items-center gap-2">
-					{back}
-					<h1 data-part="title" className="min-w-0 truncate font-cute text-[32px]/11">
-						<span className="marked">{title}</span>
-					</h1>
-				</div>
-				{badge}
-				{tabs}
-				<div className="ml-auto flex max-w-full flex-wrap items-center gap-2.5">
-					{actions}
-					<div ref={setHead} className="contents" />
-				</div>
+			<header
+				className={cn(
+					"flex shrink-0 gap-x-4 gap-y-2.5 max-md:px-2.5 md:min-h-17.5 md:px-8 md:pt-6.5",
+					tabs ? "flex-col lg:flex-row lg:items-center" : "flex-wrap items-center",
+				)}
+			>
+				{tabs ? (
+					<>
+						<div className="flex h-13 min-w-0 items-center gap-4 lg:flex-1">
+							{heading}
+							{badge}
+						</div>
+						<div className="max-w-full self-end lg:max-w-2/3 lg:self-auto">{tabs}</div>
+					</>
+				) : (
+					<>
+						{heading}
+						{badge}
+						<div className="ml-auto flex max-w-full flex-wrap items-center gap-2.5">
+							{actions}
+							<div ref={setHead} className="contents" />
+						</div>
+					</>
+				)}
 			</header>
 			{/* 手机上跟着整个网页滚动，浏览器的地址栏才会收起来 */}
 			<Scroll

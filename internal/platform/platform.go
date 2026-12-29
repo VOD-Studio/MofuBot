@@ -87,24 +87,32 @@ type Kind struct {
 }
 
 var kinds = []Kind{
-	{ID: "telegram", Label: "Telegram", Brief: "私聊和群", Help: "私聊和群都能用，不需要公网地址。",
+	{
+		ID: "telegram", Label: "Telegram", Brief: "私聊和群", Help: "私聊和群都能用，不需要公网地址。",
 		Steps: []string{"在 Telegram 里打开 @BotFather", "发送 /newbot，跟着取名字", "把它给的令牌贴到下面"},
 		Fields: []Field{
 			{ID: "token", Label: "令牌", Help: "形如 123456:ABC-DEF", Secret: true},
 			{ID: "base_url", Label: "接口地址", Help: "服务器不能直接访问 Telegram 时，填写你的反向代理地址", Optional: true},
 		},
-		open: func(_ *Service, a Account) adapter { return newTelegram(a.Config) }},
-	{ID: "qq", Label: "QQ", Brief: "私聊，群里要 @", Help: "使用 QQ 开放平台的官方机器人。",
+		open: func(s *Service, a Account) adapter { return s.telegramAccount(a) },
+	},
+	{
+		ID: "qq", Label: "QQ", Brief: "私聊，群里要 @", Help: "使用 QQ 开放平台的官方机器人。",
 		Steps: []string{"在 q.qq.com 注册并创建机器人，申请群聊和单聊权限", "在「开发设置」里把服务器地址加入 IP 白名单", "复制 AppID 和 AppSecret 填在下面"},
 		Fields: []Field{
 			{ID: "app_id", Label: "AppID"},
 			{ID: "app_secret", Label: "AppSecret", Secret: true},
 		},
-		open: func(_ *Service, a Account) adapter { return newQQ(a.Config) }},
-	{ID: "weixin", Label: "微信", Brief: "私聊", Help: "用微信扫码授权，只支持私聊。", Steps: []string{}, Fields: []Field{}, Scan: true,
-		open: func(s *Service, a Account) adapter { return newWeixin(a.Config, s.Version) }},
-	{ID: "api", Label: "对外接口", Brief: "接自己的程序", Help: "让自己写的程序或其他聊天软件的机器人用密钥收发消息。", Steps: []string{}, Fields: []Field{}, Key: true,
-		open: func(s *Service, a Account) adapter { return &api{id: a.ID, broker: s.Broker} }},
+		open: func(_ *Service, a Account) adapter { return newQQ(a.Config) },
+	},
+	{
+		ID: "weixin", Label: "微信", Brief: "私聊", Help: "用微信扫码授权，只支持私聊。", Steps: []string{}, Fields: []Field{}, Scan: true,
+		open: func(s *Service, a Account) adapter { return newWeixin(a.Config, s.Version) },
+	},
+	{
+		ID: "api", Label: "对外接口", Brief: "接自己的程序", Help: "让自己写的程序或其他聊天软件的机器人用密钥收发消息。", Steps: []string{}, Fields: []Field{}, Key: true,
+		open: func(s *Service, a Account) adapter { return &api{id: a.ID, broker: s.Broker} },
+	},
 }
 
 // Kinds 列出可以接入的平台。
@@ -134,6 +142,8 @@ type Account struct {
 	// Direct 是谁可以私聊。
 	Direct string `json:"direct"`
 	Groups bool   `json:"groups"`
+	// Paused 只由 PauseTelegram 改变，普通保存不改变它。
+	Paused bool `json:"paused,omitempty"`
 	// Stickers 与 Remember 决定是否收集这里的表情、记住聊过的事。
 	Stickers bool `json:"stickers"`
 	Remember bool `json:"remember"`
@@ -196,8 +206,9 @@ type Bot struct {
 // View 是后台看到的平台账号。
 type View struct {
 	Account
-	Status Status `json:"status"`
-	Links  []Link `json:"links"`
+	Status Status  `json:"status"`
+	Links  []Link  `json:"links"`
+	Alerts []Alert `json:"alerts,omitempty"`
 	// Managed 表示由另一个机器人代建，令牌可以自动更换。
 	Managed bool `json:"managed"`
 }
@@ -235,7 +246,7 @@ type Service struct {
 	// WeixinURL 覆盖微信扫码接口的地址，默认使用官方的。
 	WeixinURL string
 	// Resume 给出从群里点过来的人打开应用的网址，payload 是 Start 用的那一段，过期时为空。
-	Resume func(v Visitor, payload string) string
+	Resume func(v Visitor, payload string) VisitLink
 	// Backoff 是第一次重连前的等待时间，默认 2 秒。
 	Backoff time.Duration
 	// Tap 把插件的按钮交给插件，Moved 告诉插件群成员的变化。
@@ -440,8 +451,13 @@ func (s *Service) connect(ctx context.Context, r *running, connected func()) (er
 		press: func(ctx context.Context, room, person, handle, data string) error {
 			return s.press(ctx, r, room, person, handle, data)
 		},
-		commands: func(ctx context.Context, direct bool) ([]protocol.ChatCommand, error) {
-			return s.commands(ctx, account, direct)
+		commands: func(ctx context.Context, direct, managers bool) ([]protocol.ChatCommand, error) {
+			now, _ := r.view()
+			return s.commands(ctx, now, direct, managers)
+		},
+		renameRoom: func(ctx context.Context, room, name string) error {
+			_, err := s.DB.Write.ExecContext(ctx, `UPDATE chat_rooms SET name = ? WHERE site_id = ? AND id = ?`, clip(name, 80), account.SiteID, roomID(account.ID, room))
+			return err
 		},
 		look: func(ctx context.Context) (look, error) {
 			now, _ := r.view()
@@ -468,8 +484,8 @@ func (s *Service) connect(ctx context.Context, r *running, connected func()) (er
 	})
 }
 
-func (s *Service) commands(ctx context.Context, a Account, direct bool) ([]protocol.ChatCommand, error) {
-	list, err := s.Chat.Menu(ctx, a.SiteID, protocol.ChatCommandsRequest{Room: protocol.ChatRoom{ID: roomID(a.ID, ""), Direct: direct}})
+func (s *Service) commands(ctx context.Context, a Account, direct, managers bool) ([]protocol.ChatCommand, error) {
+	list, err := s.Chat.Menu(ctx, a.SiteID, protocol.ChatCommandsRequest{Room: protocol.ChatRoom{ID: roomID(a.ID, ""), Direct: direct}}, managers)
 	if err != nil || !direct || a.Direct == DirectNone {
 		return list, err
 	}
@@ -477,8 +493,10 @@ func (s *Service) commands(ctx context.Context, a Account, direct bool) ([]proto
 	if err != nil || current.Hello.Name == "" {
 		return list, err
 	}
-	return append(list, protocol.ChatCommand{Name: "bind", Description: "绑定" + current.Hello.Name + "的账号",
-		Locales: map[string]string{"en": "Link your " + current.Hello.Name + " account", "ja": current.Hello.Name + "のアカウントと連携します"}}), nil
+	return append(list, protocol.ChatCommand{
+		Name: "bind", Description: "绑定" + current.Hello.Name + "的账号",
+		Locales: map[string]string{"en": "Link your " + current.Hello.Name + " account", "ja": current.Hello.Name + "のアカウントと連携します"},
+	}), nil
 }
 
 // Menu 列出账号上能用的命令，私聊和群里的合在一起。只有网站管理员能用的不会出现在平台的菜单里，也不列出。
@@ -488,8 +506,8 @@ func (s *Service) Menu(ctx context.Context, siteID, id string) ([]protocol.ChatC
 		return nil, err
 	}
 	out := []protocol.ChatCommand{}
-	for _, direct := range []bool{true, false} {
-		list, err := s.commands(ctx, *a, direct)
+	for _, scope := range menuScopes {
+		list, err := s.commands(ctx, *a, scope.direct, scope.managers)
 		if err != nil {
 			return nil, err
 		}
@@ -534,6 +552,9 @@ const maxText = 8000
 // receive 把平台上的一条消息交给 chat。
 func (s *Service) receive(ctx context.Context, r *running, in protocol.ChatIncoming, full *plugin.ChatMessage) error {
 	account, _ := r.view()
+	if account.Paused {
+		return nil
+	}
 	room, person := in.Room.ID, in.Message.Sender.ID
 	if room == "" || (person == "" && !in.Message.Deleted) {
 		return fmt.Errorf("%w: 需要聊天室和发言者的编号", ErrInvalid)
@@ -612,7 +633,7 @@ func (s *Service) Reach(id string) chat.Reach {
 	}
 	account, status := r.view()
 	can := r.adapter.abilities()
-	return chat.Reach{Platform: label(account), Online: status.State == stateOnline && r.adapter.reachable(room), Pictures: can.Pictures, Voice: can.Voice, Files: can.Files, Persona: account.PersonaID, PersonaSince: account.PersonaSince, Stickers: account.Stickers, Remember: account.Remember}
+	return chat.Reach{Platform: label(account), Online: !account.Paused && status.State == stateOnline && r.adapter.reachable(room), Pictures: can.Pictures, Voice: can.Voice, Files: can.Files, Persona: account.PersonaID, PersonaSince: account.PersonaSince, Stickers: account.Stickers, Remember: account.Remember}
 }
 
 // label 是告诉模型和后台的平台名称。对外接口用管理员取的名字，它说明了消息从哪里来。
@@ -632,6 +653,9 @@ func (s *Service) Send(ctx context.Context, siteID string, out protocol.ChatOutg
 	account, status := r.view()
 	if account.SiteID != siteID || status.State != stateOnline {
 		return broker.ErrOffline
+	}
+	if account.Paused {
+		return errPaused
 	}
 	full := out.RoomID
 	out.RoomID = room
@@ -748,7 +772,7 @@ func (s *Service) accounts(ctx context.Context, where string, args ...any) ([]Ac
 	return store.Query(ctx, s.DB.Read, func(rows *sql.Rows) (a Account, err error) {
 		var sealed, hidden string
 		var created, since int64
-		if err = rows.Scan(&a.ID, &a.SiteID, &a.Kind, &a.Name, &a.Enabled, &a.Direct, &a.Groups, &a.Stickers, &a.Remember, &a.DayMessages, &a.DayPictures, &a.PersonaID, &since, &a.Profile, &hidden, &sealed, &created); err != nil {
+		if err = rows.Scan(&a.ID, &a.SiteID, &a.Kind, &a.Name, &a.Enabled, &a.Direct, &a.Groups, &a.Paused, &a.Stickers, &a.Remember, &a.DayMessages, &a.DayPictures, &a.PersonaID, &since, &a.Profile, &hidden, &sealed, &created); err != nil {
 			return a, err
 		}
 		if kind(a.Kind) == nil {
@@ -763,7 +787,7 @@ func (s *Service) accounts(ctx context.Context, where string, args ...any) ([]Ac
 			return a, err
 		}
 		return a, json.Unmarshal([]byte(raw), &a.Config)
-	}, `SELECT p.id, p.site_id, p.kind, p.name, p.enabled, p.direct, p.groups, p.stickers, p.remember, p.day_messages, p.day_pictures, p.persona_id, p.persona_since, p.profile, p.hidden, p.config, p.created_at FROM platforms p WHERE `+where+` ORDER BY p.created_at, p.id`, args...)
+	}, `SELECT p.id, p.site_id, p.kind, p.name, p.enabled, p.direct, p.groups, p.paused, p.stickers, p.remember, p.day_messages, p.day_pictures, p.persona_id, p.persona_since, p.profile, p.hidden, p.config, p.created_at FROM platforms p WHERE `+where+` ORDER BY p.created_at, p.id`, args...)
 }
 
 func (s *Service) account(ctx context.Context, siteID, id string) (*Account, error) {
@@ -828,6 +852,9 @@ func (s *Service) view(ctx context.Context, a Account) (View, error) {
 	v.Config, v.Managed = config, a.Config[managerKey] != ""
 	var err error
 	v.Links, err = s.links(ctx, a.ID)
+	if err == nil && a.Kind == "telegram" {
+		v.Alerts, err = s.telegramAlerts(ctx, a.ID)
+	}
 	return v, err
 }
 

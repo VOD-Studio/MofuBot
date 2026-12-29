@@ -15,9 +15,10 @@ import { Empty, Hint, Tag } from "#admin/shared/ui/display.tsx";
 import { Card, Page } from "#admin/shared/ui/page.tsx";
 import { Column, Columns } from "#admin/shared/ui/scroll.tsx";
 import { TONES } from "#admin/shared/ui/tone.ts";
-import { details } from "#admin/widgets/plugins/lib/gives.ts";
+import { gives } from "#admin/widgets/plugins/lib/gives.ts";
 import { origin, trust } from "#admin/widgets/plugins/lib/market.ts";
 import { placesOf, powersOf } from "#admin/widgets/plugins/lib/powers.ts";
+import { CapabilityDescriptions } from "#admin/widgets/plugins/ui/CapabilityDescriptions.tsx";
 import { useInstall } from "#admin/widgets/plugins/ui/Consent.tsx";
 import { VersionPicker } from "#admin/widgets/plugins/ui/Market.tsx";
 import { Powers } from "#admin/widgets/plugins/ui/Powers.tsx";
@@ -57,7 +58,7 @@ function Introduction({ offer: o }: { offer: Offer }) {
 	const languages = spoken(o);
 	const powers = powersOf(o, language);
 	const places = placesOf(o, language);
-	const gives = details(o.capabilities, language);
+	const capabilities = gives(o.capabilities, o);
 	const limit = channelTag(o.channels);
 	const only = channelList(o.channels);
 	const facts = [origin(o.source), o.author !== "MofuBot" && o.author, version, release.date && `${dated(release.date)}更新`];
@@ -107,18 +108,9 @@ function Introduction({ offer: o }: { offer: Offer }) {
 							</ul>
 						</Card>
 					)}
-					{gives.length > 0 && (
-						<Card title="聊天里能用的">
-							<dl className="flex flex-col gap-3">
-								{gives.map((g) => (
-									<div key={g.name} className="rounded-3xl bg-off px-5 py-3.5">
-										<dt className="font-cute text-[17px]/6">
-											{g.name} <span className="font-normal text-mut">{g.count}</span>
-										</dt>
-										<dd className="wrap-anywhere text-[15px]/6.5">{g.text}</dd>
-									</div>
-								))}
-							</dl>
+					{capabilities.length > 0 && (
+						<Card title="插件能力">
+							<CapabilityDescriptions groups={capabilities} />
 						</Card>
 					)}
 				</Column>

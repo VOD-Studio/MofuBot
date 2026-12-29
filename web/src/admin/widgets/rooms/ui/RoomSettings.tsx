@@ -8,6 +8,7 @@ import { Check } from "#admin/shared/ui/field.tsx";
 import { Picks } from "#admin/shared/ui/picks.tsx";
 import { Tip } from "#admin/shared/ui/tip.tsx";
 import { Hours } from "./Hours.tsx";
+import { RoomCadence } from "./RoomCadence.tsx";
 
 const VOLUMES = [
 	{ label: "只答话", value: 0 },
@@ -80,6 +81,7 @@ export function RoomSettings({
 							</button>
 						)}
 					</div>
+					<RoomCadence cadence={room.cadence} timezone={settings.timezone} onSave={(cadence) => save({ cadence })} />
 					<Hours periods={settings.chat.periods} onSave={(periods) => saveChat({ periods })} />
 				</>
 			)}

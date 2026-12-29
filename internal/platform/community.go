@@ -147,6 +147,11 @@ func (s *Service) Media(ctx context.Context, room plugin.RoomRef, ref string, w 
 	if err != nil {
 		return err
 	}
+	if _, ok := c.(*telegram); ok {
+		if err := s.telegramMediaOwner(ctx, room, ref); err != nil {
+			return err
+		}
+	}
 	return c.fetch(ctx, ref, w)
 }
 
@@ -187,6 +192,14 @@ func (s *Service) Say(ctx context.Context, p plugin.ChatSendParams) (plugin.Chat
 	r, account, room, err := s.at(p.Room)
 	if err != nil {
 		return plugin.ChatSent{}, err
+	}
+	if account.Paused {
+		return plugin.ChatSent{}, errPaused
+	}
+	if c, ok := r.adapter.(*telegram); ok && p.Person == "" && p.ReplyTo != "" && !c.direct(room) {
+		if err := s.telegramReplyOwner(ctx, p.Room, p.ReplyTo); err != nil {
+			return plugin.ChatSent{}, err
+		}
 	}
 	text, err := checkPost(p.Text)
 	if err != nil {
@@ -320,6 +333,9 @@ func (s *Service) Punish(ctx context.Context, p plugin.ChatModerateParams) error
 	if err != nil {
 		return err
 	}
+	if account.Paused && p.Action != plugin.ModerateUnmute && p.Action != plugin.ModerateUnban {
+		return errPaused
+	}
 	person := strings.TrimPrefix(p.Person, account.Kind+":")
 	switch {
 	case c.direct(room):
@@ -353,6 +369,9 @@ func (s *Service) tap(ctx context.Context, r *running, room, message string, per
 		return plugin.PressResult{}
 	}
 	account, _ := r.view()
+	if account.Paused {
+		return plugin.PressResult{Toast: "机器人已紧急暂停", Alert: true}
+	}
 	p := plugin.PressParams{Room: plugin.RoomRef{SiteID: account.SiteID, RoomID: roomID(account.ID, room)}, MessageID: message, Data: data}
 	p.GroupID, p.Person = p.Room.RoomID, person
 	if c, ok := r.adapter.(community); ok {
@@ -371,7 +390,7 @@ func (s *Service) tap(ctx context.Context, r *running, room, message string, per
 
 func (s *Service) moved(ctx context.Context, r *running, room string, p plugin.MemberParams) {
 	account, _ := r.view()
-	if s.Moved == nil || !account.Groups {
+	if s.Moved == nil || !account.Groups || account.Paused && (p.Change == plugin.MemberJoined || p.Change == plugin.MemberAnnounced) {
 		return
 	}
 	p.Room = plugin.RoomRef{SiteID: account.SiteID, RoomID: roomID(account.ID, room)}

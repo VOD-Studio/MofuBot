@@ -1,5 +1,5 @@
 import { said } from "#admin/entities/plugin/lib/text.ts";
-import type { Described, Permission, UIInfo } from "#admin/entities/plugin/model/types.ts";
+import type { Described, PageInfo, Permission, UIInfo } from "#admin/entities/plugin/model/types.ts";
 import type { Language } from "#admin/shared/i18n/i18n.ts";
 import type { Tone } from "#admin/shared/ui/tone.ts";
 
@@ -95,12 +95,16 @@ const PLACES: Record<string, { title: string; note?: string; tone: Tone }> = {
 	"message.menu": { title: "聊天窗口里消息的菜单", note: "本人点了才会拿到那一句", tone: "peach" },
 };
 
+/** 旧式页面只在后台打开。同名应用也可能有多个入口。 */
+export function screenPlace(screen: UIInfo | PageInfo) {
+	if (!("at" in screen)) return PLACES["app/admin"];
+	return PLACES[screen.at === "app" ? `app/${screen.audience}` : screen.at];
+}
+
 /** 装上以后出现在哪里，同一个地方的写在一起 */
 export function placesOf({ ui, pages }: Described, language: Language) {
-	const all = [...(ui ?? []), ...(pages ?? []).map((p): UIInfo => ({ ...p, at: "app", audience: "admin" }))];
-	const groups = Map.groupBy(all, (u) => (u.at === "app" ? `app/${u.audience}` : u.at));
-	return [...groups].flatMap(([at, list]) => {
-		const place = PLACES[at];
+	const groups = Map.groupBy([...(ui ?? []), ...(pages ?? [])], screenPlace);
+	return [...groups].flatMap(([place, list]) => {
 		const names = list.map((u) => said(language, u.title, u.locales)).join("、");
 		return place ? [{ ...place, note: [names, place.note].filter(Boolean).join("，") }] : [];
 	});
