@@ -128,9 +128,20 @@ func TestUpdatesAreAnnouncedOnce(t *testing.T) {
 		t.Fatalf("恢复后应补上：%+v", m)
 	}
 
+	// 更新推送也遵守群内间隔；受限时不提前标记为已发送。
+	announce(true, func(v *chat.Room) { v.Cadence = &chat.RoomCadence{MinIntervalMinutes: 10} })
+	upgrade("0.13.0", "戊")
+	r.tick()
+	r.quiet()
+	announce(true, func(v *chat.Room) { v.Cadence = &chat.RoomCadence{} })
+	r.tick()
+	if m := r.next(); !strings.Contains(m.Text, "· 戊") {
+		t.Fatalf("解除间隔后应补上：%+v", m)
+	}
+
 	// 关掉期间的更新不补说。
 	announce(false, nil)
-	upgrade("0.13.0", "戊")
+	upgrade("0.14.0", "己")
 	r.tick()
 	announce(true, nil)
 	r.tick()

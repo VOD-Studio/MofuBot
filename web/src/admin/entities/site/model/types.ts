@@ -78,6 +78,10 @@ export interface ChatRoom {
 	/** 网站或 MofuBot 更新后把更新日志发到这个群 */
 	announce: boolean;
 	frequency: number | null;
+	cadence: {
+		min_interval_minutes: number;
+		quiet_hours: { from: string; to: string; timezone: string } | null;
+	};
 	paused_until: string;
 	active_at: string;
 	/** 最近一句话，私聊里没有 */

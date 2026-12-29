@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -214,14 +213,16 @@ func (s *Service) Tick(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			err = s.Chat.Post(ctx, current, room.RoomID, "更新好啦！\n\n"+s.own().text(s.Own[:n], each))
-			if errors.Is(err, chat.ErrAway) {
-				continue
-			}
-			if errors.Is(err, chat.ErrBlocked) {
-				slog.Warn("更新日志含有屏蔽词，没有发送", "site", room.SiteID, "room", room.RoomID)
-			} else if err != nil {
+			reason, err := s.Chat.DeliverProactive(ctx, current, room.RoomID, "literal", "更新好啦！\n\n"+s.own().text(s.Own[:n], each), time.Now())
+			if err != nil {
 				return err
+			}
+			switch reason {
+			case "":
+			case "blocked":
+				slog.Warn("更新日志含有屏蔽词，没有发送", "site", room.SiteID, "room", room.RoomID)
+			default:
+				continue
 			}
 		}
 		if err := s.Chat.Announced(ctx, room); err != nil {

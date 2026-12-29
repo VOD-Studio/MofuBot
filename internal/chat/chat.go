@@ -151,8 +151,10 @@ type live struct {
 	// unseen 是上次考虑之后的新消息数，silent 是连续决定不说话的次数。
 	unseen, silent int
 	// told 是哪天告诉过谁用到上限了。
-	told    map[string]string
-	spokeAt time.Time
+	told          map[string]string
+	spokeAt       time.Time
+	proactive     sync.Mutex
+	lastProactive atomic.Int64
 	// idle 在聊天停下来之后再看一次，quiet 表示正在进行的就是这一次。
 	idle  *time.Timer
 	quiet bool
@@ -902,6 +904,22 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	if !config.Chat.Enabled || now.Before(room.PausedUntil) || !s.Assistant.Models.Ready(ctx, models.TaskChat) || !reach.Online {
 		return away, nil
 	}
+	var beforeSend func() (bool, error)
+	turn := proactiveTurn{live: l}
+	if level == overheard && !room.Direct && !room.Comments {
+		defer turn.release()
+		if turn.check(room, now) != "" {
+			return away, nil
+		}
+		beforeSend = func() (bool, error) {
+			currentRoom, err := s.room(ctx, current.ID, roomID)
+			if err != nil {
+				return false, err
+			}
+			at := time.Now()
+			return currentRoom.Listen && !at.Before(currentRoom.PausedUntil) && turn.check(currentRoom, at) == "", nil
+		}
+	}
 	moodKey := s.moodKey(ctx, current.ID, *room, p)
 	scene := "overheard"
 	switch {
@@ -1122,6 +1140,11 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	if background != "" {
 		fullSituation = background + "\n\n" + situation
 	}
+	if beforeSend != nil {
+		if ok, err := beforeSend(); !ok {
+			return away, err
+		}
+	}
 	said, err := s.Assistant.Speak(ctx, assistant.Speech{
 		Site: current, RoomID: roomID, MessageID: messageID, Watch: watch, Persona: &p, Mood: moodKey, Speaker: s.speaker(ctx, roomID, messages[target-1].Sender.ID, messages[target-1].Sender.Name), Rules: rules(*room, config, actions) + emojiRules(emojis), Situation: fullSituation, Text: request(messages, why.calls, target), Called: level == called && !report,
 		Direct: room.Direct, Comments: room.Comments, Scene: scene, TurnEmotion: turnEmotion,
@@ -1143,8 +1166,11 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	if !reach.Pictures {
 		said.Sticker = ""
 	}
-	result, err := s.deliver(ctx, current.ID, *room, config.Chat, t, said, level, target, time.Since(started), d, beh.DelayBias)
+	result, err := s.deliver(ctx, current.ID, *room, config.Chat, t, said, level, target, time.Since(started), d, beh.DelayBias, beforeSend)
 	if result == spoke {
+		if beforeSend != nil {
+			s.markProactive(ctx, turn, current.ID, roomID, time.Now())
+		}
 		slog.Info(fmt.Sprintf("回应了%s，用了 %.1f 秒", person.Name, time.Since(started).Seconds()), "site", current.ID, "platform", reach.Platform, "room", roomID)
 		if limited {
 			if err := s.Outlet.Used(ctx, roomID, person.ID, UseMessage, today); err != nil {
@@ -1272,7 +1298,7 @@ func (s *Service) about(ctx context.Context, siteID string, room Room, external 
 	return s.Memory.AboutInRoom(ctx, o, m.Text, room.Direct)
 }
 
-func (s *Service) deliver(ctx context.Context, siteID string, room Room, config settings.Chat, t transcript, said assistant.Spoken, level attention, target int, elapsed time.Duration, d *draft, delayBias string) (outcome, error) {
+func (s *Service) deliver(ctx context.Context, siteID string, room Room, config settings.Chat, t transcript, said assistant.Spoken, level attention, target int, elapsed time.Duration, d *draft, delayBias string, beforeSend func() (bool, error)) (outcome, error) {
 	roomID := room.ID
 	if room.Comments {
 		// 评论区一次只回一条，也没有输入状态。
@@ -1297,6 +1323,11 @@ func (s *Service) deliver(ctx context.Context, siteID string, room Room, config 
 	// 开始发送后不再中断，否则会只说半句。
 	ctx = context.WithoutCancel(ctx)
 	sent := len(segments) > 0
+	if !sent && beforeSend != nil {
+		if ok, err := beforeSend(); !ok {
+			return away, err
+		}
+	}
 	if shown && !sent {
 		d.finish(protocol.ProcessDone, said.Steps, "")
 	}
@@ -1332,6 +1363,11 @@ func (s *Service) deliver(ctx context.Context, siteID string, room Room, config 
 				s.send(siteID, protocol.ChatOutgoing{RoomID: roomID, Typing: true})
 			}
 			time.Sleep(wait)
+		}
+		if i == 0 && beforeSend != nil {
+			if ok, err := beforeSend(); !ok {
+				return away, err
+			}
 		}
 		if !s.send(siteID, protocol.ChatOutgoing{RoomID: roomID, Text: text, ReplyTo: v.replyTo}) {
 			if i > 0 {

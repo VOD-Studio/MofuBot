@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -35,11 +36,15 @@ type Room struct {
 	// Announce 开启后，MofuBot 更新时把更新日志发到这个群。默认关闭，私聊和评论区不能开启。
 	Announce bool `json:"announce"`
 	// Frequency 覆盖网站的积极程度，nil 表示沿用。
-	Frequency   *float64  `json:"frequency"`
-	PausedUntil time.Time `json:"paused_until"`
-	ActiveAt    time.Time `json:"active_at"`
+	Frequency *float64 `json:"frequency"`
+	// Cadence 未随保存请求提供时保留原值。
+	Cadence     *RoomCadence `json:"cadence"`
+	PausedUntil time.Time    `json:"paused_until"`
+	ActiveAt    time.Time    `json:"active_at"`
 	// Last 是最近一条消息的开头，私聊为空。只在列出聊天室时填写。
 	Last string `json:"last"`
+
+	lastProactiveAt int64
 }
 
 // Message 是保存下来的一条聊天消息。
@@ -61,12 +66,16 @@ type Message struct {
 
 func scanRoom(r *sql.Rows) (v Room, err error) {
 	var paused, active int64
-	err = r.Scan(&v.ID, &v.Name, &v.Direct, &v.Comments, &v.Listen, &v.Learn, &v.Remember, &v.Circle, &v.Announce, &v.Frequency, &paused, &active)
+	var cadence string
+	if err = r.Scan(&v.ID, &v.Name, &v.Direct, &v.Comments, &v.Listen, &v.Learn, &v.Remember, &v.Circle, &v.Announce, &v.Frequency, &paused, &active, &cadence, &v.lastProactiveAt); err != nil {
+		return v, err
+	}
 	v.PausedUntil, v.ActiveAt = time.Unix(paused, 0).UTC(), time.Unix(active, 0).UTC()
-	return v, err
+	v.Cadence = &RoomCadence{}
+	return v, json.Unmarshal([]byte(cadence), v.Cadence)
 }
 
-const roomColumns = `id, name, direct, comments, listen, learn, remember, circle, announce, frequency, paused_until, active_at`
+const roomColumns = `id, name, direct, comments, listen, learn, remember, circle, announce, frequency, paused_until, active_at, cadence, last_proactive_at`
 
 // Rooms 列出网站的聊天室，不含评论区，最近活跃的在前。
 func (s *Service) Rooms(ctx context.Context, siteID string) ([]Room, error) {
@@ -104,16 +113,30 @@ func (s *Service) room(ctx context.Context, siteID, id string) (*Room, error) {
 	return &list[0], nil
 }
 
-// SaveRoom 修改聊天室的旁听、学习、记忆、互通、更新通知、频率与暂停设置。开启之前的消息不会被学习或记住。
+// SaveRoom 修改聊天室设置。开启之前的消息不会被学习或记住。
 func (s *Service) SaveRoom(ctx context.Context, siteID string, v Room) (*Room, error) {
 	if v.Frequency != nil && (*v.Frequency < 0 || *v.Frequency > 1) || len(v.Circle) > 200 {
 		return nil, ErrInvalid
+	}
+	var cadence *string
+	if v.Cadence != nil {
+		if err := v.Cadence.validate(); err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(v.Cadence)
+		if err != nil {
+			return nil, err
+		}
+		text := string(raw)
+		cadence = &text
 	}
 	if err := store.MustAffect(s.DB.Write.ExecContext(ctx, `UPDATE chat_rooms SET listen = ?, frequency = ?,
 		learned_seq = CASE WHEN learn = 0 THEN (SELECT COALESCE(MAX(seq), 0) FROM chat_messages) ELSE learned_seq END,
 		remembered_seq = CASE WHEN remember = 0 THEN (SELECT COALESCE(MAX(seq), 0) FROM chat_messages) ELSE remembered_seq END,
 		learn = ? AND direct = 0 AND comments = 0, remember = ? AND comments = 0, circle = CASE WHEN direct = 0 AND comments = 0 THEN ? ELSE '' END,
-		announce = ? AND direct = 0 AND comments = 0, announced_version = CASE WHEN announce THEN announced_version ELSE '' END, paused_until = ? WHERE site_id = ? AND id = ?`, v.Listen, v.Frequency, v.Learn, v.Remember, v.Circle, v.Announce, max(v.PausedUntil.Unix(), 0), siteID, v.ID)); err != nil {
+		announce = ? AND direct = 0 AND comments = 0, announced_version = CASE WHEN announce THEN announced_version ELSE '' END,
+		paused_until = ?, cadence = CASE WHEN direct = 0 AND comments = 0 THEN coalesce(?, cadence) ELSE cadence END
+		WHERE site_id = ? AND id = ?`, v.Listen, v.Frequency, v.Learn, v.Remember, v.Circle, v.Announce, max(v.PausedUntil.Unix(), 0), cadence, siteID, v.ID)); err != nil {
 		return nil, err
 	}
 	return s.room(ctx, siteID, v.ID)

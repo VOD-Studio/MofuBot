@@ -78,6 +78,7 @@ func (s *Service) Tell(ctx context.Context, current *site.Site, roomID, replyTo,
 // DeliverProactive 执行受控主动通知投递，严格校验聊天开关、暂停、安静时段、在线与屏蔽词；
 // mode 为 in_character 时会结合当前人设与心情自然转述，失败时安全回退原文。
 func (s *Service) DeliverProactive(ctx context.Context, current *site.Site, roomID, mode, text string, now time.Time) (string, error) {
+	started := time.Now()
 	config, p, err := s.profile(ctx, current.ID, roomID)
 	if err != nil {
 		return "", err
@@ -101,6 +102,15 @@ func (s *Service) DeliverProactive(ctx context.Context, current *site.Site, room
 	if settings.Blocked(text, config.Chat.BlockedWords) {
 		return "blocked", nil
 	}
+	group := !room.Direct && !room.Comments
+	var turn proactiveTurn
+	if group {
+		turn.live = s.live(current.ID, roomID)
+		defer turn.release()
+		if reason := turn.check(room, now); reason != "" {
+			return reason, nil
+		}
+	}
 	finalText := strings.TrimSpace(text)
 	if mode == "in_character" && s.Assistant.Models.Ready(ctx, models.TaskChat) {
 		moodKey := s.moodKey(ctx, current.ID, *room, p)
@@ -115,8 +125,27 @@ func (s *Service) DeliverProactive(ctx context.Context, current *site.Site, room
 			finalText = strings.TrimSpace(spoken.Text)
 		}
 	}
+	if group {
+		currentRoom, err := s.room(ctx, current.ID, roomID)
+		if err != nil {
+			return "", err
+		}
+		at := now.Add(time.Since(started))
+		if at.Before(currentRoom.PausedUntil) {
+			return "room_paused", nil
+		}
+		if config.Chat.FrequencyAt(1, at.In(config.Location())) <= 0 {
+			return "quiet_hours", nil
+		}
+		if reason := turn.check(currentRoom, at); reason != "" {
+			return reason, nil
+		}
+	}
 	if !s.send(current.ID, protocol.ChatOutgoing{RoomID: roomID, Text: clip(finalText, maxText)}) {
 		return "offline", nil
+	}
+	if group {
+		s.markProactive(ctx, turn, current.ID, roomID, now.Add(time.Since(started)))
 	}
 	return "", nil
 }
