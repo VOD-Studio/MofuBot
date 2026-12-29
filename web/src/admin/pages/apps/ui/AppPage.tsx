@@ -5,7 +5,7 @@ import type { Plugin } from "#admin/entities/plugin/model/types.ts";
 import { Screen } from "#admin/entities/plugin/ui/Screen.tsx";
 import { useData } from "#admin/shared/api/query.ts";
 import { useLanguage } from "#admin/shared/i18n/i18n.ts";
-import { keyOf, routeOf, searchOf } from "#admin/shared/tree/route.ts";
+import { routeOf, searchOf } from "#admin/shared/tree/route.ts";
 import { ButtonLink } from "#admin/shared/ui/button.tsx";
 import { Tag } from "#admin/shared/ui/display.tsx";
 import { Page } from "#admin/shared/ui/page.tsx";
@@ -27,8 +27,8 @@ export function AppPage() {
 	return (
 		<Page
 			title={app.title}
-			// 换了页面从头看起，只改参数时不动
-			view={`${id}/${ui}${keyOf({ path: route.path })}`}
+			// 应用内换路径时由 Tree 在新内容到达后再回到顶部，避免旧内容先跳动或整页卸载闪烁
+			view={app.key}
 			badge={limit && <Tag tone="sky">{limit}</Tag>}
 			actions={
 				<ButtonLink to="/plugins/$plugin/{-$tab}" params={{ plugin: id, tab: undefined }}>
