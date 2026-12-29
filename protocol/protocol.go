@@ -69,6 +69,9 @@ type Hello struct {
 	// Emojis 是能直接写进聊天文字、由网站显示成图片的表情，例如 [doge]。常用的排在前面。
 	// 只登记所有人都能使用的，不要包含用户私有的表情。
 	Emojis []string `json:"emojis,omitempty"`
+	// Reactions 是聊天室里可用于给消息点表情回应的符号或名称，例如 👍、❤️、[doge]。
+	// 为空表示网站不支持机器人对消息点回应。
+	Reactions []string `json:"reactions,omitempty"`
 	// LinkURL 是绑定其他平台账号的页面，可以是以 / 开头的站内路径。MofuBot 会加上参数 channel，见 LinkChannel。
 	LinkURL string `json:"link_url,omitempty"`
 	// ChatCommands 是网站自行处理的斜杠命令（不经对话模型，直接以 Call 投递给网站）。
@@ -79,6 +82,7 @@ type Hello struct {
 // 网站自定义命令、守护任务与表情登记的上限。
 const (
 	MaxEmojis               = 1000
+	MaxReactions            = 64
 	MaxEmojiBytes           = 100
 	MaxSiteCommands         = 32
 	SiteCommandPrefix       = "cmd_"
@@ -1042,6 +1046,8 @@ type ChatOutgoing struct {
 	File *ChatFile `json:"file,omitempty"`
 	// Card 是要分享的内容，单独成一条消息。
 	Card *ChatCard `json:"card,omitempty"`
+	// Reaction 是对某条聊天消息添加或取消的表情回应，单独成一条事件。
+	Reaction *ChatReaction `json:"reaction,omitempty"`
 	// Process 是这条发言的生成过程，只发给 Hello.ChatProcess 为真的网站。
 	// 有它时，同一个 ID 会发来多次，每次都是完整的内容，后面的替换前面的，直到 State 为 done 或 stopped。
 	Process *ChatProcess `json:"process,omitempty"`
@@ -1139,6 +1145,29 @@ type Source struct {
 type ChatCard struct {
 	Type string `json:"type"`
 	ID   string `json:"id"`
+}
+
+// ChatReaction 表示对一条聊天消息添加或取消表情回应。
+type ChatReaction struct {
+	MessageID string `json:"message_id"`
+	// Emoji 是要添加或取消的表情符号或名称（来自 Hello.Reactions）。
+	Emoji string `json:"emoji"`
+	// Remove 为真时表示取消这个回应。
+	Remove bool `json:"remove,omitempty"`
+}
+
+// ChatReactionEvent 是网站上报的一条消息回应变化，例如有人给 MofuBot 的消息点了表情。
+type ChatReactionEvent struct {
+	EventID     string    `json:"event_id,omitempty"`
+	RoomID      string    `json:"room_id"`
+	RoomName    string    `json:"room_name,omitempty"`
+	MessageID   string    `json:"message_id"`
+	MessageText string    `json:"message_text,omitempty"`
+	Emoji       string    `json:"emoji"`
+	ActorUserID string    `json:"actor_user_id"`
+	ActorName   string    `json:"actor_name,omitempty"`
+	Removed     bool      `json:"removed,omitempty"`
+	OccurredAt  time.Time `json:"occurred_at,omitempty"`
 }
 
 // Error 是协议统一的错误结构。

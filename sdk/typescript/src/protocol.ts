@@ -31,6 +31,8 @@ export interface SiteInfo {
 	rooms?: boolean;
 	/** 能直接写进聊天文字的公开表情，例如 `[doge]`，常用的排在前面 */
 	emojis?: string[];
+	/** 聊天室里可用于给消息点表情回应的符号或名称，例如 `👍`、`❤️`、`[doge]` */
+	reactions?: string[];
 	/** 绑定其他平台账号的页面，可以是以 / 开头的站内路径。MofuBot 会加上参数 `channel`，见 {@link LinkChannel} */
 	link_url?: string;
 	/** 网站自行处理的斜杠命令，命中后不经模型直接以 Call（函数名 `cmd_` + name）派发给网站 */
@@ -298,8 +300,29 @@ export interface ChatOutgoing {
 	file?: ChatFile;
 	/** 要分享的内容，type 来自登记的 cards */
 	card?: { type: string; id: string };
+	/** 对某条聊天消息添加或取消的表情回应，单独成一条事件 */
+	reaction?: ChatReaction;
 	/** 有它时同一个 id 会发来多次，每次都是完整内容，直到 state 为 done 或 stopped */
 	process?: ChatProcess;
+}
+
+export interface ChatReaction {
+	message_id: string;
+	emoji: string;
+	remove?: boolean;
+}
+
+export interface ChatReactionEvent {
+	event_id?: string;
+	room_id: string;
+	room_name?: string;
+	message_id: string;
+	message_text?: string;
+	emoji: string;
+	actor_user_id: string;
+	actor_name?: string;
+	removed?: boolean;
+	occurred_at?: string;
 }
 
 export interface ChatProcess {

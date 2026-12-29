@@ -389,6 +389,13 @@ func (s *Server) siteRoutes() {
 		}
 		noContent(w, r, s.Chat.HandleMemberEvent(r.Context(), current, in))
 	})
+	handle("POST /v1/site/chat/reactions", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.ChatReactionEvent
+		if !decode(w, r, 64<<10, &in) {
+			return
+		}
+		noContent(w, r, s.Chat.ReceiveReaction(r.Context(), current, in))
+	})
 	handle("GET /v1/site/chat/tasks", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
 		list, err := s.Chat.ListTasks(r.Context(), current.ID, r.URL.Query().Get("user_id"))
 		if err != nil {

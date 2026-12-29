@@ -64,6 +64,10 @@ type Speech struct {
 	CanSendFiles bool
 	// Cards 表示这里可以用卡片分享网站的内容。
 	Cards bool
+	// Reactions 是聊天室里可用于给消息点表情回应的选项；非空且提供 ResolveMessage 时开放 mofu_react 工具。
+	Reactions []string
+	// ResolveMessage 把聊天记录里的序号或 "quote" 换算成真实消息 ID，供 mofu_react 使用。
+	ResolveMessage func(ref string) (string, error)
 	// Own 决定能使用哪些以 MofuBot 账号执行的功能，为空时都不能使用。
 	Own func(protocol.Function) bool
 	// MessageID 是正在回应的消息，过后才有结果的事用它引用原话，没有明确回应谁时为空。
@@ -103,6 +107,8 @@ type Spoken struct {
 	Files []protocol.ChatFile
 	// Cards 是要分享的内容。
 	Cards []protocol.ChatCard
+	// Reactions 是要对聊天消息添加或取消的表情回应。
+	Reactions []protocol.ChatReaction
 	// Steps 是展示给对方看的过程。
 	Steps []protocol.Step
 	// Published 是这次用 MofuBot 的账号发布的内容。
@@ -127,7 +133,10 @@ type Voice struct {
 	Data string
 }
 
-const maxCards = 3
+const (
+	maxCards     = 3
+	maxReactions = 2
+)
 
 // Speak 以访客权限组织一次发言。
 //
@@ -210,6 +219,9 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 	if s.Cards && len(s.Site.Hello.Cards) > 0 {
 		toolbox = append(toolbox, r.cardTool())
 	}
+	if len(s.Reactions) > 0 && s.ResolveMessage != nil {
+		toolbox = append(toolbox, r.reactTool(s.Reactions, s.ResolveMessage))
+	}
 
 	if line := a.Moods.LineWithTurn(ctx, moodKey, p, s.TurnEmotion); line != "" {
 		situation = line + "\n" + situation
@@ -251,7 +263,7 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 	if config.Process != settings.ProcessOff {
 		steps = r.process.steps
 	}
-	return Spoken{Steps: steps, Text: strings.TrimSpace(text), Sticker: r.extra.Sticker, Pictures: r.drawn, Voice: voice, Files: r.sentFiles, Cards: r.cards, Published: r.published, TurnEmotion: recorded, finished: r.finished}, err
+	return Spoken{Steps: steps, Text: strings.TrimSpace(text), Sticker: r.extra.Sticker, Pictures: r.drawn, Voice: voice, Files: r.sentFiles, Cards: r.cards, Reactions: r.reactions, Published: r.published, TurnEmotion: recorded, finished: r.finished}, err
 }
 
 // wantsSong 匹配可能想听歌的话。
@@ -293,6 +305,64 @@ func (r *run) cardTool() Tool {
 				r.cards = append(r.cards, card)
 			}
 			return "卡片会跟在你的话后面发出", nil
+		},
+	}
+}
+
+// reactTool 对聊天室里的消息添加或取消表情回应。
+func (r *run) reactTool(allowed []string, resolve func(string) (string, error)) Tool {
+	parameters, _ := json.Marshal(map[string]any{
+		"type":     "object",
+		"required": []string{"message", "emoji"},
+		"properties": map[string]any{
+			"message": map[string]any{
+				"type":        "string",
+				"description": "要回应的消息在聊天记录里的序号，对方引用的那条填 quote",
+			},
+			"emoji": map[string]any{
+				"type":        "string",
+				"enum":        allowed,
+				"description": "要贴上去的表情符号或名称",
+			},
+			"remove": map[string]any{
+				"type":        "boolean",
+				"description": "为真时表示取消这个表情回应，默认 false",
+			},
+		},
+	})
+	return Tool{
+		Name: "mofu_react", Title: "表情回应", Quiet: true, Parameters: parameters,
+		Description: "给聊天室里的一条消息点表情回应（赞同、开心、安慰、打趣等），可选取消。只点表情就足够表达时，随后直接输出 [沉默] 即可，不必额外发文字；也可以在正常回复的同时顺手点一个。克制使用，不要每条消息都点。",
+		Run: func(_ context.Context, args json.RawMessage) (string, error) {
+			var in struct {
+				Message string `json:"message"`
+				Emoji   string `json:"emoji"`
+				Remove  bool   `json:"remove"`
+			}
+			if err := parse(args, &in); err != nil {
+				return "", err
+			}
+			emoji := strings.TrimSpace(in.Emoji)
+			if !slices.Contains(allowed, emoji) {
+				return "", toolError("不支持这个表情回应：%s", emoji)
+			}
+			msgID, err := resolve(in.Message)
+			if err != nil {
+				return "", err
+			}
+			rx := protocol.ChatReaction{MessageID: msgID, Emoji: emoji, Remove: in.Remove}
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if len(r.reactions) >= maxReactions {
+				return "", toolError("一轮最多点 %d 个表情回应", maxReactions)
+			}
+			if !slices.Contains(r.reactions, rx) {
+				r.reactions = append(r.reactions, rx)
+			}
+			if rx.Remove {
+				return "已安排取消该表情回应", nil
+			}
+			return "已安排给这条消息点上表情回应；如果不需要再补文字，可以直接输出 [沉默]", nil
 		},
 	}
 }

@@ -297,6 +297,11 @@ func (s *Service) Hello(ctx context.Context, siteID string, h protocol.Hello) (*
 	}) {
 		return nil, fmt.Errorf("%w: emojis 最多 %d 个，每个 1-%d 字节且不含空白", ErrInvalid, protocol.MaxEmojis, protocol.MaxEmojiBytes)
 	}
+	if len(h.Reactions) > protocol.MaxReactions || slices.ContainsFunc(h.Reactions, func(v string) bool {
+		return v == "" || len(v) > protocol.MaxEmojiBytes || strings.ContainsFunc(v, unicode.IsSpace)
+	}) {
+		return nil, fmt.Errorf("%w: reactions 最多 %d 个，每个 1-%d 字节且不含空白", ErrInvalid, protocol.MaxReactions, protocol.MaxEmojiBytes)
+	}
 	if h.LinkURL != "" && linkPage(h, "") == "" {
 		return nil, fmt.Errorf("%w: link_url 应为 http 或 https 地址，或以 / 开头的站内路径", ErrInvalid)
 	}
