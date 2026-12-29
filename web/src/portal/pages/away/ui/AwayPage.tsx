@@ -5,6 +5,7 @@ import { Back, Notice } from "#portal/shared/Bar.tsx";
 import { embedded, go, returning } from "#portal/shared/location.ts";
 import { type App, type Me, useTitle } from "#portal/shared/me.ts";
 import { home } from "#portal/shared/session.ts";
+import { telegramLaunch } from "#portal/shared/telegram.ts";
 
 function requestClose() {
 	if (window.parent === window) return;
@@ -27,6 +28,7 @@ export function SignedOut({ hash }: { hash: string }) {
 					关闭
 				</Button>
 			) : (
+				!telegramLaunch() &&
 				from && (
 					<ButtonAway kind="primary" target="_self" href={returning(from.url, hash)}>
 						{`回到 ${from.name}`}

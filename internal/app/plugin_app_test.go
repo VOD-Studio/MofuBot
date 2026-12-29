@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/VOD-Studio/mofubot/examples/plant-shop/shop"
+	"github.com/VOD-Studio/mofubot/internal/platform"
 	"github.com/VOD-Studio/mofubot/internal/plugin"
 	"github.com/VOD-Studio/mofubot/protocol"
 	sdk "github.com/VOD-Studio/mofubot/sdk/plugin"
@@ -313,25 +314,33 @@ func TestPluginAppsOnPlatforms(t *testing.T) {
 	r.app.Portal.Fresh = time.Nanosecond
 	v := r.connect(tg, nil)
 	r.installKeeper()
-	enter := func(address string) (session, string) {
+	login := func(address string) (*url.URL, url.Values) {
 		t.Helper()
-		hash, ok := strings.CutPrefix(address, "https://mofu.example/app/#")
-		if !ok {
-			t.Fatal(address)
+		u, err := url.Parse(address)
+		if err != nil || u.Host != "mofu.example" || u.Path != "/app/" || u.Query().Has("login") {
+			t.Fatalf("登录码只能放在门户片段里：%q", address)
 		}
-		q, _ := url.ParseQuery(hash)
+		q, err := url.ParseQuery(u.EscapedFragment())
+		if err != nil || q.Get("login") == "" {
+			t.Fatalf("没有登录码：%q", address)
+		}
+		return u, q
+	}
+	enter := func(q url.Values) session {
+		t.Helper()
 		s, code := r.signIn(q.Get("login"))
 		if code != 201 {
 			t.Fatal(code)
 		}
-		return s, q.Get("to")
+		return s
 	}
 	tg.say(5, 5, "/note 私人的")
 	tg.next()
 	tg.say(5, 5, "/open home")
-	mine, to := enter(tg.next()["text"].(string))
-	if to != "/keeper/home/week?day="+url.QueryEscape("周六") {
-		t.Error(to)
+	u, entry := login(tg.next()["text"].(string))
+	mine := enter(entry)
+	if u.RawQuery != "" || entry.Get("to") != "/keeper/home/week?day="+url.QueryEscape("周六") {
+		t.Error(u)
 	}
 	var out plugin.Opened
 	if code := mine.call("POST", "/screens/open/keeper/home", plugin.Screen{}, &out); code != 200 || shown(out) != "私人的|/ 今天 telegram:5" {
@@ -342,31 +351,121 @@ func TestPluginAppsOnPlatforms(t *testing.T) {
 	}
 
 	mention := []map[string]any{{"type": "bot_command", "offset": 0, "length": 5}}
-	tg.say(-100, 5, "/open wall", "entities", mention)
-	group := tg.next()["text"].(string)
-	if !strings.HasPrefix(group, "https://t.me/mofu_bot?start=app-") {
-		t.Fatalf("群里不能给登录网址：%q", group)
+	tg.say(-100, 5, "/apps", "entities", mention)
+	group := tg.next()
+	payload, ok := strings.CutPrefix(group["text"].(string), "Wall：https://t.me/mofu_bot?start=app-")
+	if !ok || strings.ContainsAny(payload, "&?#\n") || len(tg.buttons(group)) != 0 {
+		t.Fatalf("群里只能给去私聊的地址：%v", group)
 	}
-	start := "/start " + strings.TrimPrefix(group, "https://t.me/mofu_bot?start=")
-	for person, want := range map[int]string{5: "false", 6: "true"} {
+	start := "/start app-" + payload
+	room := "platform:" + v.ID + ":-100"
+
+	private := func(person int) (native, browser url.Values) {
+		t.Helper()
 		tg.say(person, person, start)
-		s, to := enter(tg.buttons(tg.next())[0]["url"].(string))
-		room := "platform:" + v.ID + ":-100"
-		if !strings.HasPrefix(to, "/keeper/wall~"+url.PathEscape(room)) {
-			t.Error(to)
+		msg := tg.next()
+		buttons := tg.buttons(msg)
+		if msg["chat_id"] != fmt.Sprint(person) || len(buttons) != 2 || buttons[0]["url"] != nil || buttons[1]["web_app"] != nil {
+			t.Fatalf("只有私聊才发原生按钮和普通备用链接：%v", msg)
 		}
-		if code := s.at(sdk.ForRoom, room).call("POST", "/screens/open/keeper/wall", plugin.Screen{}, &out); code != 200 || shown(out) != fmt.Sprintf("%s 植物群 telegram:%d %s ", room, person, want) {
+		webApp, ok := buttons[0]["web_app"].(map[string]any)
+		if !ok {
+			t.Fatalf("没有 web_app：%v", buttons[0])
+		}
+		mini, native := login(webApp["url"].(string))
+		plain, browser := login(buttons[1]["url"].(string))
+		if mini.Query().Get("telegram") != "1" || plain.RawQuery != "" || mini.Fragment != plain.Fragment || native.Get("to") != "/keeper/wall~"+url.PathEscape(room) {
+			t.Fatalf("两个入口应打开同一个群应用、共享一个票据：%s / %s", mini, plain)
+		}
+		return native, browser
+	}
+
+	for _, person := range []int{5, 6} {
+		native, browser := private(person)
+		s := enter(native)
+		if person == 5 {
+			if _, code := r.signIn(browser.Get("login")); code != 401 {
+				t.Errorf("Mini App 已用过的票据不能在浏览器重放：%d", code)
+			}
+		}
+		if code := s.at(sdk.ForRoom, room).call("POST", "/screens/open/keeper/wall", plugin.Screen{}, &out); code != 200 || shown(out) != fmt.Sprintf("%s 植物群 telegram:%d %t ", room, person, person == 6) {
 			t.Errorf("%d %q", code, shown(out))
 		}
+		if code := s.at(sdk.ForRoom, "platform:"+v.ID+":-200").call("GET", "/me", nil, nil); code != 403 {
+			t.Errorf("不能把同一个管理员的会话换到另一个群：%d", code)
+		}
+		if person == 6 {
+			act := "/screens/" + out.Instance + "/act"
+			change := plugin.Screen{Action: "set", Key: "tg-wall", Form: map[string]any{"text": "群里的值"}}
+			if code := s.at(sdk.ForRoom, "platform:"+v.ID+":-200").call("POST", act, change, nil); code != 403 {
+				t.Errorf("已打开的界面也不能在另一群执行操作：%d", code)
+			}
+			if code := s.at(sdk.ForRoom, room).call("POST", act, change, nil); code != 200 {
+				t.Errorf("Mini App 可以在所属群操作：%d", code)
+			}
+		}
+		if code := s.call("POST", "/screens/open/keeper/home", plugin.Screen{}, nil); code != 403 {
+			t.Errorf("群应用会话不能变成其他用途：%d", code)
+		}
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, r.url+"/v1/admin/sites", nil)
+		req.Header.Set("Authorization", "Bearer "+s.token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != 401 {
+			t.Errorf("Telegram 用户不能拿门户会话进后台：%d", resp.StatusCode)
+		}
 	}
-	tg.say(8, 8, start)
-	s, _ := enter(tg.buttons(tg.next())[0]["url"].(string))
-	if code := s.at(sdk.ForRoom, "platform:"+v.ID+":-100").call("POST", "/screens/open/keeper/wall", plugin.Screen{}, nil); code != 403 {
+
+	// 两个 Telegram 用户即使绑定了同一个网站账号，也不能互相借用管理权。
+	if _, err := r.app.db.Write.ExecContext(t.Context(), `
+		INSERT INTO platform_links (platform_id, person, name, handle, owner, owner_name, created_at)
+		VALUES (?, '5', '人5', '', 'user:alice', 'Alice', 0), (?, '6', '人6', '', 'user:alice', 'Alice', 0)
+	`, v.ID, v.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, browser := private(5)
+	s := enter(browser)
+	if code := s.at(sdk.ForRoom, room).call("POST", "/screens/open/keeper/wall", plugin.Screen{}, &out); code != 200 || shown(out) != room+" 植物群 telegram:5 false 群里的值" {
+		t.Errorf("群应用应收到实际的 Telegram 用户及其群角色，不是网站账号：%d %q", code, shown(out))
+	}
+	tg.say(5, 5, "/open home")
+	_, personal := login(tg.next()["text"].(string))
+	if code := enter(personal).call("POST", "/screens/open/keeper/home", plugin.Screen{}, &out); code != 200 || !strings.HasSuffix(shown(out), "user:alice") {
+		t.Errorf("普通个人应用保留网站身份：%d %q", code, shown(out))
+	}
+
+	native, _ := private(8)
+	s = enter(native)
+	if code := s.at(sdk.ForRoom, room).call("POST", "/screens/open/keeper/wall", plugin.Screen{}, nil); code != 403 {
 		t.Errorf("不在群里：%d", code)
 	}
-	tg.say(8, 8, "/start app-nothing")
-	if m := tg.next(); !strings.Contains(m["text"].(string), "过期") {
-		t.Errorf("%v", m)
+	other := newFakeTelegram(t)
+	r.connect(other, func(a *platform.Account) { a.Config["token"] = "2:secret" })
+	for _, request := range []struct {
+		tg   *fakeTelegram
+		text string
+	}{{tg, "/start app-nothing"}, {other, start}} {
+		request.tg.say(6, 6, request.text)
+		if m := request.tg.next(); !strings.Contains(m["text"].(string), "过期") || len(request.tg.buttons(m)) != 0 {
+			t.Errorf("非法载荷和跨账号启动不得签发票据：%v", m)
+		}
+	}
+
+	r.app.Portal.Address = "http://mofu.example"
+	tg.say(6, 6, start)
+	buttons := tg.buttons(tg.next())
+	if len(buttons) != 1 || buttons[0]["web_app"] != nil {
+		t.Fatalf("HTTP 只给普通链接：%v", buttons)
+	}
+	plain, fallback := login(buttons[0]["url"].(string))
+	if plain.Scheme != "http" || plain.RawQuery != "" {
+		t.Fatalf("普通链接地址不对：%s", plain)
+	}
+	if code := enter(fallback).at(sdk.ForRoom, room).call("GET", "/me", nil, nil); code != 200 {
+		t.Errorf("普通链接仍可打开群应用：%d", code)
 	}
 }
 
@@ -434,6 +533,15 @@ func TestPluginAppEmbedAndInfo(t *testing.T) {
 		t.Errorf("默认 /app/ CSP 应禁止嵌入：%q", csp)
 	}
 
+	miniResp, err := http.Get(r.url + "/app/?telegram=1&site=" + url.QueryEscape(r.site.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = miniResp.Body.Close()
+	if csp := miniResp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors https://web.telegram.org;") || miniResp.Header.Get("X-Frame-Options") != "" {
+		t.Errorf("Mini App 只能由 Telegram Web 嵌入，不借用站点的权限：%q", csp)
+	}
+
 	// 带有效已启用 site 时只放行该站点的 Origins
 	embedResp, err := http.Get(r.url + "/app/?site=" + url.QueryEscape(r.site.ID) + "&embed=1")
 	if err != nil {
@@ -472,8 +580,17 @@ func TestPluginAppEmbedAndInfo(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = webResp.Body.Close()
-	if csp := webResp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "https://plants.example") {
-		t.Errorf("独立前端 CSP 应包含已登记站点来源：%q", csp)
+	if csp := webResp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "https://plants.example") || strings.Contains(csp, "https://web.telegram.org") {
+		t.Errorf("普通独立前端 CSP 只允许已登记站点：%q", csp)
+	}
+
+	miniFrame, err := http.Get(r.url + "/" + rest + "?telegram=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = miniFrame.Body.Close()
+	if csp := miniFrame.Header.Get("Content-Security-Policy"); !strings.HasSuffix(csp, "frame-ancestors https://mofu.example https://web.telegram.org") || !strings.Contains(csp, "sandbox allow-scripts") {
+		t.Errorf("Mini App 的独立前端仍需隔离，且只允许门户及 Telegram：%q", csp)
 	}
 
 	// /apps/info 无需登录即可返回应用的公开元信息（受站点 Origin 保护）

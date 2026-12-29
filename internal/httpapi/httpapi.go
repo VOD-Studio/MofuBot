@@ -429,14 +429,19 @@ func (s *Server) assetRoutes() {
 		// default-src 也管着框：插件的前端不能把自己的框换成别的网站。
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https:; media-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
 	}
-	// 插件的应用和后台一起构建，共用文件。传入已登记的 site 时仅允许该站点的来源嵌入。
+	// Telegram Web 与已登记的网站分开授权；两种嵌入都不能借这个入口打开后台。
 	s.mux.HandleFunc("GET /app/{$}", func(w http.ResponseWriter, r *http.Request) {
-		if origins := s.siteFrameAncestors(r.Context(), r.URL.Query().Get("site")); len(origins) > 0 {
-			w.Header().Set("Cache-Control", "no-cache")
-			w.Header().Set("Referrer-Policy", "no-referrer")
-			w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https:; media-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' "+strings.Join(origins, " ")+"; base-uri 'none'")
-		} else {
-			page(w)
+		q := r.URL.Query()
+		var ancestors string
+		if q.Get(portal.TelegramQuery) == "1" {
+			ancestors = telegramOrigin
+		} else if origins := s.siteFrameAncestors(r.Context(), q.Get("site")); len(origins) > 0 {
+			ancestors = "'self' " + strings.Join(origins, " ")
+		}
+		page(w)
+		if ancestors != "" {
+			w.Header().Del("X-Frame-Options")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https:; media-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors "+ancestors+"; base-uri 'none'")
 		}
 		files.serve(w, r, "admin/portal.html")
 	})

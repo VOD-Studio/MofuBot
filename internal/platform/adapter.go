@@ -138,7 +138,11 @@ func (o outgoing) pieces() (out []piece) {
 }
 
 // button 点了以后打开 URL，或把 Data 交回来，只填其中一项。
-type button struct{ Text, URL, Data string }
+type button struct {
+	Text, URL, Data string
+	// WebApp 仅供宿主在私聊里打开自己的 HTTPS 应用，普通插件链接不使用。
+	WebApp bool
+}
 
 // opener 是能用网址打开和机器人私聊的平台，payload 会作为 /start 的参数带来。还没有连上时返回空。
 type opener interface{ open(payload string) string }

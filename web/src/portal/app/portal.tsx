@@ -9,6 +9,7 @@ import { Apps, SignedOut, Stuck } from "#portal/pages/away/ui/AwayPage.tsx";
 import { arrival, embedded, initialTheme, spotOf, useHash } from "#portal/shared/location.ts";
 import { embedOriginOf, type Me, useMe } from "#portal/shared/me.ts";
 import { exchange, token } from "#portal/shared/session.ts";
+import { telegramReady } from "#portal/shared/telegram.ts";
 import "@fontsource-variable/fredoka/index.css";
 import "@fontsource-variable/nunito/index.css";
 import "@fontsource/zcool-kuaile/index.css";
@@ -29,13 +30,25 @@ function notifyReady(targetOrigin: string) {
 	}
 }
 
+let entering: AbortController | undefined;
+
 /** 登录码只能用一次，马上从地址里去掉 */
-async function enter() {
-	const found = arrival(location.hash);
+async function enter(found = arrival(location.hash)) {
 	if (!found) return;
+	entering?.abort();
+	const attempt = new AbortController();
+	entering = attempt;
+	token.set("");
 	history.replaceState(null, "", `${location.pathname}${location.search}#${found.to}`);
 	dispatchEvent(new Event("hashchange"));
-	await exchange(found.code);
+	try {
+		const session = await exchange(found.code, attempt.signal);
+		if (!attempt.signal.aborted) token.set(session);
+	} catch (error) {
+		if (!attempt.signal.aborted) throw error;
+	} finally {
+		if (entering === attempt) entering = undefined;
+	}
 }
 
 function Portal() {
@@ -50,7 +63,10 @@ function Portal() {
 		});
 		// 已经打开的标签页又收到一个新的登录链接
 		const again = () => {
-			if (arrival(location.hash)) enter().then(() => location.reload(), report);
+			const found = arrival(location.hash);
+			if (!found) return;
+			setSignedIn(false);
+			void enter(found).then(() => setSignedIn(Boolean(token.get())), report);
 		};
 		const onMessage = (e: MessageEvent) => {
 			if (!embedded() || e.source !== window.parent) return;
@@ -134,7 +150,10 @@ export function start() {
 		const theme = initialTheme();
 		if (theme) applyScheme(theme);
 	}
-	const show = () => createRoot(document.getElementById("app") as HTMLElement).render(<Portal />);
+	const show = () => {
+		createRoot(document.getElementById("app") as HTMLElement).render(<Portal />);
+		telegramReady();
+	};
 	enter().then(show, (error) => {
 		show();
 		setTimeout(() => report(error)); // 提示要等界面出现后才能显示

@@ -19,6 +19,7 @@ import (
 const (
 	audienceHeader = "X-Mofubot-Audience"
 	roomHeader     = "X-Mofubot-Room"
+	telegramOrigin = "https://web.telegram.org"
 )
 
 // appCode 让聊天窗口用本人的身份打开应用。
@@ -56,6 +57,9 @@ func (s *Server) viewer(r *http.Request) (portal.Person, sdk.Viewer, error) {
 		return p, sdk.Viewer{}, errForbidden
 	}
 	audience := cmp.Or(r.Header.Get(audienceHeader), sdk.ForUser)
+	if p.RoomID != "" && audience != sdk.ForRoom {
+		return p, sdk.Viewer{}, errForbidden
+	}
 	switch audience {
 	case sdk.ForUser, sdk.ForSite:
 		return p, p.Viewer(audience), nil
@@ -85,6 +89,7 @@ func (s *Server) portalRoutes() {
 			writeError(w, http.StatusUnauthorized, "invalid_code", "这个链接用过了，或者过期了")
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusCreated, map[string]string{"token": token})
 	})
 	s.mux.HandleFunc("DELETE /v1/app/session", func(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +119,10 @@ func (s *Server) portalRoutes() {
 			fail(w, r, err)
 			return
 		}
-		seen := []sdk.Viewer{p.Viewer(sdk.ForUser), p.Viewer(sdk.ForSite)}
+		seen := []sdk.Viewer{}
+		if p.RoomID == "" {
+			seen = append(seen, p.Viewer(sdk.ForUser), p.Viewer(sdk.ForSite))
+		}
 		out := map[string]any{
 			"user": map[string]string{"name": p.Name}, "robot": map[string]string{"name": robot.Name, "avatar": robot.Avatar},
 			"site": map[string]any{"id": current.ID, "name": current.Title(), "url": current.Hello.URL, "origins": s.siteFrameAncestors(r.Context(), current.ID)},
@@ -184,9 +192,13 @@ func (s *Server) pluginWeb(files *assets) http.HandlerFunc {
 			return
 		}
 		ancestors := []string{origin.Scheme + "://" + origin.Host}
-		for _, allowed := range s.siteFrameAncestors(r.Context(), siteID) {
-			if !slices.Contains(ancestors, allowed) {
-				ancestors = append(ancestors, allowed)
+		if r.URL.Query().Get(portal.TelegramQuery) == "1" {
+			ancestors = append(ancestors, telegramOrigin)
+		} else {
+			for _, allowed := range s.siteFrameAncestors(r.Context(), siteID) {
+				if !slices.Contains(ancestors, allowed) {
+					ancestors = append(ancestors, allowed)
+				}
 			}
 		}
 		h := w.Header()

@@ -62,9 +62,13 @@ export const useHash = () =>
 
 /** 地址里的一次性登录码和登录后要去的地方 */
 export function arrival(hash: string) {
-	const params = new URLSearchParams(hash.replace(/^#/, ""));
-	const code = params.get("login");
-	return code ? { code, to: params.get("to") ?? "/" } : undefined;
+	const fragment = hash.replace(/^#/, "");
+	if (fragment.startsWith("/")) return;
+	// Telegram 会在片段里加入自己的启动参数；只认宿主的登录码和路由。
+	const params = new URLSearchParams(fragment.replace(/[?#]/g, "&"));
+	const codes = params.getAll("login");
+	if (codes.length !== 1 || !codes[0]) return;
+	return { code: codes[0], to: params.get("to") ?? "/" };
 }
 
 /** 回到网站的地址，那里的聊天窗口看到标记会登录后再打开这个应用 */

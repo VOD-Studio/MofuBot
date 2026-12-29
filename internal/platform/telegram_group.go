@@ -306,15 +306,20 @@ func (t *telegram) fetch(ctx context.Context, ref string, w io.Writer) error {
 
 // keyboard 是消息下面的按钮，没有时去掉原有的。
 func keyboard(rows [][]button) map[string]any {
-	out := make([][]map[string]string, 0, len(rows))
+	out := make([][]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		line := []map[string]string{}
+		line := make([]map[string]any, 0, len(row))
 		for _, b := range row {
-			if b.URL != "" {
-				line = append(line, map[string]string{"text": b.Text, "url": b.URL})
-			} else {
-				line = append(line, map[string]string{"text": b.Text, "callback_data": b.Data})
+			item := map[string]any{"text": b.Text}
+			switch {
+			case b.WebApp:
+				item["web_app"] = map[string]string{"url": b.URL}
+			case b.URL != "":
+				item["url"] = b.URL
+			default:
+				item["callback_data"] = b.Data
 			}
+			line = append(line, item)
 		}
 		out = append(out, line)
 	}
