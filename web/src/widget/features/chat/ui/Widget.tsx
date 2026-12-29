@@ -4,10 +4,10 @@ import { Avatar } from "#common/Avatar.tsx";
 import { when } from "#common/format.ts";
 import { Markdown } from "#common/Markdown.tsx";
 import { ADD, BACK, CLOCK, CLOSE, COPY, DOC, HEART, MORE, outlined, PICTURE, PLUGIN, SEND, TRASH } from "#common/shapes.ts";
-import type { Attachment, Command, Config, Conversation, Entry, Memories, UploadFile } from "../api/client.ts";
+import type { Attachment, CardData, Command, Config, Conversation, Entry, Memories, UploadFile } from "../api/client.ts";
 import { formatSize, readFile } from "../lib/file.ts";
 import { shrink } from "../lib/picture.ts";
-import { type Chat, type Message, type PendingConfirmation, unanswered } from "../model/chat.ts";
+import { type ActiveApp, type Chat, type Message, type PendingConfirmation, unanswered } from "../model/chat.ts";
 import { Sealed } from "./Sealed.tsx";
 import { Process, SourceStack } from "./Steps.tsx";
 
@@ -82,6 +82,82 @@ function ConfirmCard({ value, chat }: { value: PendingConfirmation; chat: Chat }
 				</button>
 			</div>
 		</section>
+	);
+}
+
+/** 聊天流中可交互的应用或游戏卡片 */
+function AppCard({ card, chat }: { card: CardData; chat: Chat }) {
+	const [opening, setOpening] = useState(false);
+	const appPath = card.path || (card.type === "app" ? `/${card.id}` : "");
+	const click = async () => {
+		if (!appPath) return;
+		setOpening(true);
+		try {
+			await chat.openApp(appPath, { title: card.title });
+		} finally {
+			setOpening(false);
+		}
+	};
+	return (
+		<section class="app-card">
+			<div class="head">
+				<div class="icon-box" aria-hidden="true">
+					{card.type === "game" ? "🎮" : card.type === "tool" ? "🛠️" : "📱"}
+				</div>
+				<div class="info">
+					<h4>{card.title || "互动应用"}</h4>
+					{card.summary && <p>{card.summary}</p>}
+				</div>
+			</div>
+			{appPath && (
+				<button type="button" class="btn" disabled={opening} onClick={click}>
+					{opening ? <span class="spinner" /> : card.action || "进入应用"}
+				</button>
+			)}
+		</section>
+	);
+}
+
+/** 在窗口内部内嵌展示 Mini-App / 游戏微应用 */
+function AppPane({ app }: { app: ActiveApp }) {
+	const [ready, setReady] = useState(false);
+	const frameRef = useRef<HTMLIFrameElement>(null);
+
+	useEffect(() => {
+		setReady(false);
+		const onMessage = (e: MessageEvent) => {
+			if (e.source === frameRef.current?.contentWindow) {
+				const data = e.data;
+				if (data && typeof data === "object" && (data.method === "ready" || data.type === "ready")) {
+					setReady(true);
+				}
+			}
+		};
+		window.addEventListener("message", onMessage);
+		const timer = setTimeout(() => setReady(true), 250);
+		return () => {
+			window.removeEventListener("message", onMessage);
+			clearTimeout(timer);
+		};
+	}, [app.url]);
+
+	return (
+		<div class="app-pane">
+			{!ready && (
+				<div class="app-skeleton" role="status" aria-label="加载中">
+					<span class="spinner" />
+					<p class="status">应用加载中...</p>
+				</div>
+			)}
+			<iframe
+				ref={frameRef}
+				src={app.url}
+				title={app.title || "应用"}
+				style={{ opacity: ready ? 1 : 0 }}
+				onLoad={() => setReady(true)}
+				allow="clipboard-write; fullscreen"
+			/>
+		</div>
 	);
 }
 
@@ -319,6 +395,7 @@ function MessageView({
 					<ConfirmCard value={c} chat={chat} />
 				</Sealed>
 			))}
+			{message.extra.card && <AppCard card={message.extra.card} chat={chat} />}
 			{pictures?.map((path) => (
 				<Picture key={path} path={path} alt="生成的图片" chat={chat} />
 			))}
@@ -473,7 +550,7 @@ function MemoryList({ value, chat, guard }: { value: Memories; chat: Chat; guard
 
 export function Widget({ config, chat, open, inline, launcher, setOpen, navigate, locked }: WidgetProps) {
 	const { state } = chat;
-	const side = state.history ? "聊过的" : state.memories ? "记住的事" : "";
+	const side = state.app ? state.app.title || "应用" : state.history ? "聊过的" : state.memories ? "记住的事" : "";
 	const { persona, widget } = config;
 	const last = state.messages.at(-1);
 	const asking = last?.confirmations.some((c) => c.state === "waiting");
@@ -547,13 +624,13 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 	const run = (entry: Entry, message?: number) => {
 		setSaid("");
 		if (entry.at === "app") {
-			guard(chat.openApp(`/${entry.plugin}/${entry.id}`));
+			guard(chat.openApp(`/${entry.plugin}/${entry.id}`, { title: titleOf(entry) }));
 			return;
 		}
 		guard(
 			chat.run(entry, message).then(({ text, open }) => {
 				setSaid(text);
-				if (open) return chat.openApp(open);
+				if (open) return chat.openApp(open, { title: titleOf(entry) });
 			}),
 		);
 	};
@@ -609,6 +686,17 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 	};
 	const onLink = (event: MouseEvent, href: string) => {
 		if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		try {
+			const url = new URL(href, location.href);
+			const appHash = new URLSearchParams(url.hash.slice(1)).get("mofubot-app");
+			if (appHash) {
+				event.preventDefault();
+				guard(chat.openApp(appHash));
+				return;
+			}
+		} catch {
+			// 忽略无效链接
+		}
 		if (navigate?.(new URL(href, location.href).href)) event.preventDefault();
 	};
 
@@ -680,8 +768,21 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 					)}
 					<div class="title">
 						<h2 part="name">{side || persona.name}</h2>
-						<p part="status">{state.history ? "点开可以接着聊" : side ? "只有你能看到" : doing}</p>
+						<p part="status">
+							{state.app ? "运行中 · 点击返回聊天" : state.history ? "点开可以接着聊" : side ? "只有你能看到" : doing}
+						</p>
 					</div>
+					{state.app && (
+						<button
+							type="button"
+							class="icon"
+							part="icon-button"
+							aria-label="在新标签打开"
+							onClick={() => state.app && chat.openApp(state.app.path, { newTab: true })}
+						>
+							<Icon name="more" />
+						</button>
+					)}
 					{!side && (
 						<button
 							ref={more}
@@ -970,15 +1071,19 @@ export function Widget({ config, chat, open, inline, launcher, setOpen, navigate
 						</form>
 					</div>
 					<Pane shown={Boolean(side)}>
-						<div class="sheet">
-							{notice && (
-								<p class="notice error-text" part="notice" role="alert">
-									{notice}
-								</p>
-							)}
-							{state.history && <HistoryList value={state.history} chat={chat} guard={guard} />}
-							{state.memories && !state.history && <MemoryList value={state.memories} chat={chat} guard={guard} />}
-						</div>
+						{state.app ? (
+							<AppPane app={state.app} />
+						) : (
+							<div class="sheet">
+								{notice && (
+									<p class="notice error-text" part="notice" role="alert">
+										{notice}
+									</p>
+								)}
+								{state.history && <HistoryList value={state.history} chat={chat} guard={guard} />}
+								{state.memories && !state.history && <MemoryList value={state.memories} chat={chat} guard={guard} />}
+							</div>
+						)}
 					</Pane>
 				</div>
 			</section>

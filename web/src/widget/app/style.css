@@ -843,6 +843,122 @@ blockquote > :last-child {
 	text-overflow: ellipsis;
 }
 
+.app-card {
+	position: relative;
+	width: min(322px, 100%);
+	margin-top: 8px;
+	padding: 16px;
+	border-radius: calc(20px * var(--mb-round));
+	background: var(--mb-card);
+	box-shadow:
+		0 8px 16px -6px var(--mb-shade),
+		inset 0 0 0 1px var(--mb-line);
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	animation: arrive 0.45s var(--mb-spring) both;
+}
+.app-card .head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+.app-card .icon-box {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 42px;
+	height: 42px;
+	border-radius: calc(12px * var(--mb-round));
+	background: color-mix(in srgb, var(--mb-shade) 10%, var(--mb-card));
+	font-size: 22px;
+}
+.app-card .info {
+	min-width: 0;
+	flex: 1;
+}
+.app-card h4 {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 1.3;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.app-card p {
+	margin: 2px 0 0;
+	font-size: 13px;
+	color: var(--mb-muted);
+	line-height: 1.35;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.app-card .btn {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 38px;
+	padding: 0 16px;
+	border: none;
+	border-radius: calc(14px * var(--mb-round));
+	background: var(--mb-button);
+	box-shadow:
+		0 3px 0 var(--mb-button-edge),
+		0 6px 10px -4px var(--mb-shade);
+	color: var(--mb-ink);
+	font-weight: 600;
+	font-size: 14px;
+	cursor: pointer;
+	transition:
+		transform 0.15s,
+		opacity 0.15s;
+}
+.app-card .btn:hover:not(:disabled) {
+	opacity: 0.92;
+	transform: translateY(-1px);
+}
+.app-card .btn:active:not(:disabled) {
+	transform: translateY(2px);
+	box-shadow: 0 1px 0 var(--mb-button-edge);
+}
+.app-card .btn:disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+
+.app-pane {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	background: var(--mb-card);
+}
+.app-pane iframe {
+	flex: 1;
+	width: 100%;
+	height: 100%;
+	border: none;
+	transition: opacity 0.25s ease-in-out;
+}
+.app-pane .app-skeleton {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	background: var(--mb-card);
+	transition: opacity 0.25s ease-in-out;
+}
+.app-pane .app-skeleton .status {
+	font-size: 13px;
+	color: var(--mb-muted);
+}
+
 .confirm {
 	position: relative;
 	width: min(322px, 100%);
