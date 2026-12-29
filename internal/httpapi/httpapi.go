@@ -382,6 +382,52 @@ func (s *Server) siteRoutes() {
 		}
 		writeJSON(w, http.StatusOK, protocol.ChatCommands{Commands: list})
 	})
+	handle("POST /v1/site/chat/events", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.ChatEvent
+		if !decode(w, r, 64<<10, &in) {
+			return
+		}
+		noContent(w, r, s.Chat.HandleMemberEvent(r.Context(), current, in))
+	})
+	handle("GET /v1/site/chat/tasks", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		list, err := s.Chat.ListTasks(r.Context(), current.ID, r.URL.Query().Get("user_id"))
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, protocol.ChatTaskList{Tasks: list})
+	})
+	handle("POST /v1/site/chat/tasks", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.ChatTaskCreate
+		if !decode(w, r, 16<<10, &in) {
+			return
+		}
+		task, err := s.Chat.CreateTask(r.Context(), current.ID, in)
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, task)
+	})
+	handle("POST /v1/site/chat/tasks/{id}/toggle", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		userID := strings.TrimSpace(r.URL.Query().Get("user_id"))
+		if userID == "" && r.Body != nil && r.ContentLength != 0 {
+			var body protocol.ChatTaskUser
+			if !decode(w, r, 4<<10, &body) {
+				return
+			}
+			userID = strings.TrimSpace(body.UserID)
+		}
+		task, err := s.Chat.ToggleTask(r.Context(), current.ID, userID, r.PathValue("id"))
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, task)
+	})
+	handle("DELETE /v1/site/chat/tasks/{id}", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		noContent(w, r, s.Chat.DeleteTask(r.Context(), current.ID, r.URL.Query().Get("user_id"), r.PathValue("id")))
+	})
 }
 
 // assetRoutes 提供窗口脚本与后台页面。

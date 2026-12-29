@@ -300,6 +300,23 @@ func (s *Service) Hello(ctx context.Context, siteID string, h protocol.Hello) (*
 	if h.LinkURL != "" && linkPage(h, "") == "" {
 		return nil, fmt.Errorf("%w: link_url 应为 http 或 https 地址，或以 / 开头的站内路径", ErrInvalid)
 	}
+	if len(h.ChatCommands) > protocol.MaxSiteCommands {
+		return nil, fmt.Errorf("%w: chat_commands 最多 %d 条", ErrInvalid, protocol.MaxSiteCommands)
+	}
+	seenCmd := map[string]bool{}
+	for _, c := range h.ChatCommands {
+		name := strings.ToLower(strings.TrimSpace(c.Name))
+		if name == "" || len(name) > 32 || strings.HasPrefix(name, "/") || strings.ContainsFunc(name, unicode.IsSpace) || strings.TrimSpace(c.Description) == "" || seenCmd[name] {
+			return nil, fmt.Errorf("%w: chat_commands 中命令 %q 无效或重复", ErrInvalid, c.Name)
+		}
+		seenCmd[name] = true
+		for _, alias := range c.Aliases {
+			a := strings.ToLower(strings.TrimSpace(alias))
+			if a == "" || len(a) > 32 || strings.HasPrefix(a, "/") || strings.ContainsFunc(a, unicode.IsSpace) {
+				return nil, fmt.Errorf("%w: chat_commands 中别名 %q 无效", ErrInvalid, alias)
+			}
+		}
+	}
 	data, err := json.Marshal(h)
 	if err != nil {
 		return nil, err

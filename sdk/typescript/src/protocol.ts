@@ -33,6 +33,70 @@ export interface SiteInfo {
 	emojis?: string[];
 	/** 绑定其他平台账号的页面，可以是以 / 开头的站内路径。MofuBot 会加上参数 `channel`，见 {@link LinkChannel} */
 	link_url?: string;
+	/** 网站自行处理的斜杠命令，命中后不经模型直接以 Call（函数名 `cmd_` + name）派发给网站 */
+	chat_commands?: SiteCommand[];
+}
+
+export interface SiteCommand {
+	name: string;
+	aliases?: string[];
+	description: string;
+	locales?: Record<string, string>;
+	direct_only?: boolean;
+	admin?: boolean;
+	requires_mention?: boolean;
+}
+
+export const TASK_EXECUTE_FUNCTION = "task_execute";
+
+export interface ChatEvent {
+	event_id: string;
+	type: "member.muted" | "member.kicked";
+	room_id: string;
+	room_name?: string;
+	target_user_id: string;
+	target_name?: string;
+	actor_user_id?: string;
+	muted?: boolean;
+	reason?: string;
+	occurred_at?: string;
+}
+
+export interface ChatTask {
+	id: string;
+	creator_user_id: string;
+	dm_room_id: string;
+	room_id: string;
+	room_name?: string;
+	peer?: string;
+	target_user_id: string;
+	target_name?: string;
+	triggers: ("on_muted" | "on_kicked")[];
+	enabled: boolean;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface ChatTaskCreate {
+	creator_user_id: string;
+	dm_room_id: string;
+	room_id: string;
+	room_name?: string;
+	peer?: string;
+	target_user_id: string;
+	target_name?: string;
+	triggers: ("on_muted" | "on_kicked")[];
+}
+
+export interface TaskExecuteArgs {
+	task_id: string;
+	room_id: string;
+	room_name?: string;
+	action: "unmute" | "invite";
+	target_user_id: string;
+	target_name?: string;
+	creator_user_id: string;
+	trigger_event_id: string;
 }
 
 /** 网站已经上线的一个版本，会原样发到群里，只写所有人都能看的内容 */

@@ -72,9 +72,12 @@ type Service struct {
 	// Roll 返回 [0, 1) 的随机数，决定是否看一眼聊天，供测试固定结果。
 	Roll func() float64
 
-	mu    sync.Mutex
-	rooms map[string]*live
-	wg    sync.WaitGroup
+	mu         sync.Mutex
+	rooms      map[string]*live
+	tasksMu    sync.Mutex
+	seenEvents map[string]time.Time
+	taskRuns   map[string][]time.Time
+	wg         sync.WaitGroup
 }
 
 // ExternalPrefix 开头的聊天室在网站以外的平台上，网站不能使用这样的编号。
@@ -430,6 +433,9 @@ func (s *Service) ReceiveFull(ctx context.Context, current *site.Site, in protoc
 	if !room.Comments && (room.Direct || m.Mentioned) && !m.Sender.Automated && !m.Sender.Self && s.command(ctx, current, *room, said) {
 		return nil
 	}
+	if !room.Comments && !m.Sender.Automated && !m.Sender.Self && !time.Now().Before(room.PausedUntil) && s.siteCommand(ctx, current, *room, said) {
+		return nil
+	}
 	if !room.Comments && !m.Sender.Automated && !m.Sender.Self && !time.Now().Before(room.PausedUntil) && s.extended(ctx, current, *room, p, config.Chat, said, full) {
 		return nil
 	}
@@ -743,7 +749,8 @@ func (s *Service) extended(ctx context.Context, current *site.Site, room Room, p
 		idle := s.typing(ctx, current.ID, room.ID)
 		text, err := commands[i].Run(ctx, strings.TrimSpace(match[2]))
 		if commands[i].Name == assistant.HelpCommand {
-			list := append(roomControls(scope), commands...)
+			list := append(roomControls(scope), siteHelpCommands(current.Hello.ChatCommands, room.Direct, scope.Admin)...)
+			list = append(list, commands...)
 			for i := range list {
 				list[i].Mention = list[i].Mention && !room.Direct
 			}

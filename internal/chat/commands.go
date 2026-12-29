@@ -25,7 +25,62 @@ func (s *Service) Commands(ctx context.Context, current *site.Site, in protocol.
 	if in.Room.Comments {
 		return []protocol.ChatCommand{}, nil // 评论区不执行命令
 	}
-	return s.Menu(ctx, current.ID, in, false)
+	list, err := s.Menu(ctx, current.ID, in, false)
+	if err != nil {
+		return nil, err
+	}
+	return appendSiteCommands(list, current.Hello.ChatCommands, in.Room.Direct, in.Admin), nil
+}
+
+func appendSiteCommands(base []protocol.ChatCommand, cmds []protocol.SiteCommand, direct, admin bool) []protocol.ChatCommand {
+	if len(cmds) == 0 {
+		return base
+	}
+	seen := make(map[string]bool, len(base))
+	for _, c := range base {
+		seen[strings.ToLower(c.Name)] = true
+	}
+	out := base
+	for _, sc := range cmds {
+		if sc.DirectOnly && !direct {
+			continue
+		}
+		if sc.Admin && !admin {
+			continue
+		}
+		key := strings.ToLower(sc.Name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, protocol.ChatCommand{
+			Name:            sc.Name,
+			Aliases:         sc.Aliases,
+			Description:     sc.Description,
+			Locales:         sc.Locales,
+			Admin:           sc.Admin,
+			RequiresMention: sc.RequiresMention && !direct,
+		})
+	}
+	return out
+}
+
+func siteHelpCommands(cmds []protocol.SiteCommand, direct, admin bool) []assistant.Command {
+	var out []assistant.Command
+	for _, sc := range cmds {
+		if (sc.DirectOnly && !direct) || (sc.Admin && !admin) {
+			continue
+		}
+		out = append(out, assistant.Command{
+			Name:        sc.Name,
+			Aliases:     sc.Aliases,
+			Description: sc.Description,
+			Locales:     sc.Locales,
+			Admin:       sc.Admin,
+			Mention:     sc.RequiresMention && !direct,
+		})
+	}
+	return out
 }
 
 func roomControls(scope assistant.Scope) []assistant.Command {
