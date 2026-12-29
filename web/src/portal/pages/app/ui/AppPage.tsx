@@ -13,7 +13,7 @@ import { Icon } from "#admin/shared/ui/icon.tsx";
 import { useWide } from "#admin/shared/ui/scroll.tsx";
 import { Back, Self } from "#portal/shared/Bar.tsx";
 import { embedded, go, type Spot, wandered } from "#portal/shared/location.ts";
-import { type App, codeOf, type Me, useTitle } from "#portal/shared/me.ts";
+import { type App, codeOf, embedOriginOf, type Me, useTitle } from "#portal/shared/me.ts";
 import { hostOf } from "#portal/shared/session.ts";
 
 interface Props {
@@ -25,19 +25,20 @@ interface Props {
 /** 一个应用，占满整个网页 */
 export function AppPage({ me, app, spot }: Props) {
 	const title = useTitle(app);
+	const targetOrigin = embedOriginOf(me);
 	useEffect(() => {
 		document.title = `${title} · ${me.robot.name}`;
-		if (embedded() && window.parent !== window) {
+		if (embedded() && targetOrigin && window.parent !== window) {
 			try {
 				window.parent.postMessage(
 					{ type: "mofubot:portal:title", title: me.room?.name ? `${title} · ${me.room.name}` : title },
-					"*",
+					targetOrigin,
 				);
 			} catch {
 				// 宿主关闭或不可达时忽略
 			}
 		}
-	}, [title, me.robot.name, me.room?.name]);
+	}, [title, me.robot.name, me.room?.name, targetOrigin]);
 	return app.view === "app" ? <Standalone me={me} app={app} spot={spot} /> : <Composed me={me} app={app} spot={spot} />;
 }
 

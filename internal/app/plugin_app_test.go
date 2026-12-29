@@ -504,4 +504,10 @@ func TestPluginAppEmbedAndInfo(t *testing.T) {
 	if code, _ := getInfo("/keeper/keep"); code != 404 {
 		t.Errorf("非 app 界面不应返回：%d", code)
 	}
+	if code := r.admin("PUT", "places/"+r.site.ID+"/plugins", []byte(`{"plugins":["keeper"],"on":false}`), nil); code != http.StatusOK {
+		t.Fatalf("关闭站点插件失败：%d", code)
+	}
+	if code, _ := getInfo("/keeper/canvas"); code != 404 {
+		t.Errorf("站点关闭插件后不应返回应用元信息：%d", code)
+	}
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Unauthorized } from "#admin/shared/api/client.ts";
 import { useLanguage } from "#admin/shared/i18n/i18n.ts";
@@ -7,7 +7,7 @@ import { Overlays, onExpired, report } from "#admin/shared/ui/feedback.tsx";
 import { AppPage } from "#portal/pages/app/ui/AppPage.tsx";
 import { Apps, SignedOut, Stuck } from "#portal/pages/away/ui/AwayPage.tsx";
 import { arrival, embedded, initialTheme, spotOf, useHash } from "#portal/shared/location.ts";
-import { useMe } from "#portal/shared/me.ts";
+import { embedOriginOf, type Me, useMe } from "#portal/shared/me.ts";
 import { exchange, token } from "#portal/shared/session.ts";
 import "@fontsource-variable/fredoka/index.css";
 import "@fontsource-variable/nunito/index.css";
@@ -19,11 +19,11 @@ function applyScheme(theme: string) {
 	dispatchEvent(new Event("mofubot:theme"));
 }
 
-/** 通知外层宿主容器画面已经准备好，并同步标题 */
-function notifyParent(message: Record<string, unknown>) {
+/** 通知外层宿主容器画面已经准备好 */
+function notifyReady(targetOrigin: string) {
 	if (!embedded() || window.parent === window) return;
 	try {
-		window.parent.postMessage(message, "*");
+		window.parent.postMessage({ type: "mofubot:portal:ready" }, targetOrigin);
 	} catch {
 		// 宿主关闭或不可达时忽略
 	}
@@ -42,6 +42,7 @@ function Portal() {
 	useLanguage();
 	const hash = useHash();
 	const [signedIn, setSignedIn] = useState(Boolean(token.get()));
+	const allowedOriginsRef = useRef<string[]>([]);
 	useEffect(() => {
 		onExpired(() => {
 			token.set("");
@@ -52,7 +53,9 @@ function Portal() {
 			if (arrival(location.hash)) enter().then(() => location.reload(), report);
 		};
 		const onMessage = (e: MessageEvent) => {
-			if (e.source !== window.parent) return;
+			if (!embedded() || e.source !== window.parent) return;
+			const allowed = allowedOriginsRef.current;
+			if (allowed.length === 0 || !allowed.includes(e.origin)) return;
 			if (e.data?.type === "mofubot:portal:theme" && typeof e.data.theme === "string") {
 				applyScheme(e.data.theme);
 			}
@@ -65,25 +68,49 @@ function Portal() {
 		};
 	}, []);
 	useEffect(() => {
-		notifyParent({ type: "mofubot:portal:ready" });
-	}, []);
+		if (!signedIn) {
+			allowedOriginsRef.current = [];
+			notifyReady("*");
+		}
+	}, [signedIn]);
 	return (
 		<>
-			{signedIn ? <Signed hash={hash} onExpired={() => setSignedIn(false)} /> : <SignedOut hash={hash} />}
+			{signedIn ? (
+				<Signed
+					hash={hash}
+					onExpired={() => setSignedIn(false)}
+					onVerified={(me) => {
+						allowedOriginsRef.current = me.site.origins ?? [];
+						const origin = embedOriginOf(me);
+						if (origin) notifyReady(origin);
+					}}
+				/>
+			) : (
+				<SignedOut hash={hash} />
+			)}
 			<Overlays />
 		</>
 	);
 }
 
-function Signed({ hash, onExpired }: { hash: string; onExpired: () => void }) {
+function Signed({ hash, onExpired, onVerified }: { hash: string; onExpired: () => void; onVerified: (me: Me) => void }) {
 	const spot = spotOf(hash);
 	const { me, failure, load } = useMe(spot?.room);
 	const expired = failure instanceof Unauthorized;
+	const inEmbed = embedded();
+	const wantSite = inEmbed ? new URLSearchParams(location.search).get("site") : null;
+	const siteMismatch = Boolean(inEmbed && me && (!wantSite || me.site.id !== wantSite));
+	const verifiedRef = useRef(onVerified);
+	verifiedRef.current = onVerified;
 	useEffect(() => {
 		if (!expired) return;
 		token.set("");
 		onExpired();
 	}, [expired, onExpired]);
+	useEffect(() => {
+		if (me && !siteMismatch) verifiedRef.current(me);
+		else if (failure || siteMismatch) notifyReady("*");
+	}, [me, failure, siteMismatch]);
 	if (expired) return null;
 	if (failure) return <Stuck text={failure.message} onRetry={load} />;
 	if (!me)
@@ -92,6 +119,7 @@ function Signed({ hash, onExpired }: { hash: string; onExpired: () => void }) {
 				<Loading rows={3} />
 			</main>
 		);
+	if (siteMismatch) return <SignedOut hash={hash} />;
 	const app = me.apps.find(
 		(a) => a.plugin === spot?.plugin && a.id === spot.ui && (a.audience === "room") === (spot.room !== undefined),
 	);

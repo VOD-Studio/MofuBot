@@ -371,7 +371,7 @@ func (s *Server) widgetRoutes() {
 		}
 		return err == nil
 	})
-	handle("GET /apps/info", func(w http.ResponseWriter, r *http.Request, _ *visitor) {
+	handle("GET /apps/info", func(w http.ResponseWriter, r *http.Request, v *visitor) {
 		if s.Plugins == nil {
 			writeError(w, http.StatusNotFound, "not_found", "没有这个应用")
 			return
@@ -381,12 +381,11 @@ func (s *Server) widgetRoutes() {
 			writeError(w, http.StatusNotFound, "not_found", "没有这个应用")
 			return
 		}
-		meta, ok := s.Plugins.AppInfo(pluginID, uiID, room != "")
+		meta, ok := s.Plugins.AppInfo(v.site.ID, pluginID, uiID, room, v.identity != nil && v.identity.Admin)
 		if !ok {
 			writeError(w, http.StatusNotFound, "not_found", "没有这个应用")
 			return
 		}
-		w.Header().Set("Cache-Control", "public, max-age=60")
 		writeJSON(w, http.StatusOK, meta)
 	})
 	handle("POST /apps/code", s.appCode)

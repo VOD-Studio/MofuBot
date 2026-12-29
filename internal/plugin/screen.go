@@ -262,19 +262,37 @@ type AppMeta struct {
 	View         string            `json:"view,omitempty"`
 }
 
-// AppInfo 按插件、应用编号与是否带聊天室查找公开的应用元信息。
-func (m *Manager) AppInfo(id, uiID string, room bool) (AppMeta, bool) {
+// AppInfo 按站点、插件、应用编号与聊天室查找公开的应用元信息；未对当前站点/聊天室或访问级别开放时返回 false。
+func (m *Manager) AppInfo(siteID, id, uiID, room string, admin bool) (AppMeta, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	i := m.items[id]
-	if i == nil || i.process == nil {
+	if i == nil || i.process == nil || !supportsChannel(i.manifest.Channels, "site") {
 		return AppMeta{}, false
+	}
+	if len(i.settings.Sites) > 0 && !slices.Contains(i.settings.Sites, siteID) {
+		return AppMeta{}, false
+	}
+	if m.off[assistant.PlaceOf(siteID, "")][id] {
+		return AppMeta{}, false
+	}
+	if i.settings.Access == assistant.AccessAdmins && !admin {
+		return AppMeta{}, false
+	}
+	hasRoom := room != ""
+	if hasRoom {
+		if m.off[assistant.PlaceOf(siteID, room)][id] {
+			return AppMeta{}, false
+		}
+		if i.settings.Rooms != nil && !slices.Contains(i.settings.Rooms, assistant.AnyRoom) && !slices.Contains(i.settings.Rooms, siteID+"/"+room) {
+			return AppMeta{}, false
+		}
 	}
 	for _, u := range i.manifest.UI {
 		if u.ID != uiID || u.At != plugin.AtApp || u.Audience == plugin.ForAdmin {
 			continue
 		}
-		if (u.Audience == plugin.ForRoom) != room || m.closed(id, u) {
+		if (u.Audience == plugin.ForRoom) != hasRoom || m.closed(id, u) {
 			continue
 		}
 		var descriptions map[string]string

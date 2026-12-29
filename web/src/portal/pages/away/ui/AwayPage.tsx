@@ -2,20 +2,36 @@ import { useState } from "react";
 import { Glyph } from "#admin/shared/tree/glyph.tsx";
 import { Button, ButtonAway } from "#admin/shared/ui/button.tsx";
 import { Back, Notice } from "#portal/shared/Bar.tsx";
-import { go, returning } from "#portal/shared/location.ts";
+import { embedded, go, returning } from "#portal/shared/location.ts";
 import { type App, type Me, useTitle } from "#portal/shared/me.ts";
 import { home } from "#portal/shared/session.ts";
+
+function requestClose() {
+	if (window.parent === window) return;
+	try {
+		window.parent.postMessage({ type: "mofubot:portal:close" }, "*");
+	} catch {
+		// 宿主不可达时忽略
+	}
+}
 
 /** 没有登录，或者会话过期了 */
 export function SignedOut({ hash }: { hash: string }) {
 	const [from] = useState(home.get);
+	const inEmbed = embedded();
 	return (
 		<Notice title="要重新打开一下">
 			<p className="text-mut">登录只在一段时间内有效。从网站的聊天窗口，或者聊天软件里给你的链接重新打开就行。</p>
-			{from && (
-				<ButtonAway kind="primary" target="_self" href={returning(from.url, hash)}>
-					{`回到 ${from.name}`}
-				</ButtonAway>
+			{inEmbed ? (
+				<Button kind="primary" onClick={requestClose}>
+					关闭
+				</Button>
+			) : (
+				from && (
+					<ButtonAway kind="primary" target="_self" href={returning(from.url, hash)}>
+						{`回到 ${from.name}`}
+					</ButtonAway>
+				)
 			)}
 		</Notice>
 	);
@@ -33,6 +49,7 @@ export const Stuck = ({ text, onRetry }: { text: string; onRetry: () => unknown 
 
 /** 地址里没有写哪个应用，或者那个应用已经没有了。列出现在能打开的 */
 export function Apps({ me, missing }: { me: Me; missing: boolean }) {
+	const inEmbed = embedded();
 	return (
 		<Notice title={missing ? "这个应用收起来了" : `${me.robot.name} 的应用`} name={me.robot.name}>
 			{missing && <p className="text-mut">它可能停用了，或者没有开放给你。</p>}
@@ -47,7 +64,7 @@ export function Apps({ me, missing }: { me: Me; missing: boolean }) {
 			) : (
 				!missing && <p className="text-mut">现在还没有能打开的应用。</p>
 			)}
-			<Back me={me} />
+			{!inEmbed && <Back me={me} />}
 		</Notice>
 	);
 }
