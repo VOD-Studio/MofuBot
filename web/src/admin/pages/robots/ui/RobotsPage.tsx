@@ -177,7 +177,7 @@ export function RobotsPage() {
 					</button>
 				</nav>
 			}
-			actions={
+			tabs={
 				<Tabs
 					label="机器人的栏目"
 					value={tab}

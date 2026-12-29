@@ -30,6 +30,7 @@ export const MORE = {
 		tabs: {
 			usage: { label: "用量", icon: "usage" },
 			logs: { label: "日志", icon: "doc" },
+			look: { label: "外观", icon: "paint" },
 			care: { label: "维护", icon: "toolbox" },
 		},
 	},

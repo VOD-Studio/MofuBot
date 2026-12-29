@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useApps } from "#admin/entities/plugin/model/useApps.ts";
 import { AppLink, pathOf } from "#admin/entities/plugin/ui/AppLink.tsx";
 import type { ServiceStatus } from "#admin/entities/service/model/types.ts";
@@ -63,8 +63,9 @@ function Version({ className }: { className?: string }) {
 
 function BottomBar({ page }: { page: string }) {
 	const here = useRouterState({ select: (s) => s.location.href });
-	// 记的是在哪个地址打开的，按返回键换了页面也会收起来
-	const [more, setMore] = useState<string>();
+	const [open, setOpen] = useState(false);
+	// 换了页面后收起来，不留下次进来的脏状态
+	useEffect(() => setOpen(false), [here]);
 	const groups = Object.values(MORE);
 	const extra = page === "/apps" || APP.test(page) || groups.some((g) => g.to === page);
 	const item =
@@ -82,17 +83,17 @@ function BottomBar({ page }: { page: string }) {
 					{label}
 				</Link>
 			))}
-			<Sheet open={more === here} onOpenChange={(on) => setMore(on ? here : undefined)}>
+			<Sheet open={open} onOpenChange={setOpen}>
 				<SheetTrigger className={item} data-on={extra}>
 					<Icon name="more" size={34} />
 					更多
 				</SheetTrigger>
-				<SheetContent side="bottom" aria-describedby={undefined}>
-					<SheetHeader className="p-6 pb-0">
+				<SheetContent side="bottom" aria-describedby={undefined} className="max-h-[88dvh] gap-0">
+					<SheetHeader className="p-6 pb-2">
 						<SheetTitle>更多</SheetTitle>
 					</SheetHeader>
-					<div className="flex flex-col gap-3.5 overflow-y-auto px-5 pb-[max(--spacing(6),env(safe-area-inset-bottom))]">
-						<MoreList onPick={() => setMore(undefined)} />
+					<div className="flex min-h-0 grow flex-col gap-3.5 overflow-y-auto px-5 pb-[max(--spacing(6),env(safe-area-inset-bottom))]">
+						<MoreList onPick={() => setOpen(false)} />
 						<div className="flex items-center gap-3">
 							<LanguagePicker className="flex-1" />
 							<Button kind="plain" icon="power" onClick={signOut}>

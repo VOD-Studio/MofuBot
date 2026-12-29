@@ -23,7 +23,7 @@ export function SystemPage() {
 		<Page
 			title="系统"
 			view={tab}
-			actions={
+			tabs={
 				<Tabs label="系统的栏目" value={tab} items={TABS} link={(next) => ({ to: "/system/{-$tab}", params: { tab: next } })} />
 			}
 		>
