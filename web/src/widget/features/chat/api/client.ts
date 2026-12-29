@@ -262,7 +262,7 @@ export class Api {
 	}
 
 	async #fetch(method: string, path: string, body?: unknown, signal?: AbortSignal, retry = true): Promise<Response> {
-		const token = path === "/config" ? "" : await this.#identity();
+		const token = path === "/config" || path.startsWith("/apps/info?") ? "" : await this.#identity();
 		const response = await fetch(this.#base + path, {
 			method,
 			credentials: "omit",

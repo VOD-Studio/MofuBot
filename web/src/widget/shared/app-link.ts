@@ -2,14 +2,14 @@
 export function parseAppLink(href: string, origin?: string): string | null {
 	const raw = href.trim();
 	if (!raw) return null;
-	if (raw.startsWith("/")) return raw;
+	if (raw.startsWith("/") && !raw.startsWith("//") && !raw.includes("#")) return raw;
 	try {
 		const base = origin ?? (typeof location !== "undefined" ? location.href : "https://local.invalid/");
 		const url = new URL(raw, base);
 		const expected = new URL(base).origin;
 		if (url.origin !== expected) return null;
 		const path = new URLSearchParams(url.hash.slice(1)).get("mofubot-app")?.trim();
-		return path?.startsWith("/") ? path : null;
+		return path?.startsWith("/") && !path.startsWith("//") ? path : null;
 	} catch {
 		return null;
 	}

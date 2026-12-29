@@ -42,8 +42,22 @@ function SheetView({
 }) {
 	const dialogRef = useRef<HTMLDialogElement>(null);
 	const frameRef = useRef<HTMLIFrameElement>(null);
+	const themeRef = useRef(theme);
+	themeRef.current = theme;
+	const onCloseRef = useRef(onClose);
+	onCloseRef.current = onClose;
 	const [ready, setReady] = useState(false);
 	const [liveTitle, setLiveTitle] = useState("");
+
+	const pushTheme = (url?: string) => {
+		if (!url || !frameRef.current?.contentWindow) return;
+		try {
+			const portalOrigin = new URL(url, location.href).origin;
+			frameRef.current.contentWindow.postMessage({ type: "mofubot:portal:theme", theme: themeRef.current }, portalOrigin);
+		} catch {
+			// 忽略尚未就绪的跨源帧
+		}
+	};
 
 	useEffect(() => {
 		const dialog = dialogRef.current;
@@ -59,14 +73,19 @@ function SheetView({
 		setReady(false);
 		setLiveTitle("");
 		if (!session?.url) return;
+		const url = session.url;
+		const portalOrigin = new URL(url, location.href).origin;
 		const onMessage = (e: MessageEvent) => {
-			if (e.source !== frameRef.current?.contentWindow) return;
+			if (e.source !== frameRef.current?.contentWindow || e.origin !== portalOrigin) return;
 			const data = e.data;
 			if (!data || typeof data !== "object") return;
 			if (data.type === "mofubot:portal:ready" || data.method === "ready" || data.type === "ready") {
 				setReady(true);
+				pushTheme(url);
 			} else if (data.type === "mofubot:portal:title" && typeof data.title === "string" && data.title.trim()) {
 				setLiveTitle(data.title.trim());
+			} else if (data.type === "mofubot:portal:close") {
+				onCloseRef.current();
 			}
 		};
 		addEventListener("message", onMessage);
@@ -78,12 +97,7 @@ function SheetView({
 	}, [session?.id, session?.url]);
 
 	useEffect(() => {
-		if (!session?.url || !frameRef.current?.contentWindow) return;
-		try {
-			frameRef.current.contentWindow.postMessage({ type: "mofubot:portal:theme", theme }, "*");
-		} catch {
-			// 忽略尚未就绪的跨源帧
-		}
+		pushTheme(session?.url);
 	}, [theme, session?.url]);
 
 	const title = liveTitle || session?.title || "应用";
@@ -143,7 +157,10 @@ function SheetView({
 										src={session.url}
 										title={title}
 										style={{ opacity: ready ? 1 : 0 }}
-										onLoad={() => setReady(true)}
+										onLoad={() => {
+											setReady(true);
+											pushTheme(session.url);
+										}}
 										allow="clipboard-write; fullscreen"
 									/>
 								)}
@@ -158,21 +175,30 @@ function SheetView({
 
 /** 挂载在 document.body 顶层的统一 Mini-App 弹层宿主，独立于 <mofubot-widget> 可见性 */
 export class AppSheetController {
-	readonly #host: AppHost;
-	#root?: HTMLDivElement;
-	#mount?: HTMLDivElement;
-	#session: SheetSession | null = null;
-	#seq = 0;
+	private readonly host: AppHost;
+	private root?: HTMLDivElement;
+	private mount?: HTMLDivElement;
+	private session: SheetSession | null = null;
+	private seq = 0;
 
 	constructor(host: AppHost) {
-		this.#host = host;
+		this.host = host;
 	}
 
 	async open(path: string, options?: OpenAppOptions) {
 		if (options?.newTab) {
+			// 在同步用户手势内先打开空白标签，避免 await 之后被浏览器弹窗拦截
 			const tab = window.open("", "_blank");
+			if (tab) tab.opener = null;
 			try {
-				const url = await this.#host.appUrl(path, { embed: false });
+				const signedIn = await this.host.signedIn();
+				if (!signedIn) {
+					tab?.close();
+					this.host.remember(path);
+					await this.open(path, { title: options.title });
+					return;
+				}
+				const url = await this.host.appUrl(path, { embed: false });
 				if (tab) tab.location.href = url;
 				else location.href = url;
 			} catch (error) {
@@ -181,101 +207,111 @@ export class AppSheetController {
 			}
 			return;
 		}
-		const id = ++this.#seq;
-		this.#ensureMount();
-		this.#session = { id, path, title: options?.title || "应用" };
-		this.#draw();
+		const id = ++this.seq;
+		this.ensureMount();
+		this.session = { id, path, title: options?.title || "应用" };
+		this.draw();
 
 		// 并行拉取应用元信息以补全图标与标题，不阻塞打开
-		void this.#host.appInfo(path).then((info) => {
-			if (!info || this.#session?.id !== id) return;
-			this.#session = {
-				...this.#session,
-				title: options?.title || info.title || info.name || this.#session.title,
-				iconUrl: info.iconUrl,
-			};
-			this.#draw();
-		});
+		void this.host
+			.appInfo(path)
+			.catch(() => null)
+			.then((info) => {
+				if (!info || this.session?.id !== id) return;
+				this.session = {
+					...this.session,
+					title: options?.title || info.title || info.name || this.session.title,
+					iconUrl: info.iconUrl,
+				};
+				this.draw();
+			});
 
 		try {
-			const signedIn = await this.#host.signedIn();
-			if (this.#session?.id !== id) return;
+			const signedIn = await this.host.signedIn();
+			if (this.session?.id !== id) return;
 			if (!signedIn) {
-				this.#session = {
-					...this.#session,
+				this.host.remember(path);
+				this.session = {
+					...this.session,
 					needsLogin: true,
 					error: "登录网站后即可打开这个应用。",
 				};
-				this.#draw();
+				this.draw();
 				return;
 			}
-			const url = await this.#host.appUrl(path, { embed: true });
-			if (this.#session?.id !== id) return;
-			this.#session = { ...this.#session, url };
-			this.#draw();
+			const url = await this.host.appUrl(path, { embed: true });
+			if (this.session?.id !== id) return;
+			this.session = { ...this.session, url };
+			this.draw();
 		} catch (error) {
-			if (this.#session?.id !== id) return;
+			if (this.session?.id !== id) return;
 			const message = error instanceof Error ? error.message : "暂时打不开这个应用";
-			this.#session = { ...this.#session, error: message };
-			this.#draw();
+			this.session = { ...this.session, error: message };
+			this.draw();
 		}
 	}
 
 	close() {
-		this.#seq++;
-		this.#session = null;
-		this.#draw();
+		this.seq++;
+		this.session = null;
+		this.draw();
 	}
 
 	syncTheme() {
-		if (!this.#root) return;
-		this.#root.dataset.theme = this.#host.theme();
-		this.#draw();
+		if (!this.root) return;
+		this.root.dataset.theme = this.host.theme();
+		this.draw();
 	}
 
 	dispose() {
-		this.#seq++;
-		this.#session = null;
-		if (this.#mount) render(null, this.#mount);
-		this.#root?.remove();
-		this.#root = undefined;
-		this.#mount = undefined;
+		this.seq++;
+		this.session = null;
+		if (this.mount) render(null, this.mount);
+		this.root?.remove();
+		this.root = undefined;
+		this.mount = undefined;
 	}
 
-	#ensureMount() {
-		if (this.#root) {
-			this.#root.dataset.theme = this.#host.theme();
+	private ensureMount() {
+		if (this.root) {
+			this.root.dataset.theme = this.host.theme();
 			return;
 		}
 		const hostEl = document.createElement("div");
 		hostEl.dataset.mofubotSheet = "";
-		hostEl.dataset.theme = this.#host.theme();
+		hostEl.dataset.theme = this.host.theme();
 		const shadow = hostEl.attachShadow({ mode: "open" });
 		const style = document.createElement("style");
 		style.textContent = appCss;
 		const mount = document.createElement("div");
 		shadow.append(style, mount);
 		document.body.append(hostEl);
-		this.#root = hostEl;
-		this.#mount = mount;
+		this.root = hostEl;
+		this.mount = mount;
 	}
 
-	#draw() {
-		if (!this.#mount) return;
-		const current = this.#session;
+	private draw() {
+		if (!this.mount) return;
+		const current = this.session;
 		render(
 			<SheetView
 				session={current}
-				theme={this.#host.theme()}
+				theme={this.host.theme()}
 				onClose={() => this.close()}
 				onOpenTab={() => {
-					if (current) void this.open(current.path, { newTab: true, title: current.title });
+					if (!current) return;
+					void this.open(current.path, { newTab: true, title: current.title }).catch((error) => {
+						if (this.session?.id !== current.id) return;
+						const message = error instanceof Error ? error.message : "暂时打不开这个应用";
+						this.session = { ...this.session, error: message };
+						this.draw();
+					});
 				}}
 				onRetry={() => {
 					if (current) void this.open(current.path, { title: current.title });
 				}}
 			/>,
-			this.#mount,
+			this.mount,
 		);
 	}
 }

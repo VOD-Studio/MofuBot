@@ -36,39 +36,55 @@ interface AppElementProps {
 	action: string;
 	mode: "entry" | "inline";
 	theme: "light" | "dark";
+	revision: number;
 	host: AppHost | null;
 }
 
-const infoCache = new Map<string, Promise<ResolvedAppInfo | null>>();
+const infoCache = new WeakMap<AppHost, Map<string, Promise<ResolvedAppInfo | null>>>();
 
-function loadInfo(host: AppHost, path: string) {
-	let pending = infoCache.get(path);
+function loadInfo(host: AppHost, revision: number, path: string) {
+	let cache = infoCache.get(host);
+	if (!cache) {
+		cache = new Map();
+		infoCache.set(host, cache);
+	}
+	const key = `${revision}:${path}`;
+	let pending = cache.get(key);
 	if (!pending) {
-		pending = host.appInfo(path).then((info) => {
-			if (!info) infoCache.delete(path);
-			return info;
-		});
-		infoCache.set(path, pending);
+		const hostCache = cache;
+		pending = host
+			.appInfo(path)
+			.then((info) => {
+				if (!info) hostCache.delete(key);
+				return info;
+			})
+			.catch(() => {
+				hostCache.delete(key);
+				return null;
+			});
+		hostCache.set(key, pending);
 	}
 	return pending;
 }
 
-function AppEntryView({ path, title, summary, icon, type, action, host }: AppElementProps) {
+function AppEntryView({ path, title, summary, icon, type, action, revision, host }: AppElementProps) {
 	const [info, setInfo] = useState<ResolvedAppInfo | null>(null);
 	const [opening, setOpening] = useState(false);
 
 	useEffect(() => {
+		setInfo(null);
 		if (!host || !path) return;
 		let alive = true;
-		void loadInfo(host, path).then((data) => {
+		void loadInfo(host, revision, path).then((data) => {
 			if (alive) setInfo(data);
 		});
 		return () => {
 			alive = false;
 		};
-	}, [host, path]);
+	}, [host, revision, path]);
 
-	const displayTitle = title || info?.title || info?.name || "互动应用";
+	const resolvedTitle = title || info?.title || info?.name || "";
+	const displayTitle = resolvedTitle || "互动应用";
 	const displaySummary = summary || info?.description || "";
 	const audience = info?.audience ? AUDIENCE_LABEL[info.audience] : "";
 	const iconUrl = !icon && info?.iconUrl ? info.iconUrl : "";
@@ -81,7 +97,7 @@ function AppEntryView({ path, title, summary, icon, type, action, host }: AppEle
 		}
 		setOpening(true);
 		try {
-			await host.openApp(path, { title: displayTitle });
+			await host.openApp(path, resolvedTitle ? { title: resolvedTitle } : undefined);
 		} finally {
 			setOpening(false);
 		}
@@ -112,20 +128,32 @@ function AppEntryView({ path, title, summary, icon, type, action, host }: AppEle
 	);
 }
 
-function AppInlineView({ path, title, theme, host }: AppElementProps) {
+function AppInlineView({ path, title, theme, revision, host }: AppElementProps) {
 	const frameRef = useRef<HTMLIFrameElement>(null);
+	const themeRef = useRef(theme);
+	themeRef.current = theme;
 	const [url, setUrl] = useState("");
 	const [ready, setReady] = useState(false);
 	const [error, setError] = useState("");
 	const [turn, setTurn] = useState(0);
 
+	const pushTheme = (targetUrl: string) => {
+		if (!targetUrl || !frameRef.current?.contentWindow) return;
+		try {
+			const portalOrigin = new URL(targetUrl, location.href).origin;
+			frameRef.current.contentWindow.postMessage({ type: "mofubot:portal:theme", theme: themeRef.current }, portalOrigin);
+		} catch {
+			// 忽略尚未就绪的跨源帧
+		}
+	};
+
 	useEffect(() => {
-		void turn;
-		if (!host || !path) return;
-		let alive = true;
+		void [turn, revision];
 		setReady(false);
 		setError("");
 		setUrl("");
+		if (!host || !path) return;
+		let alive = true;
 		(async () => {
 			try {
 				if (!(await host.signedIn())) {
@@ -141,15 +169,17 @@ function AppInlineView({ path, title, theme, host }: AppElementProps) {
 		return () => {
 			alive = false;
 		};
-	}, [host, path, turn]);
+	}, [host, path, revision, turn]);
 
 	useEffect(() => {
 		if (!url) return;
+		const portalOrigin = new URL(url, location.href).origin;
 		const onMessage = (e: MessageEvent) => {
-			if (e.source !== frameRef.current?.contentWindow) return;
+			if (e.source !== frameRef.current?.contentWindow || e.origin !== portalOrigin) return;
 			const data = e.data;
 			if (data && typeof data === "object" && (data.type === "mofubot:portal:ready" || data.method === "ready")) {
 				setReady(true);
+				pushTheme(url);
 			}
 		};
 		addEventListener("message", onMessage);
@@ -161,18 +191,17 @@ function AppInlineView({ path, title, theme, host }: AppElementProps) {
 	}, [url]);
 
 	useEffect(() => {
-		if (!url || !frameRef.current?.contentWindow) return;
-		try {
-			frameRef.current.contentWindow.postMessage({ type: "mofubot:portal:theme", theme }, "*");
-		} catch {
-			// 忽略尚未就绪的跨源帧
-		}
+		pushTheme(url);
 	}, [theme, url]);
 
 	return (
 		<div class="inline-frame">
 			<div class="stage">
-				{!host ? (
+				{!path ? (
+					<div class="overlay" role="alert">
+						<p>应用地址无效。</p>
+					</div>
+				) : !host ? (
 					<div class="overlay" role="status">
 						<span class="spinner" />
 						<p>正在连接 MofuBot...</p>
@@ -194,11 +223,15 @@ function AppInlineView({ path, title, theme, host }: AppElementProps) {
 						)}
 						{url && (
 							<iframe
+								key={`${revision}:${turn}`}
 								ref={frameRef}
 								src={url}
 								title={title || "互动应用"}
 								style={{ opacity: ready ? 1 : 0 }}
-								onLoad={() => setReady(true)}
+								onLoad={() => {
+									setReady(true);
+									pushTheme(url);
+								}}
 								allow="clipboard-write; fullscreen"
 							/>
 						)}
@@ -217,43 +250,44 @@ function AppInlineView({ path, title, theme, host }: AppElementProps) {
 export class MofuBotAppElement extends HTMLElement {
 	static readonly observedAttributes = ["path", "title", "summary", "icon", "type", "action", "mode", "theme"];
 
-	readonly #mount = document.createElement("div");
-	#unsubscribe?: () => void;
+	private readonly mount = document.createElement("div");
+	private unsubscribe?: () => void;
 
 	constructor() {
 		super();
 		const root = this.attachShadow({ mode: "open" });
 		const style = document.createElement("style");
 		style.textContent = appCss;
-		root.append(style, this.#mount);
+		root.append(style, this.mount);
 	}
 
 	connectedCallback() {
 		this.classList.add("mofubot-app-host");
-		this.#unsubscribe = subscribeHost(() => this.#draw());
-		this.#draw();
+		this.unsubscribe = subscribeHost(() => this.draw());
+		this.draw();
 	}
 
 	disconnectedCallback() {
-		this.#unsubscribe?.();
-		this.#unsubscribe = undefined;
-		render(null, this.#mount);
+		this.unsubscribe?.();
+		this.unsubscribe = undefined;
+		render(null, this.mount);
 	}
 
 	attributeChangedCallback() {
-		this.#draw();
+		if (!this.isConnected) return;
+		this.draw();
 	}
 
-	#resolveTheme(host: AppHost | null): "light" | "dark" {
+	private resolveTheme(host: AppHost | null): "light" | "dark" {
 		const attr = this.getAttribute("theme");
 		if (attr === "light" || attr === "dark") return attr;
 		if (host) return host.theme();
 		return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 	}
 
-	#draw() {
+	private draw() {
 		const host = getHost();
-		const theme = this.#resolveTheme(host);
+		const theme = this.resolveTheme(host);
 		this.dataset.theme = theme;
 		const rawPath = this.getAttribute("path") ?? "";
 		const path = parseAppLink(rawPath) ?? "";
@@ -266,8 +300,9 @@ export class MofuBotAppElement extends HTMLElement {
 			action: this.getAttribute("action") ?? "",
 			mode: this.getAttribute("mode") === "inline" ? "inline" : "entry",
 			theme,
+			revision: host?.revision() ?? 0,
 			host,
 		};
-		render(props.mode === "inline" ? <AppInlineView {...props} /> : <AppEntryView {...props} />, this.#mount);
+		render(props.mode === "inline" ? <AppInlineView {...props} /> : <AppEntryView {...props} />, this.mount);
 	}
 }

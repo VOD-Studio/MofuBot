@@ -36,7 +36,11 @@ const wanted = {
 	},
 	path() {
 		try {
-			const [at, path] = (sessionStorage.getItem(WANTED) ?? "").split(" ", 2);
+			const raw = sessionStorage.getItem(WANTED) ?? "";
+			const sep = raw.indexOf(" ");
+			if (sep <= 0) return;
+			const at = raw.slice(0, sep);
+			const path = raw.slice(sep + 1);
 			return Date.now() - Number(at) < 600_000 ? path : undefined;
 		} catch {
 			return;
@@ -75,6 +79,8 @@ export class MofuBotElement extends HTMLElement {
 	#opened = false;
 	#queued = "";
 	#queuedApp?: { path: string; options?: OpenAppOptions };
+	#sessionWaiters: Array<(session: Session | null) => void> = [];
+	#authRev = 0;
 	#locked = false;
 
 	constructor() {
@@ -96,6 +102,8 @@ export class MofuBotElement extends HTMLElement {
 			appInfo: (path) => this.appInfo(path),
 			signedIn: () => (this.#session ? this.#session.api.signedIn().catch(() => false) : Promise.resolve(false)),
 			theme: () => this.#resolvedTheme(),
+			revision: () => this.#authRev,
+			remember: (path) => wanted.keep(path),
 		};
 		this.#sheet = new AppSheetController(this.#appHost);
 		const root = this.attachShadow({ mode: "open" });
@@ -171,11 +179,14 @@ export class MofuBotElement extends HTMLElement {
 		if (!changed || !this.#session) return;
 		const { api, chat, config } = this.#session;
 		api.forget();
+		this.#authRev++;
+		notifyHostChange(this.#appHost);
+		// SPA 页面常在 connect 之后、config 返回之前才接上 identity，先恢复待打开的应用再等聊天窗口配置。
+		void this.#enter();
 		if (!config) return;
 		// 服务端渲染的页面往往在窗口出现之后才接上身份，这时补上登录用户上次的对话。
 		if (value && !chat.state.conversationId && !chat.state.busy) void this.#restore(this.#session);
 		void chat.checkNotices();
-		void this.#enter();
 	}
 	/** 处理用户对操作的确认，应直接请求网站自己的接口 */
 	get confirm() {
@@ -213,6 +224,7 @@ export class MofuBotElement extends HTMLElement {
 		const { api, chat, config } = this.#session;
 		api.forget();
 		chat.reset();
+		this.#authRev++;
 		this.#sheet.close();
 		notifyHostChange(this.#appHost);
 		if (config) void chat.checkNotices();
@@ -235,8 +247,6 @@ export class MofuBotElement extends HTMLElement {
 			this.#queuedApp = { path, options };
 			return;
 		}
-		const signedIn = await this.#session.api.signedIn().catch(() => false);
-		if (!signedIn) wanted.keep(path);
 		await this.#sheet.open(path, options);
 	}
 
@@ -248,8 +258,10 @@ export class MofuBotElement extends HTMLElement {
 	/** 查询插件应用的公开展示信息（标题、说明、图标、可见范围），供宿主自定义卡片或 <mofubot-app> 使用 */
 	async appInfo(pathOrUrl: string): Promise<ResolvedAppInfo | null> {
 		const path = parseAppLink(pathOrUrl);
-		if (!path || !this.#session) return null;
-		const raw = await this.#session.api.appInfo(path);
+		if (!path) return null;
+		const session = this.#session ?? (await this.#waitSession());
+		if (!session) return null;
+		const raw = await session.api.appInfo(path);
 		if (!raw) return null;
 		const icon = raw.icon || "plugin";
 		return {
@@ -259,7 +271,7 @@ export class MofuBotElement extends HTMLElement {
 			title: pickLocale(raw.title || raw.name, raw.locales),
 			description: pickLocale(raw.description ?? "", raw.descriptions),
 			icon,
-			iconUrl: this.#session.api.icon(icon),
+			iconUrl: session.api.icon(icon),
 			audience: raw.audience,
 			view: raw.view,
 		};
@@ -280,6 +292,30 @@ export class MofuBotElement extends HTMLElement {
 		else this.setAttribute(name, value);
 	}
 
+	#resolveSessionWaiters(session: Session | null) {
+		if (this.#sessionWaiters.length === 0) return;
+		const waiters = this.#sessionWaiters;
+		this.#sessionWaiters = [];
+		for (const resolve of waiters) resolve(session);
+	}
+
+	#waitSession(): Promise<Session | null> {
+		if (this.#session) return Promise.resolve(this.#session);
+		if (!this.isConnected && !this.site) return Promise.resolve(null);
+		return new Promise((resolve) => {
+			const done = (session: Session | null) => {
+				clearTimeout(timer);
+				resolve(session);
+			};
+			const timer = setTimeout(() => {
+				const idx = this.#sessionWaiters.indexOf(done);
+				if (idx >= 0) this.#sessionWaiters.splice(idx, 1);
+				resolve(this.#session ?? null);
+			}, 5000);
+			this.#sessionWaiters.push(done);
+		});
+	}
+
 	/** 等同一批改动都完成后再看要不要重新连接，因此挪动标签、连续改几个属性都不会多连一次 */
 	#sync() {
 		queueMicrotask(() => {
@@ -287,14 +323,19 @@ export class MofuBotElement extends HTMLElement {
 			const base = this.endpoint ? new URL(this.endpoint, document.baseURI).href : MofuBotElement.defaultEndpoint;
 			const endpoint = base.replace(/\/$/, "");
 			const target = this.isConnected && site && endpoint ? `${endpoint} ${site}` : "";
-			if (target === this.#target) return;
+			if (target === this.#target) {
+				if (!target) this.#resolveSessionWaiters(null);
+				return;
+			}
 			this.#disconnect();
 			this.#target = target;
 			if (site && target) this.#connect(endpoint, site).catch((error) => console.warn("[MofuBot]", error));
+			else this.#resolveSessionWaiters(null);
 		});
 	}
 
 	#disconnect() {
+		this.#resolveSessionWaiters(null);
 		unregisterHost(this.#appHost);
 		this.#sheet.dispose();
 		this.#session?.stop.abort();
@@ -310,6 +351,8 @@ export class MofuBotElement extends HTMLElement {
 		const stop = new AbortController();
 		const session: Session = { api, stop, chat: new Chat(api, this.#hooks, site, () => this.#draw()) };
 		this.#session = session;
+		this.#authRev++;
+		this.#resolveSessionWaiters(session);
 		matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => this.#applyTheme(), { signal: stop.signal });
 		this.#applyTheme();
 		registerHost(this.#appHost);
@@ -345,6 +388,7 @@ export class MofuBotElement extends HTMLElement {
 			.composedPath()
 			.find((node): node is HTMLAnchorElement => node instanceof HTMLAnchorElement && Boolean(node.getAttribute("href")));
 		if (!anchor) return;
+		if (anchor.hasAttribute("download") || (anchor.target && anchor.target !== "_self")) return;
 		const path = parseAppLink(anchor.href);
 		if (!path) return;
 		event.preventDefault();
@@ -355,7 +399,8 @@ export class MofuBotElement extends HTMLElement {
 	/** 从应用回来登录，或点了指向应用的链接：登录过就带着身份打开，没有登录就先说一声 */
 	async #enter() {
 		const session = this.#session;
-		const path = new URLSearchParams(location.hash.slice(1)).get("mofubot-app");
+		const rawHashPath = new URLSearchParams(location.hash.slice(1)).get("mofubot-app");
+		const path = rawHashPath ? parseAppLink(rawHashPath) : null;
 		if (path) {
 			wanted.keep(path);
 			history.replaceState(history.state, "", location.pathname + location.search);
