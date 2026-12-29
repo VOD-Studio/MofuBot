@@ -35,11 +35,13 @@
 - `name`、`description` 和配置项的 `label`、`help` 用英文，其他语言写在各自的 `locales` 里，键是 `zh`、`ja`。没有写的语言显示英文。
 - `icon` 是[后台图标](../../web/src/admin/shared/ui/icons.ts)的名称，省略时用首字母代替。
 - `network` 列出会联系的域名，不联网写 `[]`。安装前会给管理员看，不作限制；省略时显示作者没有说明。
+- `channels` 是支持的渠道列表，如 `["site", "telegram", "qq", "weixin", "api"]`。省略或包含 `"*"` 表示全渠道通用；只适用于特定渠道的插件（例如群管插件仅限 `telegram`）请明确声明，不适用的渠道不会加载此插件。
 - `min_mofubot` 是能运行它的最低 MofuBot 版本，低于它时装不了。
 - `requires` 是离不开的能力，现在有 `storage/1`（保存数据）和 `ui.tree/1`（组件界面）和 `ui.app/1`（[独立前端](#独立前端)，以及给网站和聊天室看的应用），缺少时装不了，并告诉管理员缺哪一项。比 0.2.21 旧的版本不认识这个字段，要同时写 `min_mofubot`。
 - `previews` 是市场里的[预览图](#图片和预览图)，最多 8 张。
 - `permissions` 是申请的[权限](#权限)，`data_version` 是[存储](#保存数据)里数据格式的版本。
 - 配置项的 `help` 收在标题旁的问号里，不看就会填错的提醒写在 `note`，它一直显示。
+- 在 `plugin.json` 头部添加 `"$schema": "./plugin.schema.json"` 可在编辑器中获得自动补全与字段提示。
 
 - `id` 安装后不变。从同一来源安装同一 `id` 的新包即为升级，设置与数据保留；来源不同时先停用并清空配置。
 - `command` 以 `./` 开头时相对插件目录查找。官方镜像不含 shell 和脚本解释器，请打包静态编译的程序。
@@ -589,6 +591,7 @@ raw, err := os.ReadFile(f.Path)
 | `open(href)` | 打开外面的 https 网址，会先问一遍 |
 | `upload(file)` | 上传文件，把得到的 `id` 放进 `call` 的参数，插件从 `r.Files` 读取。需要 `uploads` 权限 |
 | `resize(height)` | 放在后台的别的页面里时，说明内容有多高 |
+| `ready()` | 告诉宿主画面或骨架屏已准备好，平滑淡入展示，避免白屏或加载闪烁 |
 
 用打包工具时，类型和同样的代码在仓库的 [`sdk/typescript/src/app.ts`](../typescript/src/app.ts)。完整的例子见 [`examples/plugin-screens/pad`](../../examples/plugin-screens/pad)，几个人在同一块画布上画。
 

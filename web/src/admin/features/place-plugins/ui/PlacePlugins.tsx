@@ -53,15 +53,18 @@ export function PlacePlugins({
 			<ul className="flex flex-col gap-1">
 				{first}
 				{plugins.map((p) => {
-					const { id, name } = p.manifest;
+					const { id, name, channels } = p.manifest;
 					const on = !off.has(id);
 					const extra = on ? more?.(p) : undefined;
+					const channelTag = channels && channels.length > 0 && !channels.includes("*") ? `仅限 ${channels.join("/")}` : "";
 					return (
 						<Fold
 							key={id}
 							media={<PluginIcon plugin={p.manifest} size={34} />}
 							title={name}
-							hint={[named(p.manifest, language), on ? (extra?.hint ?? gives(p)) : "这里不用"].filter(Boolean).join("，")}
+							hint={[named(p.manifest, language), channelTag, on ? (extra?.hint ?? gives(p)) : "这里不用"]
+								.filter(Boolean)
+								.join("，")}
 							dim={!on}
 							end={<Toggle aria-label={`在这里用 ${name}`} value={on} onChange={(next) => turn([p], next)} />}
 						>

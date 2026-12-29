@@ -51,7 +51,7 @@ export function PlatformPage() {
 							</Card>
 						</Settings>
 						<Column className="gap-6 lg:max-xl:col-span-2">
-							<PlacePlugins where={{ site: place.site.id, platform: id }} />
+							<PlacePlugins where={{ site: place.site.id, platform: id, kind: kind.id }} />
 							<Links path={`${path}/${id}/links`} platform={platform} place={place} />
 							<Recent id={id} />
 							<Hint>记忆、内容和功能都用“{siteName(place.site)}”的。</Hint>

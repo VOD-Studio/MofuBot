@@ -235,6 +235,8 @@ type Manifest struct {
 	Pages []PageInfo `json:"pages,omitempty"`
 	// UI 是插件的界面，出现在哪里、给谁看都写在里面。没有界面的插件不用写。
 	UI []UIInfo `json:"ui,omitempty"`
+	// Channels 是插件支持的渠道列表（如 site、telegram、qq、weixin、api 等）。省略或包含 "*" 时表示全渠道通用。
+	Channels []string `json:"channels,omitempty"`
 	// Previews 是市场里的预览图，最多 8 张。
 	Previews []Preview `json:"previews,omitempty"`
 }
@@ -371,6 +373,10 @@ type ModelInfo struct {
 type Scope struct {
 	SiteID         string `json:"site_id"`
 	ConversationID string `json:"conversation_id"`
+	// Channel 说明当前交互发生在哪个渠道：site、telegram、qq、weixin、api 等。
+	Channel string `json:"channel,omitempty"`
+	// Platform 是平台渠道的类型（如 telegram、qq、weixin），在网站渠道下与 Channel 相同或为空。
+	Platform string `json:"platform,omitempty"`
 	// Owner 是用户在该网站内的稳定标识，在聊天室里是聊天室。
 	Owner string `json:"owner"`
 	// Speaker 是说话的人，保存个人数据时用它区分。聊天室里没有具体的人时为空。

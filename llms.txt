@@ -1,0 +1,27 @@
+# MofuBot
+
+> 通用的网站智能助手，任何网站都能接入。
+> Universal AI Assistant for websites with neutral multi-channel federation (Web Widget, Telegram, QQ, Weixin, API).
+
+## 核心边界与不可动摇的设计原则 (Invariants)
+
+- **主动连接**：网站主动连接 MofuBot。MofuBot 不主动访问网站，核心代码不出现任何具体网站名称、数据模型或专用判断。
+- **依赖中立**：协议包 (`protocol/`) 仅依赖 Go 标准库。不通过 `replace` 引用仓库外部代码。
+- **权限安全**：执行权限由网站校验，用户确认由页面直接提交给网站。MofuBot 不能伪造用户身份，也不能代替用户确认。
+- **渠道中立与隔离**：支持 `site` (Web)、`telegram`、`qq`、`weixin`、`api` 等渠道。插件通过 `channels` 字段声明支持的渠道。
+- **中文提交约定**：所有提交使用 Conventional Commits（如 `feat(plugin): ...`，`fix(web): ...`），每次变更在 `changes/` 下新增且仅包含单条 bullet 的发布说明。
+
+## 开发者与 AI 助手文档导航
+
+- [插件系统完整 LLM 开发指南](docs/llms-plugins.txt): 供 AI 辅助编写 MofuBot 插件的完整 RPC、Manifest、通道隔离与前端交互规范。
+- [插件 Manifest JSON Schema](sdk/plugin/plugin.schema.json): `plugin.json` 官方校验规范。
+- [插件 SDK 说明文档](sdk/plugin/README.md): 插件通信、存储、界面与独立前端架构。
+- [架构设计白皮书 2.0](mofubot-plugin-ui-architecture-2.0.md): 复杂交互场景、Mini-App / WebApp 运行时、防白屏骨架屏与跨渠道方案。
+
+## 目录与职责划分
+
+- `protocol/`: 跨语言标准通信协议（Go、TypeScript）。
+- `internal/plugin/`: 插件生命周期管理、RPC 调度、渠道隔离过滤、状态持久化。
+- `sdk/plugin/`: 供插件使用的 Go SDK；`sdk/plugin/ui/` 包含声明式 SDUI 组件体系。
+- `web/`: 前端源码（按 Feature-Sliced Design 分层，严禁同层跨模块引用，包含 `admin`、`widget`、`portal`、`kit`）。
+- `site/`: 纯静态官网（Astro 构建）。
