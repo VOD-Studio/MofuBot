@@ -1,6 +1,13 @@
 package plugin
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/VOD-Studio/mofubot/internal/assistant"
@@ -158,5 +165,81 @@ func TestScopeOfChannels(t *testing.T) {
 	outTg := ScopeOf(tgScope)
 	if outTg.Channel != "telegram" || outTg.Platform != "telegram" {
 		t.Errorf("ScopeOf(tgScope) Channel=%q, Platform=%q; want telegram, telegram", outTg.Channel, outTg.Platform)
+	}
+}
+
+func TestCleanChannels(t *testing.T) {
+	got := cleanChannels([]string{" Telegram ", "site", "TELEGRAM", "bad id!", "*", ""})
+	want := []string{"telegram", "site", "*"}
+	if len(got) != len(want) {
+		t.Fatalf("cleanChannels got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("cleanChannels[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestManagerScopeOfConcurrent(t *testing.T) {
+	mgr := &Manager{
+		platforms: map[string]string{"tg1": "telegram"},
+		off:       map[string]map[string]bool{},
+	}
+	inst := &instance{
+		manifest: &plugin.Manifest{ID: "mod", Channels: []string{"telegram"}},
+		settings: Settings{Enabled: true, Audience: assistant.Audience{Access: assistant.AccessAll}},
+	}
+	scope := assistant.Scope{SiteID: "s1", RoomID: assistant.ExternalPrefix + "tg1:chat"}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 200 {
+			mgr.SetPlatformKind("tg2", "telegram")
+			_ = mgr.ScopeOf(scope)
+		}
+	}()
+	for range 200 {
+		mgr.mu.Lock()
+		ok := mgr.usable(inst, scope)
+		mgr.mu.Unlock()
+		if !ok {
+			t.Fatal("expected telegram plugin usable on telegram scope")
+		}
+	}
+	<-done
+}
+
+func TestMarketOfferChannels(t *testing.T) {
+	sum := sha256.Sum256([]byte("zip"))
+	digest := hex.EncodeToString(sum[:])
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"plugins":[{"id":"tg-guard","name":"TG Guard","channels":["Telegram","bad!","telegram"],"version":"1.0.0","download":"https://example.com/a.zip","sha256":"` + digest + `"}]}`))
+	}))
+	defer srv.Close()
+
+	offers, err := readIndex(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatalf("readIndex failed: %v", err)
+	}
+	if len(offers) != 1 {
+		t.Fatalf("expected 1 offer, got %d", len(offers))
+	}
+	if len(offers[0].Channels) != 1 || offers[0].Channels[0] != "telegram" {
+		t.Fatalf("readIndex Channels = %v, want [telegram]", offers[0].Channels)
+	}
+
+	bundleDir := t.TempDir()
+	plugDir := filepath.Join(bundleDir, "tg-only")
+	if err := os.MkdirAll(plugDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(plugDir, "plugin.json"), []byte(`{"id":"tg-only","name":"TG Only","version":"1.0.0","protocol":1,"command":["./p"],"channels":["telegram"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mgr := &Manager{Bundle: bundleDir, media: newMedia(t.TempDir())}
+	bundled := mgr.bundled()
+	if len(bundled) != 1 || len(bundled[0].Channels) != 1 || bundled[0].Channels[0] != "telegram" {
+		t.Fatalf("bundled Channels = %+v, want [telegram]", bundled)
 	}
 }

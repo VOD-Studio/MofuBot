@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { channelTag } from "#admin/entities/plugin/lib/channels.ts";
 import { named } from "#admin/entities/plugin/lib/text.ts";
 import type { Plugin } from "#admin/entities/plugin/model/types.ts";
 import { PluginIcon } from "#admin/entities/plugin/ui/PluginIcon.tsx";
@@ -6,11 +7,11 @@ import { change, useData } from "#admin/shared/api/query.ts";
 import { useLanguage } from "#admin/shared/i18n/i18n.ts";
 import { cn } from "#admin/shared/lib/utils.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
-import { Hint } from "#admin/shared/ui/display.tsx";
+import { Hint, Tag } from "#admin/shared/ui/display.tsx";
 import { Toggle } from "#admin/shared/ui/field.tsx";
 import { Icon } from "#admin/shared/ui/icon.tsx";
 import { Card } from "#admin/shared/ui/page.tsx";
-import { usable, type Where } from "../lib/usable.ts";
+import { excludedByChannel, usable, type Where } from "../lib/usable.ts";
 
 /** 在一个渠道里用哪些插件，改了就生效。more 是展开后的内容，没有时不能展开 */
 export function PlacePlugins({
@@ -27,7 +28,9 @@ export function PlacePlugins({
 }) {
 	const path = `places/${where.platform ?? where.site}/plugins`;
 	const off = new Set(useData<{ off: string[] }>(path).off);
-	const plugins = useData<{ plugins: Plugin[] }>("plugins").plugins.filter((p) => usable(p, where));
+	const all = useData<{ plugins: Plugin[] }>("plugins").plugins;
+	const plugins = all.filter((p) => usable(p, where));
+	const skipped = all.filter((p) => excludedByChannel(p, where));
 	const turn = (list: Plugin[], on: boolean) => change("PUT", path, { plugins: list.map((p) => p.manifest.id), on });
 	const language = useLanguage();
 	const some = plugins.some((p) => !off.has(p.manifest.id));
@@ -56,15 +59,14 @@ export function PlacePlugins({
 					const { id, name, channels } = p.manifest;
 					const on = !off.has(id);
 					const extra = on ? more?.(p) : undefined;
-					const channelTag = channels && channels.length > 0 && !channels.includes("*") ? `仅限 ${channels.join("/")}` : "";
+					const limit = channelTag(channels);
 					return (
 						<Fold
 							key={id}
 							media={<PluginIcon plugin={p.manifest} size={34} />}
 							title={name}
-							hint={[named(p.manifest, language), channelTag, on ? (extra?.hint ?? gives(p)) : "这里不用"]
-								.filter(Boolean)
-								.join("，")}
+							badge={limit && <Tag tone="sky">{limit}</Tag>}
+							hint={[named(p.manifest, language), on ? (extra?.hint ?? gives(p)) : "这里不用"].filter(Boolean).join("，")}
 							dim={!on}
 							end={<Toggle aria-label={`在这里用 ${name}`} value={on} onChange={(next) => turn([p], next)} />}
 						>
@@ -74,6 +76,7 @@ export function PlacePlugins({
 				})}
 			</ul>
 			{plugins.length === 0 && !first && <Hint>还没有在这里能用的插件。</Hint>}
+			{skipped.length > 0 && <Hint>{`已跳过不支持此渠道的插件：${skipped.map((p) => p.manifest.name).join("、")}。`}</Hint>}
 		</Card>
 	);
 }
@@ -87,6 +90,7 @@ function gives({ capabilities: { commands, tools } }: Plugin) {
 export function Fold({
 	media,
 	title,
+	badge,
 	hint,
 	end,
 	dim,
@@ -94,6 +98,7 @@ export function Fold({
 }: {
 	media: ReactNode;
 	title: string;
+	badge?: ReactNode;
 	hint: string;
 	end?: ReactNode;
 	dim?: boolean;
@@ -105,7 +110,10 @@ export function Fold({
 		<>
 			<span className={cn("grid size-10 shrink-0 place-items-center transition-opacity", dim && "opacity-45")}>{media}</span>
 			<span className="min-w-0 flex-1">
-				<span className="block truncate font-cute text-[17px]/6">{title}</span>
+				<span className="flex flex-wrap items-center gap-1.5">
+					<span className="truncate font-cute text-[17px]/6">{title}</span>
+					{badge}
+				</span>
 				<span className="flex items-center text-mut text-sm">
 					<span className="truncate">{hint}</span>
 					{children && (

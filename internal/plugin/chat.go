@@ -124,7 +124,7 @@ func (m *Manager) Watch(ctx context.Context, s assistant.Scope, message plugin.C
 		if m.breakerOpen(a.id, time.Now()) {
 			continue
 		}
-		who, end := m.beginCall(a.id, ScopeOf(s), s.MoodKey)
+		who, end := m.beginCall(a.id, m.ScopeOf(s), s.MoodKey)
 		var out plugin.MessageResult
 		err := a.call(ctx, watchTimeout, plugin.MethodMessage, plugin.MessageParams{Scope: who, Message: message}, &out)
 		end()
@@ -146,7 +146,7 @@ func (m *Manager) Watch(ctx context.Context, s assistant.Scope, message plugin.C
 func (m *Manager) Moved(ctx context.Context, p plugin.MemberParams) {
 	s := roomScope(p.Room)
 	for _, a := range m.listeners(plugin.HookMember, plugin.PermissionChatRead, func(i *instance) bool { return m.usable(i, s) }) {
-		who, end := m.beginCall(a.id, ScopeOf(s), "")
+		who, end := m.beginCall(a.id, m.ScopeOf(s), "")
 		p.Scope = who
 		if err := a.call(ctx, hookTimeout, plugin.MethodMember, p, nil); err != nil && ctx.Err() == nil {
 			slog.Warn("插件没有处理群成员的变化", "plugin", a.id, "error", err)
@@ -176,7 +176,7 @@ func (m *Manager) Pressed(ctx context.Context, p plugin.PressParams) plugin.Pres
 	a := list[0]
 	s := roomScope(p.Room)
 	s.Speaker = assistant.Speaker{ID: p.Person.ID, Name: p.Person.Name}
-	who, end := m.beginCall(a.id, ScopeOf(s), "")
+	who, end := m.beginCall(a.id, m.ScopeOf(s), "")
 	defer end()
 	p.Scope = who
 	var out plugin.PressResult

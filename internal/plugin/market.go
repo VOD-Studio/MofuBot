@@ -56,6 +56,7 @@ type Offer struct {
 	UI          []plugin.UIInfo                `json:"ui,omitempty"`
 	Previews    []plugin.Preview               `json:"previews,omitempty"`
 	Permissions []plugin.Permission            `json:"permissions,omitzero"`
+	Channels    []string                       `json:"channels,omitempty"`
 	// Capabilities 是装上以后会有的工具和命令，目录没有写时为空。
 	Capabilities plugin.Capabilities `json:"capabilities"`
 	// Release 是不挑版本时装的那一版，也是只写了一个版本的目录的写法。
@@ -321,7 +322,21 @@ func (m *Manager) bundled() []Offer {
 			continue
 		}
 		out = append(out, Offer{Source: Bundled, ID: v.ID, Name: v.Name, Description: v.Description, Icon: v.Icon, Locales: v.Locales, Author: v.Author, Homepage: v.Homepage,
-			Network: v.Network, Pages: v.Pages, UI: v.UI, Previews: m.previews(mediaBundled+v.ID, v.Previews), Permissions: v.Permissions, Capabilities: declared(filepath.Join(m.Bundle, v.ID)), Versions: []Release{{Version: v.Version}}, Release: Release{Version: v.Version}})
+			Network: v.Network, Pages: v.Pages, UI: v.UI, Previews: m.previews(mediaBundled+v.ID, v.Previews), Permissions: v.Permissions, Channels: v.Channels, Capabilities: declared(filepath.Join(m.Bundle, v.ID)), Versions: []Release{{Version: v.Version}}, Release: Release{Version: v.Version}})
+	}
+	return out
+}
+
+func cleanChannels(list []string) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	var out []string
+	for _, raw := range list {
+		ch := strings.ToLower(strings.TrimSpace(raw))
+		if (ch == "*" || idPattern.MatchString(ch)) && !slices.Contains(out, ch) {
+			out = append(out, ch)
+		}
 	}
 	return out
 }
@@ -352,6 +367,7 @@ func readIndex(ctx context.Context, source string) ([]Offer, error) {
 		if home, err := url.Parse(o.Homepage); err != nil || home.Scheme != "https" {
 			o.Homepage = ""
 		}
+		o.Channels = cleanChannels(o.Channels)
 		o.Previews = absolute(base, o.Previews)
 		seen[o.ID], o.Source, o.Installed, o.InstalledFrom, o.Update = true, source, "", "", ""
 		out = append(out, o)

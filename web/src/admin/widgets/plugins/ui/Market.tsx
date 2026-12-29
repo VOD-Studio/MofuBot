@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Suspense, useState } from "react";
+import { channelList, channelTag } from "#admin/entities/plugin/lib/channels.ts";
 import { about } from "#admin/entities/plugin/lib/text.ts";
 import type { Market, Offer } from "#admin/entities/plugin/model/types.ts";
 import { PluginIcon } from "#admin/entities/plugin/ui/PluginIcon.tsx";
@@ -34,7 +35,8 @@ export function Shelf({ market, query, from }: { market: Market; query: string; 
 	const found = list.filter((o) => {
 		if (from !== "all" && isOfficial(o) !== (from === "official")) return false;
 		const names = Object.values(o.locales ?? {}).map((text) => `${text.name} ${text.description}`);
-		return `${o.id} ${o.name} ${o.description} ${names.join(" ")}`.toLowerCase().includes(word);
+		const chans = `${(o.channels ?? []).join(" ")} ${channelList(o.channels)}`;
+		return `${o.id} ${o.name} ${o.description} ${names.join(" ")} ${chans}`.toLowerCase().includes(word);
 	});
 	return (
 		<>
@@ -46,6 +48,7 @@ export function Shelf({ market, query, from }: { market: Market; query: string; 
 			)}
 			<ul className="flex flex-col gap-2">
 				{found.map((o) => {
+					const limit = channelTag(o.channels);
 					return (
 						<li key={`${o.source} ${o.id}`}>
 							<Link
@@ -62,8 +65,9 @@ export function Shelf({ market, query, from }: { market: Market; query: string; 
 									<span className="line-clamp-2 text-mut text-sm">{about(o, language)}</span>
 								</span>
 								<span className="flex shrink-0 flex-wrap justify-end gap-1.5 max-sm:hidden">
+									{limit && <Tag tone="sky">{limit}</Tag>}
 									{gives(o.capabilities, o, true)
-										.slice(0, 3)
+										.slice(0, limit ? 2 : 3)
 										.map((name) => (
 											<Tag key={name} tone="paper">
 												{name}

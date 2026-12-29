@@ -1,5 +1,6 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { type ReactNode, Suspense, useState } from "react";
+import { channelTag } from "#admin/entities/plugin/lib/channels.ts";
 import { about, said, spoken, titled } from "#admin/entities/plugin/lib/text.ts";
 import type { Plugin } from "#admin/entities/plugin/model/types.ts";
 import { PluginIcon } from "#admin/entities/plugin/ui/PluginIcon.tsx";
@@ -99,6 +100,7 @@ function Detail({ plugin }: { plugin: Plugin }) {
 	};
 	const tab = chosen && Object.hasOwn(bodies, chosen) ? chosen : (Object.keys(bodies)[0] ?? "config");
 	const languages = spoken(manifest);
+	const limit = channelTag(manifest.channels);
 	const facts = [origin(plugin.source), manifest.author !== "MofuBot" && manifest.author, languages && `说明有 ${languages}`];
 	return (
 		<Page
@@ -112,6 +114,7 @@ function Detail({ plugin }: { plugin: Plugin }) {
 			}
 			badge={
 				<>
+					{limit && <Tag tone="sky">{limit}</Tag>}
 					{state === "starting" && <Tag tone="lemon">启动中</Tag>}
 					{offer?.update && <Tag tone="lemon">有新版 {offer.update}</Tag>}
 				</>

@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../lib/utils.ts";
 import { Sheet, SheetContent, SheetTitle } from "./base/sheet.tsx";
@@ -35,6 +35,16 @@ export function Page({
 	children: ReactNode;
 }) {
 	const [head, setHead] = useState<HTMLElement | null>(null);
+	const scroll = useRef<HTMLDivElement>(null);
+	const shown = useRef(view);
+	// 换栏目只重置滚动位置，不卸载子组件，避免保留内部状态的页面（如插件应用）重装闪烁
+	useLayoutEffect(() => {
+		if (shown.current === view) return;
+		shown.current = view;
+		const el = scroll.current;
+		if (el && getComputedStyle(el).overflowY !== "visible") el.scrollTop = 0;
+		else document.scrollingElement?.scrollTo(0, 0);
+	}, [view]);
 	return (
 		<main
 			data-part="page"
@@ -56,7 +66,7 @@ export function Page({
 			</header>
 			{/* 手机上跟着整个网页滚动，浏览器的地址栏才会收起来 */}
 			<Scroll
-				key={view}
+				viewport={scroll}
 				className="grow max-md:[&>.scroll-view]:overflow-visible"
 				inner="flex min-h-full min-w-0 flex-col gap-6 max-md:rounded-[34px] max-md:bg-card max-md:p-4 max-md:shadow-[0_14px_30px_-14px_var(--shade)] md:px-8 md:pt-5 md:pb-8"
 			>

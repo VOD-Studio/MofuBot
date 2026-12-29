@@ -156,8 +156,9 @@ type Manager struct {
 	indexes map[string]index
 	// off 是各个渠道关掉的插件，见 TurnAt。
 	off map[string]map[string]bool
-	// platforms 缓存平台账号对应的种类（如 telegram、qq 等）。
-	platforms map[string]string
+	// platforms 缓存平台账号对应的种类（如 telegram、qq 等），由 platformsMu 保护。
+	platformsMu sync.RWMutex
+	platforms   map[string]string
 	// shelf 是插件带来的界面怎么摆，见 Arrange。
 	shelf Shelf
 	media *media
