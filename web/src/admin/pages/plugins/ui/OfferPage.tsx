@@ -1,5 +1,6 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
+import { channelList, channelTag } from "#admin/entities/plugin/lib/channels.ts";
 import { about, said, spoken } from "#admin/entities/plugin/lib/text.ts";
 import type { Market, Offer } from "#admin/entities/plugin/model/types.ts";
 import { PluginIcon } from "#admin/entities/plugin/ui/PluginIcon.tsx";
@@ -57,6 +58,8 @@ function Introduction({ offer: o }: { offer: Offer }) {
 	const powers = powersOf(o, language);
 	const places = placesOf(o, language);
 	const gives = details(o.capabilities, language);
+	const limit = channelTag(o.channels);
+	const only = channelList(o.channels);
 	const facts = [origin(o.source), o.author !== "MofuBot" && o.author, version, release.date && `${dated(release.date)}更新`];
 	return (
 		<Page
@@ -67,7 +70,12 @@ function Introduction({ offer: o }: { offer: Offer }) {
 					<PluginIcon plugin={o} size={44} />
 				</>
 			}
-			badge={<span className="text-mut">{facts.filter(Boolean).join("，")}</span>}
+			badge={
+				<>
+					{limit && <Tag tone="sky">{limit}</Tag>}
+					<span className="text-mut">{facts.filter(Boolean).join("，")}</span>
+				</>
+			}
 			actions={
 				<>
 					{mine && (
@@ -121,6 +129,7 @@ function Introduction({ offer: o }: { offer: Offer }) {
 					<Card title="装之前" dotted>
 						<VersionPicker offer={o} value={version} onChange={setVersion} />
 						<div className="flex flex-col gap-1">
+							{only && <p>{`仅适用于 ${only}，其他渠道不会加载。`}</p>}
 							{release.min_mofubot && <p>{`需要 MofuBot ${release.min_mofubot} 以上，你的是 ${status.version}。`}</p>}
 							{release.size ? <p>{`安装包 ${size(release.size)}。`}</p> : null}
 							{languages && <p>{`说明有 ${languages}。`}</p>}

@@ -169,7 +169,7 @@ const routeTree = root.addChildren([
 		path: "/plugins/$plugin/{-$tab}",
 		validateSearch: searchOf,
 		component: localized(() => import("#admin/pages/plugins/ui/DetailPage.tsx").then((m) => m.DetailPage)),
-		loader: async () => void (await prepare(["plugins", "sites"])),
+		loader: async () => void (await prepare(["plugins", "sites", "platforms"])),
 	}),
 	createRoute({
 		getParentRoute: () => root,

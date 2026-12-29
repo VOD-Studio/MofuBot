@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { channelList } from "#admin/entities/plugin/lib/channels.ts";
 import type { Offer, Package, Plugin } from "#admin/entities/plugin/model/types.ts";
 import { api } from "#admin/shared/api/client.ts";
 import { change } from "#admin/shared/api/query.ts";
@@ -174,6 +175,7 @@ function Consent({
 		);
 	}
 	const powers = powersOf(manifest, language);
+	const only = channelList(manifest.channels);
 	return (
 		<Ask
 			title={foreign ? `换成这份 ${name}？` : `安装 ${name}？`}
@@ -184,6 +186,7 @@ function Consent({
 			onClose={onClose}
 		>
 			{foreign && <p>已经装了同名的插件，来自别处。换成这一份会先停用，原来的配置和密钥会清空，保存的数据会留给它用。</p>}
+			{only && <p className="rounded-3xl bg-sky px-4.5 py-3">{`仅适用于 ${only}，其他渠道不会加载。`}</p>}
 			{powers.length > 0 ? <Powers list={powers} end={optional} /> : <p>它不联网，也不用别的权限。</p>}
 			{offer?.source !== "bundled" && <p className="text-mut text-sm">{trust()}</p>}
 		</Ask>

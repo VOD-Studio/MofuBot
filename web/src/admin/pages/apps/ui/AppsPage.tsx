@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { appsOf, arranged, raised, type Surface, surfaces, toggled } from "#admin/entities/plugin/lib/apps.ts";
+import { channelTag } from "#admin/entities/plugin/lib/channels.ts";
 import { type Plugin, SHELF, type Shelf } from "#admin/entities/plugin/model/types.ts";
 import { AppLink } from "#admin/entities/plugin/ui/AppLink.tsx";
 import { amend, useData } from "#admin/shared/api/query.ts";
@@ -142,6 +143,7 @@ function Row({
 	full: boolean;
 	onRaise?: () => unknown;
 }) {
+	const limit = channelTag(app.plugin.manifest.channels);
 	return (
 		<li
 			className={cn("flex min-h-19 items-center gap-2 rounded-[28px] pr-4 max-sm:flex-wrap max-sm:pb-2 max-sm:pl-3", TONES[tone])}
@@ -152,7 +154,10 @@ function Row({
 			>
 				<Icon name={app.icon} size={46} className="wiggle" />
 				<span className="min-w-0">
-					<span className="block truncate font-cute text-[20px]/7">{app.title}</span>
+					<span className="flex flex-wrap items-center gap-1.5">
+						<span className="truncate font-cute text-[20px]/7">{app.title}</span>
+						{limit && <Tag tone="paper">{limit}</Tag>}
+					</span>
 					<span className="line-clamp-1 text-mut text-sm">{app.about}</span>
 				</span>
 			</AppLink>
@@ -182,6 +187,7 @@ const WHERE: Record<string, string> = { "chat.toolbar": "输入框旁", "message
 const WHOSE: Record<Surface["audience"], string> = { admin: "", user: "个人", site: "全站", room: "聊天室" };
 
 function ForUsers({ app, open }: { app: Surface; open: boolean }): ReactNode {
+	const limit = channelTag(app.plugin.manifest.channels);
 	return (
 		<li className="flex min-h-18 items-center gap-3.5">
 			<Icon name={app.icon} size={42} />
@@ -189,6 +195,7 @@ function ForUsers({ app, open }: { app: Surface; open: boolean }): ReactNode {
 				<span className="wrap-anywhere block font-cute text-[19px]/6.5">{app.title}</span>
 				<span className="line-clamp-2 text-mut text-sm">{app.about}</span>
 			</span>
+			{limit && <Tag tone="sky">{limit}</Tag>}
 			<Tag tone="paper">{WHERE[app.at] ?? WHOSE[app.audience]}</Tag>
 			<Toggle
 				aria-label={`给用户打开 ${app.title}`}

@@ -1,5 +1,6 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { type ReactNode, Suspense, useDeferredValue, useState } from "react";
+import { channelTag } from "#admin/entities/plugin/lib/channels.ts";
 import { about } from "#admin/entities/plugin/lib/text.ts";
 import type { Market, Plugin } from "#admin/entities/plugin/model/types.ts";
 import { PluginIcon } from "#admin/entities/plugin/ui/PluginIcon.tsx";
@@ -121,7 +122,8 @@ function PluginCard({
 }) {
 	const language = useLanguage();
 	const all = settings.enabled ? gives(capabilities, manifest) : [];
-	const room = TAGS - (update ? 2 : 0) - (state === "failed" || state === "starting" || setback ? 1 : 0);
+	const limit = channelTag(manifest.channels);
+	const room = TAGS - (update ? 2 : 0) - (state === "failed" || state === "starting" || setback ? 1 : 0) - (limit ? 1 : 0);
 	const shown = all.slice(0, Math.max(0, room));
 	return (
 		<li
@@ -146,6 +148,7 @@ function PluginCard({
 				{state === "starting" && <Tag tone="lemon">启动中</Tag>}
 				{setback && <Tag tone="lemon">换回来了</Tag>}
 				{update && <Tag tone="lemon">有新版 {update}</Tag>}
+				{limit && <Tag tone="sky">{limit}</Tag>}
 				{shown.map((name) => (
 					<Tag key={name} tone="paper">
 						{name}

@@ -1,8 +1,15 @@
 import { type ReactNode, Suspense, useState } from "react";
+import {
+	channelList,
+	channelName,
+	restrictedChannels,
+	roomChannel,
+	supportsChannelKind,
+} from "#admin/entities/plugin/lib/channels.ts";
 import { type ChatRoom, type Site, siteName } from "#admin/entities/site/model/types.ts";
 import { useData } from "#admin/shared/api/query.ts";
 import { lines } from "#admin/shared/lib/lines.ts";
-import { Hint, Skeleton } from "#admin/shared/ui/display.tsx";
+import { Hint, Skeleton, Tag } from "#admin/shared/ui/display.tsx";
 import { Area, Field } from "#admin/shared/ui/field.tsx";
 import { Picks } from "#admin/shared/ui/picks.tsx";
 import { Seg } from "#admin/shared/ui/segment.tsx";
@@ -16,11 +23,17 @@ const EVERY = "*";
 export function AudienceFields({
 	value,
 	sites,
+	channels,
+	platforms,
 	noRooms,
 	onChange,
 }: {
 	value: Audience;
 	sites: Site[];
+	/** 插件声明支持的渠道，为空或不限时显示全部 */
+	channels?: string[];
+	/** 已知的平台账号，用来按渠道筛选聊天室 */
+	platforms?: { id: string; kind: string }[];
 	/** 只能在聊天窗口里用，不需要设置聊天室 */
 	noRooms?: boolean;
 	onChange: (change: Partial<Audience>) => void;
@@ -29,8 +42,20 @@ export function AudienceFields({
 	const [picking, setPicking] = useState(false);
 	const rooms = picking ? "some" : roomsOf(value);
 	const shown = value.sites.length > 0 ? sites.filter((s) => value.sites.includes(s.id)) : sites;
+	const restricted = restrictedChannels(channels);
 	return (
 		<>
+			{restricted.length > 0 && (
+				<Group title="适用渠道" help="由插件声明，不在这个列表里的渠道不会加载此插件。">
+					<div className="flex flex-wrap gap-1.5">
+						{restricted.map((id) => (
+							<Tag key={id} tone="sky">
+								{channelName(id)}
+							</Tag>
+						))}
+					</div>
+				</Group>
+			)}
 			<Group
 				title="谁可以用"
 				help={
@@ -91,6 +116,8 @@ export function AudienceFields({
 								<RoomPicker
 									site={s}
 									named={shown.length > 1}
+									channels={channels}
+									platforms={platforms}
 									value={value.rooms ?? []}
 									onChange={(list) => {
 										setPicking(true);
@@ -131,27 +158,35 @@ const Group = ({ title, help, children }: { title: string; help?: ReactNode; chi
 function RoomPicker({
 	site,
 	named,
+	channels,
+	platforms,
 	value,
 	onChange,
 }: {
 	site: Site;
 	named: boolean;
+	channels?: string[];
+	platforms?: { id: string; kind: string }[];
 	value: string[];
 	onChange: (value: string[]) => void;
 }) {
 	const { rooms } = useData<{ rooms: ChatRoom[] }>(`sites/${site.id}/rooms`);
+	const only = channelList(channels);
+	const available = only
+		? rooms.filter((r) => supportsChannelKind(channels, roomChannel(r.id, platforms)) || value.includes(`${site.id}/${r.id}`))
+		: rooms;
 	return (
 		<>
 			{named && <h4 className="font-cute text-mut">{siteName(site)}</h4>}
-			{rooms.length > 0 ? (
+			{available.length > 0 ? (
 				<Picks
 					label={`${siteName(site)}的聊天室`}
-					options={rooms.map((r) => [`${site.id}/${r.id}`, r.name || r.id])}
+					options={available.map((r) => [`${site.id}/${r.id}`, r.name || r.id])}
 					value={value}
 					onChange={onChange}
 				/>
 			) : (
-				<Hint>还没有聊天室，它加入之后会出现在这里。</Hint>
+				<Hint>{only ? `还没有 ${only} 的聊天室，它加入之后会出现在这里。` : "还没有聊天室，它加入之后会出现在这里。"}</Hint>
 			)}
 		</>
 	);
