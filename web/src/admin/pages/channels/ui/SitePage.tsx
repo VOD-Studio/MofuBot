@@ -41,7 +41,7 @@ export function SitePage() {
 			view={tab}
 			back={<Back />}
 			badge={<Connected site={site} />}
-			actions={
+			tabs={
 				<Tabs
 					label="网站的栏目"
 					value={tab}

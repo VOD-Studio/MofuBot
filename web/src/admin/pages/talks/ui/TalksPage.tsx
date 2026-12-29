@@ -39,7 +39,7 @@ export function TalksPage() {
 					/>
 				)
 			}
-			actions={
+			tabs={
 				<Tabs
 					label="对话的栏目"
 					value={tab}

@@ -25,7 +25,7 @@ export function SkillsPage() {
 		<Page
 			title="能力"
 			view={tab}
-			actions={
+			tabs={
 				<Tabs label="能力的栏目" value={tab} items={TABS} link={(next) => ({ to: "/skills/{-$tab}", params: { tab: next } })} />
 			}
 		>
