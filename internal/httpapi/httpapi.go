@@ -77,14 +77,15 @@ type Deps struct {
 // Server 实现全部 HTTP 接口。
 type Server struct {
 	Deps
-	mux    *http.ServeMux
-	quota  quota
-	logins *logins
+	mux     *http.ServeMux
+	quota   quota
+	logins  *logins
+	uploads *pluginUploadStore
 }
 
 // New 注册路由。
 func New(d Deps) *Server {
-	s := &Server{Deps: d, mux: http.NewServeMux(), logins: newLogins()}
+	s := &Server{Deps: d, mux: http.NewServeMux(), logins: newLogins(), uploads: newPluginUploadStore()}
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -381,6 +382,59 @@ func (s *Server) siteRoutes() {
 			return
 		}
 		writeJSON(w, http.StatusOK, protocol.ChatCommands{Commands: list})
+	})
+	handle("POST /v1/site/chat/events", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.ChatEvent
+		if !decode(w, r, 64<<10, &in) {
+			return
+		}
+		noContent(w, r, s.Chat.HandleMemberEvent(r.Context(), current, in))
+	})
+	handle("POST /v1/site/chat/reactions", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.ChatReactionEvent
+		if !decode(w, r, 64<<10, &in) {
+			return
+		}
+		noContent(w, r, s.Chat.ReceiveReaction(r.Context(), current, in))
+	})
+	handle("GET /v1/site/chat/tasks", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		list, err := s.Chat.ListTasks(r.Context(), current.ID, r.URL.Query().Get("user_id"))
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, protocol.ChatTaskList{Tasks: list})
+	})
+	handle("POST /v1/site/chat/tasks", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.ChatTaskCreate
+		if !decode(w, r, 16<<10, &in) {
+			return
+		}
+		task, err := s.Chat.CreateTask(r.Context(), current.ID, in)
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, task)
+	})
+	handle("POST /v1/site/chat/tasks/{id}/toggle", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		userID := strings.TrimSpace(r.URL.Query().Get("user_id"))
+		if userID == "" && r.Body != nil && r.ContentLength != 0 {
+			var body protocol.ChatTaskUser
+			if !decode(w, r, 4<<10, &body) {
+				return
+			}
+			userID = strings.TrimSpace(body.UserID)
+		}
+		task, err := s.Chat.ToggleTask(r.Context(), current.ID, userID, r.PathValue("id"))
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, task)
+	})
+	handle("DELETE /v1/site/chat/tasks/{id}", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		noContent(w, r, s.Chat.DeleteTask(r.Context(), current.ID, r.URL.Query().Get("user_id"), r.PathValue("id")))
 	})
 }
 

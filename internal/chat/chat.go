@@ -72,9 +72,12 @@ type Service struct {
 	// Roll 返回 [0, 1) 的随机数，决定是否看一眼聊天，供测试固定结果。
 	Roll func() float64
 
-	mu    sync.Mutex
-	rooms map[string]*live
-	wg    sync.WaitGroup
+	mu         sync.Mutex
+	rooms      map[string]*live
+	tasksMu    sync.Mutex
+	seenEvents map[string]time.Time
+	taskRuns   map[string][]time.Time
+	wg         sync.WaitGroup
 }
 
 // ExternalPrefix 开头的聊天室在网站以外的平台上，网站不能使用这样的编号。
@@ -187,6 +190,8 @@ type live struct {
 	decided []decided
 	// looks 是最近几次考虑的结果，旧的在前。
 	looks []Look
+	// reactions 是近期有人给 MofuBot 消息点下的表情回应，旧的在前。
+	reactions []recentReaction
 	// draft 是正在写、已经显示出来的发言，说完后清空。
 	draft *draft
 }
@@ -428,6 +433,9 @@ func (s *Service) ReceiveFull(ctx context.Context, current *site.Site, in protoc
 		}
 	}
 	if !room.Comments && (room.Direct || m.Mentioned) && !m.Sender.Automated && !m.Sender.Self && s.command(ctx, current, *room, said) {
+		return nil
+	}
+	if !room.Comments && !m.Sender.Automated && !m.Sender.Self && !time.Now().Before(room.PausedUntil) && s.siteCommand(ctx, current, *room, said) {
 		return nil
 	}
 	if !room.Comments && !m.Sender.Automated && !m.Sender.Self && !time.Now().Before(room.PausedUntil) && s.extended(ctx, current, *room, p, config.Chat, said, full) {
@@ -743,7 +751,8 @@ func (s *Service) extended(ctx context.Context, current *site.Site, room Room, p
 		idle := s.typing(ctx, current.ID, room.ID)
 		text, err := commands[i].Run(ctx, strings.TrimSpace(match[2]))
 		if commands[i].Name == assistant.HelpCommand {
-			list := append(roomControls(scope), commands...)
+			list := append(roomControls(scope), siteHelpCommands(current.Hello.ChatCommands, room.Direct, scope.Admin)...)
+			list = append(list, commands...)
 			for i := range list {
 				list[i].Mention = list[i].Mention && !room.Direct
 			}
@@ -1128,14 +1137,21 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 		clean := cleaner(config.Chat, t)
 		watch = func(steps []protocol.Step, text string) { d.update(config, clean, steps, text) }
 	}
-	// 将补充背景（别的群、长期记忆、旧消息、词典、梗）放在当前对话与点名要求之前，避免稀释对触发句的注意力。
+	// 将补充背景（别的群、长期记忆、旧消息、词典、梗、近期表情回应）放在当前对话与点名要求之前，避免稀释对触发句的注意力。
 	background := strings.TrimSpace(strings.Join([]string{
 		strings.TrimSpace(s.elsewhere(ctx, current.ID, *room, config)),
 		strings.TrimSpace(s.recall(ctx, current.ID, *room, config, messages, target, p.ID)),
 		strings.TrimSpace(s.lookBack(ctx, current.ID, *room, config, messages, target)),
 		strings.TrimSpace(s.learned(ctx, current.ID, *room, config.Chat, messages)),
 		strings.TrimSpace(memeIdeas(*room, messages)),
+		strings.TrimSpace(s.recentReactionsNote(l, now)),
 	}, "\n"))
+	var reactions []string
+	var resolveMsg func(string) (string, error)
+	if !room.Comments && reach.Platform == "" && len(current.Hello.Reactions) > 0 {
+		reactions = current.Hello.Reactions
+		resolveMsg = resolveMessageRef(messages, target)
+	}
 	fullSituation := situation
 	if background != "" {
 		fullSituation = background + "\n\n" + situation
@@ -1155,7 +1171,7 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 			}
 			return p.Group
 		},
-		Images: images, Files: nativeFiles, NoPictures: room.Comments || !reach.Pictures, Voice: reach.Voice && !room.Comments, CanSendFiles: reach.Files && !room.Comments, Cards: !room.Comments && reach.Platform == "",
+		Images: images, Files: nativeFiles, NoPictures: room.Comments || !reach.Pictures, Voice: reach.Voice && !room.Comments, CanSendFiles: reach.Files && !room.Comments, Cards: !room.Comments && reach.Platform == "", Reactions: reactions, ResolveMessage: resolveMsg,
 		Own: func(protocol.Function) bool { return admin }, Asker: asker, Functions: numbered(functions), Arguments: resolver(functions, messages, target), Admin: admin, Commit: func() bool { return l.commit(ctx) },
 	})
 	idle()
@@ -1313,7 +1329,9 @@ func (s *Service) deliver(ctx context.Context, siteID string, room Room, config 
 	}
 	shown, whole := d.shown()
 	segments := capChatSegments(t.express(said.Text, config.Split && !whole), maxChatPiece)
-	if len(segments) == 0 && (said.Voice == nil && said.Sticker == "" && len(said.Pictures) == 0 && len(said.Files) == 0 && len(said.Cards) == 0 || strings.Contains(said.Text, silence)) {
+	silentReply := strings.Contains(said.Text, silence)
+	hasMedia := said.Voice != nil || said.Sticker != "" || len(said.Pictures) > 0 || len(said.Files) > 0 || len(said.Cards) > 0
+	if len(segments) == 0 && len(said.Reactions) == 0 && (!hasMedia || silentReply) {
 		return passed, nil
 	}
 	if len(segments) > 0 && segments[0].replyTo == "" && level == called && (room.Comments || target < len(t.messages)) {
@@ -1379,28 +1397,34 @@ func (s *Service) deliver(ctx context.Context, siteID string, room Room, config 
 			s.send(siteID, protocol.ChatOutgoing{RoomID: roomID, Text: "*" + right})
 		}
 	}
-	if said.Voice != nil {
-		attach(protocol.ChatOutgoing{Text: said.Voice.Text, Voice: said.Voice.Data})
-	}
-	for _, image := range said.Pictures {
-		attach(protocol.ChatOutgoing{Image: image})
-	}
-	for _, f := range said.Files {
-		file := f
-		attach(protocol.ChatOutgoing{File: &file})
-	}
-	for _, card := range said.Cards {
-		attach(protocol.ChatOutgoing{Card: &card})
-	}
-	if said.Sticker != "" {
-		image, err := s.stickerData(ctx, said.Sticker)
-		if err != nil {
-			if sent {
-				return spoke, err
-			}
-			return passed, err
+	if !silentReply {
+		if said.Voice != nil {
+			attach(protocol.ChatOutgoing{Text: said.Voice.Text, Voice: said.Voice.Data})
 		}
-		attach(protocol.ChatOutgoing{Sticker: image})
+		for _, image := range said.Pictures {
+			attach(protocol.ChatOutgoing{Image: image})
+		}
+		for _, f := range said.Files {
+			file := f
+			attach(protocol.ChatOutgoing{File: &file})
+		}
+		for _, card := range said.Cards {
+			attach(protocol.ChatOutgoing{Card: &card})
+		}
+		if said.Sticker != "" {
+			image, err := s.stickerData(ctx, said.Sticker)
+			if err != nil {
+				if sent {
+					return spoke, err
+				}
+				return passed, err
+			}
+			attach(protocol.ChatOutgoing{Sticker: image})
+		}
+	}
+	for _, rx := range said.Reactions {
+		reaction := rx
+		attach(protocol.ChatOutgoing{Reaction: &reaction})
 	}
 	if !sent {
 		return away, nil

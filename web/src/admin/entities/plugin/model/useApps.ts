@@ -7,8 +7,8 @@ import { type Plugin, SHELF, type Shelf } from "./types.ts";
 /** 后台里的插件应用，pinned 直接放在侧栏，any 是有没有要管的。读不到时先不显示 */
 export function useApps() {
 	const language = useLanguage();
-	const { data } = useQuery({ ...read<{ plugins: Plugin[] }>("plugins"), meta: { quiet: true } });
-	const { data: shelf = EMPTY } = useQuery({ ...read<Shelf>(SHELF), meta: { quiet: true } });
+	const { data } = useQuery({ ...read<{ plugins: Plugin[] }>("plugins"), staleTime: 60_000, meta: { quiet: true } });
+	const { data: shelf = EMPTY } = useQuery({ ...read<Shelf>(SHELF), staleTime: 60_000, meta: { quiet: true } });
 	const plugins = data?.plugins ?? [];
 	const apps = appsOf(plugins, shelf, language);
 	return {

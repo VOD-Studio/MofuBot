@@ -24,7 +24,7 @@ import { Button } from "#admin/shared/ui/button.tsx";
 import { Empty, Loading, Skeleton } from "#admin/shared/ui/display.tsx";
 import { Page } from "#admin/shared/ui/page.tsx";
 import { USAGE } from "#admin/widgets/usage/model/types.ts";
-import { FIRST, Layout, PAGES } from "./Layout.tsx";
+import { Layout } from "./Layout.tsx";
 import { moved } from "./moved.ts";
 
 const Pending = () => (
@@ -208,20 +208,13 @@ export function makeRouter() {
 		routeTree,
 		history: createHashHistory(),
 		scrollRestoration: true,
+		// 仅在用户真正悬停目标导航项时按需预读，不再一打开后台就批量请求全部页面接口
 		defaultPreload: "intent",
-		// 是否需要重新读取由查询缓存决定
-		defaultPreloadStaleTime: 0,
+		defaultPreloadStaleTime: 30_000,
 		// 很快就能读完时留在原来的页面，不闪一下占位
 		defaultPendingMs: 400,
 		defaultPendingComponent: Pending,
 		defaultErrorComponent: Failed,
-	});
-	// 第一页显示后，趁空闲把其他页面也读好，点过去时直接显示
-	const stop = router.subscribe("onRendered", () => {
-		stop();
-		setTimeout(async () => {
-			for (const { to } of PAGES) await router.preloadRoute({ to, params: FIRST }).catch(() => undefined);
-		}, 1_000);
 	});
 	return router;
 }

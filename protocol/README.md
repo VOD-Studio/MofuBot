@@ -223,6 +223,7 @@ MofuBot 用公钥校验，并在调用时把令牌原样交还网站。网站必
 - `source` 是提供它的插件，MofuBot 自己的命令没有。`requires_mention` 为真的要同时 @ MofuBot 才执行，私聊里不需要。
 - `admin` 填发问的人是不是网站管理员，为真时也列出只给管理员的命令，并带上 `"admin": true`。
 - 执行时照常转交消息，不需要额外处理。评论区里没有命令。
+- 网站也可以在 `PUT /v1/site` 的 `chat_commands` 中声明由网站自行处理的斜杠命令（支持 `direct_only`、`admin`、`aliases`）。命中后 MofuBot 不经过对话模型，直接以 `Call`（函数名 `cmd_<name>`，参数 `{"args": "..."}`，附带 `asker`）派发给网站：返回 `ok` 且 `content.reply` 非空时直接原样回复，返回 `confirmation_required` 或空回复时由网站自行发出交互卡片，不会干扰人设对话。
 - 结果随插件的安装、启用和使用范围变化，最多缓存一两分钟。旧版本的 MofuBot 返回 404，当作没有命令即可。
 
 ### 接收发言
@@ -254,6 +255,14 @@ MofuBot 分享时发出 `"card": { "type": "song", "id": "186016" }`，单独成
 ```
 
 最多 1000 个，每个不超过 100 字节且不含空白，常用的排在前面。只登记所有人都能使用的表情，不要包含用户私有的。网站使用 `[名字]` 这种写法时，MofuBot 会去掉没有登记过的名字。
+
+网站支持对消息贴表情回应时，可以通过 `reactions` 登记可用表情列表（最多 64 个，不含空白）：
+
+```json
+{ "reactions": ["👍", "❤️", "😂", "🎉", "👏", "😮"] }
+```
+
+登记后，MofuBot 在聊天室里可以发出带 `reaction` 的 `chat` 事件（`{ "message_id": "m1", "emoji": "👍", "remove": false }`），单独给某条消息添加或取消表情回应。网站也可以把群友给 MofuBot 消息点下的表情变化上报到 `POST /v1/site/chat/reactions`（`ChatReactionEvent`），MofuBot 会默认静默记入短期聊天室语境，不因单次回应额外刷屏回复。
 
 换了人设后，网站会收到 `type` 为 `profile` 的事件，把聊天账号的名字和头像一起换掉：
 
@@ -524,6 +533,16 @@ MofuBot 把副歌换成人设的声音，录好后（通常几分钟到十几分
 `POST /v1/site/links/remove` 提交 `{ "user_id": "42", "channel": "pf_1", "person": "5" }` 解除。
 
 `user_id` 必须由网站服务端按登录状态填写，与身份令牌的 `sub` 相同，不要使用页面传来的编号。使用 SDK 时对应 `LinkChannels`、`StartLink` 和 `RemoveLink`（TypeScript 是 `linkChannels`、`startLink` 和 `removeLink`）。
+
+### 聊天室自动守护任务与事件上报
+
+网站可以让有管理资格的用户给 MofuBot 预设事件触发的自动守护任务（例如某成员在群聊中被禁言时自动解除禁言，或被踢出群聊时自动重新邀请加入）。
+
+- `GET /v1/site/chat/tasks?user_id=<用户 ID>`：列出该用户设置的全部守护任务。
+- `POST /v1/site/chat/tasks`：新增或更新一条守护任务（同一用户、同一群范围、同一保护对象会自动更新触发项并启用）。`room_id` 可为具体群聊编号或 `"*"`（匹配所有适用群聊）；`triggers` 为 `on_muted`、`on_kicked` 的非空子集。
+- `POST /v1/site/chat/tasks/{id}/toggle?user_id=<用户 ID>`：切换指定任务的启用状态。
+- `DELETE /v1/site/chat/tasks/{id}?user_id=<用户 ID>`：删除指定任务。
+- `POST /v1/site/chat/events`：上报聊天室成员治理事件（`type` 为 `member.muted` 或 `member.kicked`，附带唯一 `event_id`）。命中已启用任务后，MofuBot 会按事件幂等去重并在防死循环频控（10 分钟内同群同对象同动作最多 3 次）范围内向网站派发函数名为 `task_execute` 的 `Call`（`own: true`），由网站核验权限与授权后执行，并由 MofuBot 将执行结果以确定性通知发回创建人的私聊，不唤醒人设对话模型。
 
 ## 检查接入结果
 

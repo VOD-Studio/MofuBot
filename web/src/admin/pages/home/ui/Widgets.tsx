@@ -18,7 +18,8 @@ import { Card, HeadActions } from "#admin/shared/ui/page.tsx";
 import { TONES, type Tone } from "#admin/shared/ui/tone.ts";
 
 const CYCLE: Tone[] = ["lilac", "pink", "sky", "lemon", "mint", "peach"];
-const save = (edit: (cards: string[]) => string[]) => amend<Shelf>(SHELF, (now) => ({ ...now, cards: edit(now.cards) }));
+const save = (edit: (cards: string[]) => string[]) =>
+	amend<Shelf>(SHELF, (now) => ({ ...now, cards: edit(now.cards) }), { cacheResponse: true });
 
 /** 插件的小组件，由管理员自己加。一个也没有时什么都不显示 */
 export function Widgets() {

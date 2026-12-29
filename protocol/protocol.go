@@ -69,15 +69,112 @@ type Hello struct {
 	// Emojis 是能直接写进聊天文字、由网站显示成图片的表情，例如 [doge]。常用的排在前面。
 	// 只登记所有人都能使用的，不要包含用户私有的表情。
 	Emojis []string `json:"emojis,omitempty"`
+	// Reactions 是聊天室里可用于给消息点表情回应的符号或名称，例如 👍、❤️、[doge]。
+	// 为空表示网站不支持机器人对消息点回应。
+	Reactions []string `json:"reactions,omitempty"`
 	// LinkURL 是绑定其他平台账号的页面，可以是以 / 开头的站内路径。MofuBot 会加上参数 channel，见 LinkChannel。
 	LinkURL string `json:"link_url,omitempty"`
+	// ChatCommands 是网站自行处理的斜杠命令（不经对话模型，直接以 Call 投递给网站）。
+	// 命中后调用名为 SiteCommandPrefix + Name，参数为 {"args":"..."}，并附带 Asker。
+	ChatCommands []SiteCommand `json:"chat_commands,omitempty"`
 }
 
-// 表情登记的上限。
+// 网站自定义命令、守护任务与表情登记的上限。
 const (
-	MaxEmojis     = 1000
-	MaxEmojiBytes = 100
+	MaxEmojis               = 1000
+	MaxReactions            = 64
+	MaxEmojiBytes           = 100
+	MaxSiteCommands         = 32
+	SiteCommandPrefix       = "cmd_"
+	TaskExecuteFunction     = "task_execute"
+	ChatEventMemberMuted    = "member.muted"
+	ChatEventMemberKicked   = "member.kicked"
+	ChatTaskTriggerOnMuted  = "on_muted"
+	ChatTaskTriggerOnKicked = "on_kicked"
+	ChatTaskActionUnmute    = "unmute"
+	ChatTaskActionInvite    = "invite"
+	MaxChatTasksPerUser     = 50
 )
+
+// ChatEvent 是网站上报的聊天室成员治理事件，用于触发匹配的自动守护任务。
+type ChatEvent struct {
+	EventID      string    `json:"event_id"`
+	Type         string    `json:"type"`
+	RoomID       string    `json:"room_id"`
+	RoomName     string    `json:"room_name,omitempty"`
+	TargetUserID string    `json:"target_user_id"`
+	TargetName   string    `json:"target_name,omitempty"`
+	ActorUserID  string    `json:"actor_user_id,omitempty"`
+	Muted        bool      `json:"muted,omitempty"`
+	Reason       string    `json:"reason,omitempty"`
+	OccurredAt   time.Time `json:"occurred_at,omitempty"`
+}
+
+// ChatTask 是用户在聊天室里预设的一条自动守护任务。
+type ChatTask struct {
+	ID            string    `json:"id"`
+	CreatorUserID string    `json:"creator_user_id"`
+	DMRoomID      string    `json:"dm_room_id"`
+	RoomID        string    `json:"room_id"`
+	RoomName      string    `json:"room_name,omitempty"`
+	Peer          string    `json:"peer,omitempty"`
+	TargetUserID  string    `json:"target_user_id"`
+	TargetName    string    `json:"target_name,omitempty"`
+	Triggers      []string  `json:"triggers"`
+	Enabled       bool      `json:"enabled"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+// ChatTaskCreate 是创建或更新自动守护任务的请求。
+type ChatTaskCreate struct {
+	CreatorUserID string   `json:"creator_user_id"`
+	DMRoomID      string   `json:"dm_room_id"`
+	RoomID        string   `json:"room_id"`
+	RoomName      string   `json:"room_name,omitempty"`
+	Peer          string   `json:"peer,omitempty"`
+	TargetUserID  string   `json:"target_user_id"`
+	TargetName    string   `json:"target_name,omitempty"`
+	Triggers      []string `json:"triggers"`
+}
+
+// ChatTaskList 返回某个用户创建的自动守护任务列表。
+type ChatTaskList struct {
+	Tasks []ChatTask `json:"tasks"`
+}
+
+// ChatTaskUser 用于切换或删除任务时携带操作人编号。
+type ChatTaskUser struct {
+	UserID string `json:"user_id"`
+}
+
+// TaskExecuteArgs 是自动守护任务触发时派发给网站 task_execute 调用的参数。
+type TaskExecuteArgs struct {
+	TaskID         string `json:"task_id"`
+	RoomID         string `json:"room_id"`
+	RoomName       string `json:"room_name,omitempty"`
+	Action         string `json:"action"`
+	TargetUserID   string `json:"target_user_id"`
+	TargetName     string `json:"target_name,omitempty"`
+	CreatorUserID  string `json:"creator_user_id"`
+	TriggerEventID string `json:"trigger_event_id"`
+}
+
+// SiteCommand 是网站声明并自行处理的一条斜杠命令，不经对话模型直接派发给网站。
+type SiteCommand struct {
+	// Name 命令名，不含前导斜杠，1-32 字节且不含空白。
+	Name string `json:"name"`
+	// Aliases 同样能触发该命令的其他写法，例如中文名。
+	Aliases     []string          `json:"aliases,omitempty"`
+	Description string            `json:"description"`
+	Locales     map[string]string `json:"locales,omitempty"`
+	// DirectOnly 为真时只在私聊中列出和响应。
+	DirectOnly bool `json:"direct_only,omitempty"`
+	// Admin 为真时只向网站管理员展示和响应。
+	Admin bool `json:"admin,omitempty"`
+	// RequiresMention 在群聊中是否需要同时 @ MofuBot；私聊中不需要。
+	RequiresMention bool `json:"requires_mention,omitempty"`
+}
 
 // CardKind 是一类可以用卡片分享的内容。
 type CardKind struct {
@@ -949,6 +1046,8 @@ type ChatOutgoing struct {
 	File *ChatFile `json:"file,omitempty"`
 	// Card 是要分享的内容，单独成一条消息。
 	Card *ChatCard `json:"card,omitempty"`
+	// Reaction 是对某条聊天消息添加或取消的表情回应，单独成一条事件。
+	Reaction *ChatReaction `json:"reaction,omitempty"`
 	// Process 是这条发言的生成过程，只发给 Hello.ChatProcess 为真的网站。
 	// 有它时，同一个 ID 会发来多次，每次都是完整的内容，后面的替换前面的，直到 State 为 done 或 stopped。
 	Process *ChatProcess `json:"process,omitempty"`
@@ -1046,6 +1145,29 @@ type Source struct {
 type ChatCard struct {
 	Type string `json:"type"`
 	ID   string `json:"id"`
+}
+
+// ChatReaction 表示对一条聊天消息添加或取消表情回应。
+type ChatReaction struct {
+	MessageID string `json:"message_id"`
+	// Emoji 是要添加或取消的表情符号或名称（来自 Hello.Reactions）。
+	Emoji string `json:"emoji"`
+	// Remove 为真时表示取消这个回应。
+	Remove bool `json:"remove,omitempty"`
+}
+
+// ChatReactionEvent 是网站上报的一条消息回应变化，例如有人给 MofuBot 的消息点了表情。
+type ChatReactionEvent struct {
+	EventID     string    `json:"event_id,omitempty"`
+	RoomID      string    `json:"room_id"`
+	RoomName    string    `json:"room_name,omitempty"`
+	MessageID   string    `json:"message_id"`
+	MessageText string    `json:"message_text,omitempty"`
+	Emoji       string    `json:"emoji"`
+	ActorUserID string    `json:"actor_user_id"`
+	ActorName   string    `json:"actor_name,omitempty"`
+	Removed     bool      `json:"removed,omitempty"`
+	OccurredAt  time.Time `json:"occurred_at,omitempty"`
 }
 
 // Error 是协议统一的错误结构。

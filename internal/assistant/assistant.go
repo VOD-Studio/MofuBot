@@ -366,10 +366,11 @@ type run struct {
 	tried []string
 	// called 表示对方在叫它，只用在聊天室里。
 	called bool
-	// checked 表示已经核对过对方要的事，owed 是核对后仍可能没有做的工具，cards 是要分享的卡片。
-	checked bool
-	owed    string
-	cards   []protocol.ChatCard
+	// checked 表示已经核对过对方要的事，owed 是核对后仍可能没有做的工具，cards 是要分享的卡片，reactions 是要点的表情回应。
+	checked   bool
+	owed      string
+	cards     []protocol.ChatCard
+	reactions []protocol.ChatReaction
 	// paths 是见过的站内路径与它们的完整地址，made 是刚发布的内容的地址。
 	paths map[string]string
 	made  string

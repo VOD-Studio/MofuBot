@@ -31,8 +31,74 @@ export interface SiteInfo {
 	rooms?: boolean;
 	/** 能直接写进聊天文字的公开表情，例如 `[doge]`，常用的排在前面 */
 	emojis?: string[];
+	/** 聊天室里可用于给消息点表情回应的符号或名称，例如 `👍`、`❤️`、`[doge]` */
+	reactions?: string[];
 	/** 绑定其他平台账号的页面，可以是以 / 开头的站内路径。MofuBot 会加上参数 `channel`，见 {@link LinkChannel} */
 	link_url?: string;
+	/** 网站自行处理的斜杠命令，命中后不经模型直接以 Call（函数名 `cmd_` + name）派发给网站 */
+	chat_commands?: SiteCommand[];
+}
+
+export interface SiteCommand {
+	name: string;
+	aliases?: string[];
+	description: string;
+	locales?: Record<string, string>;
+	direct_only?: boolean;
+	admin?: boolean;
+	requires_mention?: boolean;
+}
+
+export const TASK_EXECUTE_FUNCTION = "task_execute";
+
+export interface ChatEvent {
+	event_id: string;
+	type: "member.muted" | "member.kicked";
+	room_id: string;
+	room_name?: string;
+	target_user_id: string;
+	target_name?: string;
+	actor_user_id?: string;
+	muted?: boolean;
+	reason?: string;
+	occurred_at?: string;
+}
+
+export interface ChatTask {
+	id: string;
+	creator_user_id: string;
+	dm_room_id: string;
+	room_id: string;
+	room_name?: string;
+	peer?: string;
+	target_user_id: string;
+	target_name?: string;
+	triggers: ("on_muted" | "on_kicked")[];
+	enabled: boolean;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface ChatTaskCreate {
+	creator_user_id: string;
+	dm_room_id: string;
+	room_id: string;
+	room_name?: string;
+	peer?: string;
+	target_user_id: string;
+	target_name?: string;
+	triggers: ("on_muted" | "on_kicked")[];
+}
+
+export interface TaskExecuteArgs {
+	task_id: string;
+	room_id: string;
+	room_name?: string;
+	action: "unmute" | "invite";
+	target_user_id: string;
+	target_name?: string;
+	creator_user_id: string;
+	trigger_event_id: string;
 }
 
 /** 网站已经上线的一个版本，会原样发到群里，只写所有人都能看的内容 */
@@ -234,8 +300,29 @@ export interface ChatOutgoing {
 	file?: ChatFile;
 	/** 要分享的内容，type 来自登记的 cards */
 	card?: { type: string; id: string };
+	/** 对某条聊天消息添加或取消的表情回应，单独成一条事件 */
+	reaction?: ChatReaction;
 	/** 有它时同一个 id 会发来多次，每次都是完整内容，直到 state 为 done 或 stopped */
 	process?: ChatProcess;
+}
+
+export interface ChatReaction {
+	message_id: string;
+	emoji: string;
+	remove?: boolean;
+}
+
+export interface ChatReactionEvent {
+	event_id?: string;
+	room_id: string;
+	room_name?: string;
+	message_id: string;
+	message_text?: string;
+	emoji: string;
+	actor_user_id: string;
+	actor_name?: string;
+	removed?: boolean;
+	occurred_at?: string;
 }
 
 export interface ChatProcess {
