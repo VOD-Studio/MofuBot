@@ -74,6 +74,7 @@ type CardData struct {
 	Summary string `json:"summary,omitempty"`
 	Action  string `json:"action,omitempty"`
 	Path    string `json:"path,omitempty"`
+	Icon    string `json:"icon,omitempty"`
 }
 
 // withoutThoughts 返回用来保存的副本：思考只在回答时展示，内容不写入历史。
