@@ -20,7 +20,8 @@ import { TONES, type Tone } from "#admin/shared/ui/tone.ts";
 const PINNED = 3;
 const ROWS: Tone[] = ["sky", "lemon", "mint", "pink", "lilac", "peach"];
 
-const save = (edit: (now: Shelf) => Partial<Shelf>) => amend<Shelf>(SHELF, (now) => ({ ...now, ...edit(now) }));
+const save = (edit: (now: Shelf) => Partial<Shelf>) =>
+	amend<Shelf>(SHELF, (now) => ({ ...now, ...edit(now) }), { cacheResponse: true });
 
 /** 插件带来的应用都收在这里，常用的再固定到侧栏 */
 export function AppsPage() {

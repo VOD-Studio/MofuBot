@@ -17,6 +17,7 @@ import (
 )
 
 func (s *Server) pluginRoutes() {
+	s.pluginUploadRoutes()
 	s.admin("GET /v1/admin/plugins", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, r, map[string]any{"plugins": s.Plugins.List()}, nil)
 	})

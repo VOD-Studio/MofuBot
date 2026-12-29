@@ -3,15 +3,19 @@ import { useCallback } from "react";
 import { servedIn, useLanguage } from "../i18n/i18n.ts";
 import { report } from "../ui/feedback.tsx";
 import { api } from "./client.ts";
+import { matchesQueryPath, relatedPaths } from "./scope.ts";
 
 export const queryClient = new QueryClient({
 	queryCache: new QueryCache({ onError: (error, { meta }) => meta?.quiet || report(error) }),
 	defaultOptions: {
 		queries: {
-			// 悬停预读、点击和页面显示会接连读取同一份数据，只请求一次。
-			staleTime: 5_000,
-			// 离开半小时内再回来，先显示上次的内容，再换成新读到的。
+			// 悬停预读、切页和刚保存后的窗口期内复用缓存，避免短时间反复重拉同一接口。
+			staleTime: 30_000,
+			// 离开半小时内再回来，先显示上次的内容，再按需更新。
 			gcTime: 30 * 60_000,
+			// 后台管理页不在切回浏览器标签时批量重拉全部接口，减少无谓请求。
+			refetchOnWindowFocus: false,
+			refetchIntervalInBackground: false,
 			// 只有连不上时才重试，服务端已经回答的错误重试没有意义。
 			retry: (count, error) => error instanceof TypeError && count < 2,
 		},
@@ -48,9 +52,18 @@ export const prepare = (paths: string[]) =>
 		}),
 	);
 
-/** 重新读取正在显示的数据，其余的留到下次显示时再读。给出 paths 时只读这几份 */
+/** 重新读取正在显示的数据，其余的留到下次显示时再读。给出 paths 时只刷新命中的路径及其子路径 */
 export const refresh = (...paths: string[]) =>
-	queryClient.invalidateQueries(paths.length > 0 ? { predicate: ({ queryKey }) => paths.includes(String(queryKey[0])) } : {});
+	queryClient.invalidateQueries(
+		paths.length > 0
+			? {
+					predicate: ({ queryKey }) => {
+						const key = String(queryKey[0] ?? "");
+						return paths.some((target) => matchesQueryPath(key, target));
+					},
+				}
+			: {},
+	);
 
 /** 换了一批数据，例如导入之后：旧的内容不再显示 */
 export const reset = () => {
@@ -60,19 +73,27 @@ export const reset = () => {
 
 let last: Promise<unknown> = Promise.resolve();
 /**
- * 依次执行：每次先读取 path 的当前值，改一处，再整份保存到 to，省略时存回原处
- * cacheResponse 用于读取和保存接口的返回形状一致时，直接使用保存结果
+ * 依次执行：优先复用缓存中的当前值，改一处，再保存到 to（省略时存回原处）。
+ * cacheResponse 为真时直接用写入接口返回的新快照更新缓存，不再触发无关接口的重拉。
  */
-export function amend<T>(path: string, edit: (now: T) => unknown, target: string | { to?: string; cacheResponse: true } = path) {
+export function amend<T>(
+	path: string,
+	edit: (now: T) => unknown,
+	target: string | { to?: string; cacheResponse: true; also?: string[] } = path,
+) {
 	const run = async () => {
-		const body = edit(await api<T>("GET", path));
+		const cached = queryClient.getQueryData<T>([path]);
+		const current = cached !== undefined ? cached : await api<T>("GET", path);
+		const body = edit(current);
 		if (typeof target === "string") return change("PUT", target, body);
 		// 写入接口回送的完整数据直接覆盖旧缓存，包括服务端规范化过的值。
 		const result = await api<T>("PUT", target.to ?? path, body);
 		const queryKey = [path];
 		await queryClient.cancelQueries({ queryKey, exact: true });
 		queryClient.setQueryData(queryKey, result);
-		await queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== path });
+		if (target.also && target.also.length > 0) {
+			void refresh(...target.also);
+		}
 		return result;
 	};
 	const next = last.then(run, run);
@@ -80,9 +101,19 @@ export function amend<T>(path: string, edit: (now: T) => unknown, target: string
 	return next;
 }
 
-/** 修改后台数据，随后刷新页面上的内容 */
-export async function change<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown) {
+/** 修改后台数据，随后仅按写路径刷新受影响的缓存（未知路径兜底全量刷新）。 */
+export async function change<T>(
+	method: "POST" | "PUT" | "PATCH" | "DELETE",
+	path: string,
+	body?: unknown,
+	invalidate?: string[],
+) {
 	const result = await api<T>(method, path, body);
-	await refresh();
+	const targets = invalidate ?? relatedPaths(path);
+	if (targets === null) {
+		await refresh();
+	} else if (targets.length > 0) {
+		await refresh(...targets);
+	}
 	return result;
 }

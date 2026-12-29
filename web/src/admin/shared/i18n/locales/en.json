@@ -2786,6 +2786,26 @@
 		"主题里没有 {0} 这个选项": "The theme has no option {0}",
 		"自定义 CSS 太长了": "The custom CSS is too long",
 		"后台外观无效": "The admin look isn't valid",
-		"选项无法识别": "The options can't be read"
+		"选项无法识别": "The options can't be read",
+		"reactions 最多 {0} 个，每个 1-{1} 字节且不含空白": "Up to {0} reactions are allowed, each 1-{1} bytes with no whitespace",
+		"chat_commands 最多 {0} 条": "Up to {0} chat commands are allowed",
+		"chat_commands 中命令 {0} 无效或重复": "Chat command {0} is invalid or duplicated",
+		"chat_commands 中别名 {0} 无效": "Chat command alias {0} is invalid",
+		"安装包大小超过上限（最大 {0} 字节）": "Package size exceeds the limit (max {0} bytes)",
+		"分片偏移量无效": "Invalid chunk offset",
+		"分片偏移量不连续（期望 {0}，收到 {1}）": "Chunk offset isn't contiguous (expected {0}, got {1})",
+		"安装包超过大小上限（最大 {0} 字节）": "Package exceeds the size limit (max {0} bytes)",
+		"安装包尚未上传完整（已收 {0} / 期望 {1} 字节）": "Package upload is incomplete (received {0} of {1} bytes)",
+		"room_id 和 message_id 必须为 1-200 字节": "room_id and message_id must be 1-200 bytes",
+		"emoji 和 actor_user_id 必填": "emoji and actor_user_id are required",
+		"请提供要回应的消息序号": "Specify the message number to react to",
+		"不支持的触发条件 {0}": "Unsupported trigger {0}",
+		"至少需要一个触发条件": "At least one trigger is required",
+		"user_id 不能为空": "user_id can't be empty",
+		"creator_user_id、dm_room_id、room_id 和 target_user_id 必填": "creator_user_id, dm_room_id, room_id, and target_user_id are required",
+		"每位用户最多保留 {0} 条守护任务": "Each user can keep up to {0} guard tasks",
+		"user_id 和 task_id 必填": "user_id and task_id are required",
+		"event_id、room_id 和 target_user_id 必填": "event_id, room_id, and target_user_id are required",
+		"不支持的事件类型 {0}": "Unsupported event type {0}"
 	}
 }

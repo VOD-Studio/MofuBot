@@ -6,9 +6,16 @@ export const token = {
 	set: (value: string) => (value ? sessionStorage.setItem(TOKEN, value) : sessionStorage.removeItem(TOKEN)),
 };
 
-export class Unauthorized extends Error {}
+export class HttpError extends Error {
+	readonly status: number;
+	constructor(message = "", status = 0) {
+		super(message);
+		this.status = status;
+	}
+}
+export class Unauthorized extends HttpError {}
 /** 插件停了，或者没有在时限内答复 */
-export class Silent extends Error {}
+export class Silent extends HttpError {}
 
 async function fetchFile(path: string) {
 	const response = await fetch(`../v1/admin/${path}`, { headers: { authorization: `Bearer ${token.get()}` } });
@@ -65,8 +72,8 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
 	const data = await response.json().catch(() => null);
 	if (response.ok) return data as T;
 	const message = data?.error?.message ?? `请求失败（${response.status}）`;
-	const Kind = response.status === 401 ? Unauthorized : data?.error?.code === "plugin_silent" ? Silent : Error;
-	throw new Kind(message);
+	const Kind = response.status === 401 ? Unauthorized : data?.error?.code === "plugin_silent" ? Silent : HttpError;
+	throw new Kind(message, response.status);
 }
 
 const WAITING = "#login=wait";

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { channelList } from "#admin/entities/plugin/lib/channels.ts";
 import type { Offer, Package, Plugin } from "#admin/entities/plugin/model/types.ts";
-import { api } from "#admin/shared/api/client.ts";
-import { change } from "#admin/shared/api/query.ts";
+import { api, HttpError } from "#admin/shared/api/client.ts";
+import { change, queryClient, read } from "#admin/shared/api/query.ts";
 import { useLanguage } from "#admin/shared/i18n/i18n.ts";
 import { ButtonLink } from "#admin/shared/ui/button.tsx";
 import { toast } from "#admin/shared/ui/feedback.tsx";
@@ -19,11 +19,50 @@ export type Wanted = { offer: Offer; version: string } | File;
 interface Checked {
 	wanted: Wanted;
 	pack: Package;
+	/** 已分片暂存在服务端的上传会话编号，确认安装时直接复用，无需二次上传大包 */
+	uploadId?: string;
 	/** 已经给了的可选权限 */
 	granted: string[];
 	/** 后台自己的版本 */
 	mofubot: string;
 	auto: boolean;
+}
+
+const UPLOAD_CHUNK_FALLBACK = 2 * 1024 * 1024;
+
+async function uploadAndCheck(file: File): Promise<{ pack: Package; uploadId?: string }> {
+	let session: { id: string; chunk_size: number };
+	try {
+		session = await api<{ id: string; chunk_size: number }>("POST", "plugins/uploads", { size: file.size });
+	} catch (error) {
+		if (error instanceof HttpError && error.status === 404) {
+			return { pack: await api<Package>("POST", "plugins?check=1", file) };
+		}
+		throw error;
+	}
+	const chunkSize = session.chunk_size > 0 ? session.chunk_size : UPLOAD_CHUNK_FALLBACK;
+	try {
+		for (let offset = 0; offset < file.size; offset += chunkSize) {
+			const slice = file.slice(offset, Math.min(offset + chunkSize, file.size));
+			let lastError: unknown;
+			for (let attempt = 0; attempt < 3; attempt++) {
+				try {
+					await api("PUT", `plugins/uploads/${session.id}?offset=${offset}`, slice);
+					lastError = undefined;
+					break;
+				} catch (error) {
+					lastError = error;
+					if (error instanceof HttpError && error.status >= 400 && error.status < 500) throw error;
+				}
+			}
+			if (lastError) throw lastError;
+		}
+		const pack = await api<Package>("POST", `plugins/uploads/${session.id}/check`);
+		return { pack, uploadId: session.id };
+	} catch (error) {
+		void api("DELETE", `plugins/uploads/${session.id}`).catch(() => undefined);
+		throw error;
+	}
 }
 
 /**
@@ -33,29 +72,45 @@ interface Checked {
 export function useInstall(onInstalled?: (plugin: Plugin) => void) {
 	const [checked, setChecked] = useState<Checked>();
 	const install = async (wanted: Wanted) => {
-		const body = wanted instanceof File ? wanted : { source: wanted.offer.source, id: wanted.offer.id, version: wanted.version };
-		const [pack, { plugins }, { version }] = await Promise.all([
-			api<Package>("POST", wanted instanceof File ? "plugins?check=1" : "market/check", body),
-			api<{ plugins: Plugin[] }>("GET", "plugins"),
-			api<{ version: string }>("GET", "status"),
+		const [{ pack, uploadId }, { plugins }, { version }] = await Promise.all([
+			wanted instanceof File
+				? uploadAndCheck(wanted)
+				: api<Package>("POST", "market/check", {
+						source: wanted.offer.source,
+						id: wanted.offer.id,
+						version: wanted.version,
+					}).then((pack) => ({ pack, uploadId: undefined })),
+			queryClient.ensureQueryData(read<{ plugins: Plugin[] }>("plugins")),
+			queryClient.ensureQueryData(read<{ version: string }>("status")),
 		]);
 		const now = plugins.find((p) => p.manifest.id === pack.manifest.id);
 		setChecked({
 			wanted,
 			pack,
+			uploadId,
 			granted: now?.settings.granted ?? [],
 			mofubot: version,
 			auto: now?.settings.auto_update ?? false,
 		});
 	};
+	const close = () => {
+		const id = checked?.uploadId;
+		setChecked(undefined);
+		if (id) {
+			void api("DELETE", `plugins/uploads/${id}`).catch(() => undefined);
+		}
+	};
 	const dialog = checked && (
 		<Consent
 			{...checked}
-			onClose={() => setChecked(undefined)}
+			onClose={close}
 			onOther={async (version) => {
 				if (!(checked.wanted instanceof File)) await install({ ...checked.wanted, version });
 			}}
-			onInstalled={onInstalled}
+			onInstalled={(plugin) => {
+				setChecked(undefined);
+				onInstalled?.(plugin);
+			}}
 		/>
 	);
 	return [install, dialog] as const;
@@ -67,6 +122,7 @@ const older = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true
 function Consent({
 	wanted,
 	pack,
+	uploadId,
 	granted: had,
 	mofubot,
 	auto,
@@ -87,11 +143,13 @@ function Consent({
 	const agree = async (restore = false) => {
 		const plugin = await (offer
 			? change<Plugin>("POST", "market/install", { source: offer.source, id: offer.id, version, restore, granted })
-			: change<Plugin>(
-					"POST",
-					`plugins?${new URLSearchParams({ restore: restore ? "1" : "", granted: granted.join() })}`,
-					wanted,
-				));
+			: uploadId
+				? change<Plugin>("POST", `plugins/uploads/${uploadId}/install`, { restore, granted })
+				: change<Plugin>(
+						"POST",
+						`plugins?${new URLSearchParams({ restore: restore ? "1" : "", granted: granted.join() })}`,
+						wanted,
+					));
 		toast(installed ? `${name} 换成 ${version} 了` : `已安装 ${name} ${version}`);
 		onInstalled?.(plugin);
 	};

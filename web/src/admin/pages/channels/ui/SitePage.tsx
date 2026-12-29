@@ -26,7 +26,7 @@ const TABS: Record<TabId, { label: string; Tab: ComponentType<{ base: string; si
 
 export function SitePage() {
 	const { site: id, tab: chosen } = useParams({ from: "/channels/site/$site/{-$tab}" });
-	const { sites } = useData<{ sites: Site[] }>("sites", () => 10_000);
+	const { sites } = useData<{ sites: Site[] }>("sites", () => 30_000);
 	const site = sites.find((s) => s.id === id);
 	const wanted = tabOf(chosen);
 	if (!site) return <Navigate to="/channels" replace />;
