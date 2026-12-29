@@ -102,6 +102,12 @@ func validateManifest(m *plugin.Manifest) error {
 	if len(m.Previews) > maxPreviews {
 		return fmt.Errorf("%w: 最多带 %d 张预览图", ErrInvalid, maxPreviews)
 	}
+	for _, ch := range m.Channels {
+		ch = strings.TrimSpace(ch)
+		if ch != "*" && !idPattern.MatchString(ch) {
+			return fmt.Errorf("%w: 支持的渠道名称不合法：%q", ErrInvalid, ch)
+		}
+	}
 	return validateUI(m)
 }
 

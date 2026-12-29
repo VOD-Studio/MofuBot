@@ -12,6 +12,7 @@ export interface Services {
 	toast(text: string, danger: boolean): void;
 	ask(question: { title: string; text: string; label: string; danger: boolean }): Promise<boolean>;
 	resize(height: number): void;
+	ready?(): void;
 }
 
 /** 一条请求最多多大，与服务端相同 */
@@ -61,6 +62,9 @@ function perform(services: Services, { method, params }: Request): unknown {
 		case "resize":
 			if (typeof p.height !== "number" || !Number.isFinite(p.height)) throw new Denied("height 要是数字");
 			return services.resize(p.height);
+		case "ready":
+			services.ready?.();
+			return null;
 		default:
 			throw new Denied("没有这个方法", "unknown_method");
 	}

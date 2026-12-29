@@ -87,6 +87,8 @@ export interface Described {
 	previews?: Preview[];
 	/** 没有这一项的是在有权限说明之前写的 */
 	permissions?: Permission[];
+	/** 支持的渠道列表，如 site、telegram、qq 等，缺省或包含 "*" 表示全渠道通用 */
+	channels?: string[];
 }
 export interface Manifest extends Described {
 	version: string;

@@ -143,9 +143,11 @@ export function Frame({ host, plugin, ui, lang, title, route, go, context, fill,
 				toast: (text, danger) => toast(text, danger),
 				ask: ({ danger, ...question }) => ask(question, danger),
 				resize: (to) => setHeight(Math.min(HEIGHTS.most, Math.max(HEIGHTS.least, Math.ceil(to)))),
+				ready: () => setReady(true),
 			});
 			frame.current.contentWindow?.postMessage({ type: WELCOME, state: now.current.state() }, "*", [channel.port2]);
-			setReady(true);
+			// 兜底延时：旧插件没有调用 host.ready() 时也能平滑展示
+			setTimeout(() => setReady(true), 250);
 		};
 		addEventListener("message", greet);
 		return () => {
@@ -184,11 +186,16 @@ export function Frame({ host, plugin, ui, lang, title, route, go, context, fill,
 					/>
 				</div>
 			) : (
-				!ready && (
-					<div className="absolute inset-0 p-4" style={{ paddingTop: lead.height + 16 }}>
-						<Loading rows={3} />
-					</div>
-				)
+				<div
+					aria-hidden={ready}
+					className={cn(
+						"absolute inset-0 p-4 transition-opacity duration-300",
+						ready ? "pointer-events-none opacity-0" : "opacity-100",
+					)}
+					style={{ paddingTop: lead.height + 16 }}
+				>
+					<Loading rows={3} />
+				</div>
 			)}
 			{src && !failure && (
 				<iframe
@@ -198,7 +205,7 @@ export function Frame({ host, plugin, ui, lang, title, route, go, context, fill,
 					sandbox="allow-scripts allow-forms allow-downloads"
 					referrerPolicy="no-referrer"
 					// 没有接通也显示出来，里面可能写着原因
-					onLoad={() => setTimeout(() => setReady(true), 3000)}
+					onLoad={() => setTimeout(() => setReady(true), 1500)}
 					className={cn("size-full grow border-0 transition-opacity duration-300", !ready && "opacity-0")}
 				/>
 			)}

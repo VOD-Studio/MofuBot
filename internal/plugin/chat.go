@@ -189,6 +189,10 @@ func (m *Manager) Pressed(ctx context.Context, p plugin.PressParams) plugin.Pres
 
 // reaches 判断插件在聊天室所在的渠道开没开，不看具体是哪个聊天室。由调用方持有 mu。
 func (m *Manager) reaches(i *instance, r plugin.RoomRef) bool {
+	ch, _ := m.channelAndPlatform(roomScope(r))
+	if !supportsChannel(i.manifest.Channels, ch) {
+		return false
+	}
 	return (len(i.settings.Sites) == 0 || slices.Contains(i.settings.Sites, r.SiteID)) && !m.off[assistant.PlaceOf(r.SiteID, r.RoomID)][i.manifest.ID]
 }
 

@@ -1,0 +1,313 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"$id": "https://mofubot.com/schemas/plugin.json",
+	"title": "MofuBot Plugin Manifest",
+	"description": "JSON Schema for MofuBot plugin.json manifest file",
+	"type": "object",
+	"required": ["id", "name", "version", "protocol", "command"],
+	"properties": {
+		"$schema": {
+			"type": "string",
+			"description": "JSON Schema URI"
+		},
+		"id": {
+			"type": "string",
+			"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+			"description": "Unique identifier for the plugin (lowercase letters, digits, hyphen, underscore; 1-64 chars)"
+		},
+		"name": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 100,
+			"description": "English display name of the plugin"
+		},
+		"version": {
+			"type": "string",
+			"description": "Plugin version formatted as SemVer (e.g. 1.0.0)"
+		},
+		"protocol": {
+			"type": "integer",
+			"minimum": 1,
+			"description": "MofuBot plugin communication protocol version (currently 1)"
+		},
+		"description": {
+			"type": "string",
+			"maxLength": 500,
+			"description": "Brief English description of what the plugin does"
+		},
+		"author": {
+			"type": "string",
+			"description": "Plugin author name or organization"
+		},
+		"homepage": {
+			"type": "string",
+			"format": "uri",
+			"description": "Project homepage or repository URL"
+		},
+		"icon": {
+			"type": "string",
+			"description": "Icon name from MofuBot admin icon library"
+		},
+		"min_mofubot": {
+			"type": "string",
+			"description": "Minimum MofuBot version required to run this plugin (e.g. 0.2.30)"
+		},
+		"channels": {
+			"type": "array",
+			"items": {
+				"type": "string",
+				"pattern": "^(\\*|[a-z0-9][a-z0-9_-]*)$"
+			},
+			"description": "Supported channel kinds (e.g. ['site', 'telegram', 'qq', 'weixin', 'api', '*']). Defaults to all channels if omitted or contains '*'"
+		},
+		"network": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			},
+			"description": "List of external domain names the plugin will contact over the network (empty array if offline)"
+		},
+		"requires": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			},
+			"description": "Required platform capabilities, e.g. 'storage/1', 'ui.tree/1', 'ui.app/1'"
+		},
+		"command": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			},
+			"minItems": 1,
+			"description": "Command and arguments to start the plugin process (e.g. ['./plugin'])"
+		},
+		"platforms": {
+			"type": "object",
+			"additionalProperties": {
+				"type": "array",
+				"items": {
+					"type": "string"
+				}
+			},
+			"description": "OS/architecture specific command overrides, e.g. {'linux/arm64': ['./plugin-arm64']}"
+		},
+		"config": {
+			"type": "array",
+			"items": {
+				"$ref": "#/definitions/PluginField"
+			},
+			"description": "Configuration fields configurable by administrators in the admin panel"
+		},
+		"permissions": {
+			"type": "array",
+			"items": {
+				"$ref": "#/definitions/Permission"
+			},
+			"description": "Permissions requested by the plugin (chat.read, chat.moderate, chat.send, notify, storage, etc.)"
+		},
+		"pages": {
+			"type": "array",
+			"items": {
+				"$ref": "#/definitions/PageInfo"
+			},
+			"description": "Custom administrative pages provided by this plugin"
+		},
+		"ui": {
+			"type": "array",
+			"items": {
+				"$ref": "#/definitions/UIInfo"
+			},
+			"description": "User interfaces or interactive views registered by this plugin"
+		},
+		"previews": {
+			"type": "array",
+			"maxItems": 8,
+			"items": {
+				"$ref": "#/definitions/Preview"
+			},
+			"description": "Screenshots or preview images shown in the market listing"
+		},
+		"locales": {
+			"type": "object",
+			"additionalProperties": {
+				"$ref": "#/definitions/LocaleTexts"
+			},
+			"description": "Localized translations (keyed by language code such as 'zh', 'ja')"
+		}
+	},
+	"definitions": {
+		"PluginField": {
+			"type": "object",
+			"required": ["key", "label", "type"],
+			"properties": {
+				"key": {
+					"type": "string",
+					"pattern": "^[a-z0-9_]{1,64}$",
+					"description": "Configuration key name"
+				},
+				"label": {
+					"type": "string",
+					"description": "English field label"
+				},
+				"type": {
+					"type": "string",
+					"enum": ["text", "secret", "number", "boolean", "select"],
+					"description": "Input field type"
+				},
+				"help": {
+					"type": "string",
+					"description": "Tooltip help text shown on hover/question mark"
+				},
+				"note": {
+					"type": "string",
+					"description": "Prominent note text displayed permanently under the field"
+				},
+				"required": {
+					"type": "boolean",
+					"description": "Whether this configuration field is mandatory"
+				},
+				"default": {
+					"type": ["string", "number", "boolean"],
+					"description": "Default value"
+				},
+				"options": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"description": "Options for 'select' field type"
+				},
+				"locales": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "object",
+						"properties": {
+							"label": { "type": "string" },
+							"help": { "type": "string" },
+							"note": { "type": "string" }
+						}
+					}
+				}
+			}
+		},
+		"Permission": {
+			"type": "object",
+			"required": ["id"],
+			"properties": {
+				"id": {
+					"type": "string",
+					"description": "Permission identifier (e.g. chat.read, chat.send, chat.moderate, notify, storage, service.call)"
+				},
+				"reason": {
+					"type": "string",
+					"description": "Explanation why this permission is needed"
+				},
+				"optional": {
+					"type": "boolean",
+					"description": "Whether this permission is optional and can be toggled by admins"
+				},
+				"locales": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "object",
+						"properties": {
+							"reason": { "type": "string" }
+						}
+					}
+				}
+			}
+		},
+		"PageInfo": {
+			"type": "object",
+			"required": ["id", "title"],
+			"properties": {
+				"id": {
+					"type": "string",
+					"description": "Page route identifier"
+				},
+				"title": {
+					"type": "string",
+					"description": "English title of the page"
+				},
+				"icon": {
+					"type": "string",
+					"description": "Icon name from admin icon library"
+				},
+				"locales": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "string"
+					}
+				}
+			}
+		},
+		"UIInfo": {
+			"type": "object",
+			"required": ["id", "title", "at", "audience"],
+			"properties": {
+				"id": {
+					"type": "string",
+					"pattern": "^[a-z0-9_-]{1,64}$",
+					"description": "UI identifier"
+				},
+				"title": {
+					"type": "string",
+					"description": "English title"
+				},
+				"at": {
+					"type": "string",
+					"enum": ["settings", "app", "overview.card", "robot.tab", "chat.toolbar", "message.menu"],
+					"description": "Mount point for the UI"
+				},
+				"audience": {
+					"type": "string",
+					"enum": ["admin", "user", "site", "room"],
+					"description": "Target audience"
+				},
+				"view": {
+					"type": "string",
+					"enum": ["tree", "app"],
+					"default": "tree",
+					"description": "UI renderer: 'tree' for component tree, 'app' for standalone web app"
+				},
+				"entry": {
+					"type": "string",
+					"description": "HTML entry file path for view='app' (e.g. 'web/index.html')"
+				},
+				"icon": {
+					"type": "string",
+					"description": "Icon name from admin icon library"
+				},
+				"locales": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "string"
+					}
+				}
+			}
+		},
+		"Preview": {
+			"type": "object",
+			"required": ["src", "title"],
+			"properties": {
+				"src": { "type": "string" },
+				"title": { "type": "string" },
+				"phone": { "type": "boolean" },
+				"locales": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "string"
+					}
+				}
+			}
+		},
+		"LocaleTexts": {
+			"type": "object",
+			"properties": {
+				"name": { "type": "string" },
+				"description": { "type": "string" }
+			}
+		}
+	}
+}
