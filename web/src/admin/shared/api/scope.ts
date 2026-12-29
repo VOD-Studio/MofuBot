@@ -19,12 +19,17 @@ export function relatedPaths(rawPath: string): string[] | null {
 	// 插件货架（侧栏与概览小组件排列）
 	if (path === "plugin-shelf") return ["plugin-shelf"];
 
-	// 插件安装、启停、重启、设置、卸载、分片上传
+	// 插件分片暂存上传
+	if (path === "plugin-uploads" || path.startsWith("plugin-uploads/")) {
+		return ["plugins", "plugin-shelf", "market"];
+	}
+
+	// 插件安装、启停、重启、设置、卸载
 	if (path === "plugins" || path.startsWith("plugins/")) {
 		const m = /^plugins\/([^/]+)\/pages\/.+/.exec(path);
 		if (m) return [path, "plugins"];
 		const id = /^plugins\/([^/]+)/.exec(path)?.[1];
-		if (id && id !== "uploads") {
+		if (id) {
 			return ["plugins", "plugin-shelf", "market", `plugins/${id}/data`, `plugins/${id}/logs`, `plugins/${id}/diagnostics`];
 		}
 		return ["plugins", "plugin-shelf", "market"];

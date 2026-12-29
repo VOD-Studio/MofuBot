@@ -328,7 +328,6 @@ func (s *Service) HandleMemberEvent(ctx context.Context, current *site.Site, ev 
 	}
 
 	for _, task := range matched {
-		task := task
 		s.wg.Go(func() {
 			s.dispatchGuardTask(current.ID, task, ev, roomLabel, action, eventVerb, actionVerb)
 		})

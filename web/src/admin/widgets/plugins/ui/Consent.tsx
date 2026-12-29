@@ -33,7 +33,7 @@ const UPLOAD_CHUNK_FALLBACK = 2 * 1024 * 1024;
 async function uploadAndCheck(file: File): Promise<{ pack: Package; uploadId?: string }> {
 	let session: { id: string; chunk_size: number };
 	try {
-		session = await api<{ id: string; chunk_size: number }>("POST", "plugins/uploads", { size: file.size });
+		session = await api<{ id: string; chunk_size: number }>("POST", "plugin-uploads", { size: file.size });
 	} catch (error) {
 		if (error instanceof HttpError && error.status === 404) {
 			return { pack: await api<Package>("POST", "plugins?check=1", file) };
@@ -47,7 +47,7 @@ async function uploadAndCheck(file: File): Promise<{ pack: Package; uploadId?: s
 			let lastError: unknown;
 			for (let attempt = 0; attempt < 3; attempt++) {
 				try {
-					await api("PUT", `plugins/uploads/${session.id}?offset=${offset}`, slice);
+					await api("PUT", `plugin-uploads/${session.id}?offset=${offset}`, slice);
 					lastError = undefined;
 					break;
 				} catch (error) {
@@ -57,10 +57,10 @@ async function uploadAndCheck(file: File): Promise<{ pack: Package; uploadId?: s
 			}
 			if (lastError) throw lastError;
 		}
-		const pack = await api<Package>("POST", `plugins/uploads/${session.id}/check`);
+		const pack = await api<Package>("POST", `plugin-uploads/${session.id}/check`);
 		return { pack, uploadId: session.id };
 	} catch (error) {
-		void api("DELETE", `plugins/uploads/${session.id}`).catch(() => undefined);
+		void api("DELETE", `plugin-uploads/${session.id}`).catch(() => undefined);
 		throw error;
 	}
 }
@@ -97,7 +97,7 @@ export function useInstall(onInstalled?: (plugin: Plugin) => void) {
 		const id = checked?.uploadId;
 		setChecked(undefined);
 		if (id) {
-			void api("DELETE", `plugins/uploads/${id}`).catch(() => undefined);
+			void api("DELETE", `plugin-uploads/${id}`).catch(() => undefined);
 		}
 	};
 	const dialog = checked && (
@@ -144,7 +144,7 @@ function Consent({
 		const plugin = await (offer
 			? change<Plugin>("POST", "market/install", { source: offer.source, id: offer.id, version, restore, granted })
 			: uploadId
-				? change<Plugin>("POST", `plugins/uploads/${uploadId}/install`, { restore, granted })
+				? change<Plugin>("POST", `plugin-uploads/${uploadId}/install`, { restore, granted })
 				: change<Plugin>(
 						"POST",
 						`plugins?${new URLSearchParams({ restore: restore ? "1" : "", granted: granted.join() })}`,

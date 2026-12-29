@@ -17,7 +17,7 @@ test("站点子资源写操作精准收敛到对应站点路径", () => {
 
 test("插件上传安装只刷新插件与市场相关查询，不牵连 sites/platforms/status", () => {
 	assert.deepEqual(relatedPaths("plugins?restore=&granted="), ["plugins", "plugin-shelf", "market"]);
-	assert.deepEqual(relatedPaths("plugins/uploads/abc/install"), ["plugins", "plugin-shelf", "market"]);
+	assert.deepEqual(relatedPaths("plugin-uploads/abc/install"), ["plugins", "plugin-shelf", "market"]);
 });
 
 test("matchesQueryPath 正确匹配精确键、子路径与带查询参数键", () => {

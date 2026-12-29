@@ -57,11 +57,11 @@ func TestPluginUploadRoutesHTTPFlow(t *testing.T) {
 		logins:  newLogins(),
 		uploads: newPluginUploadStore(),
 	}
-	srv.pluginUploadRoutes()
+	srv.pluginRoutes()
 	auth := "Bearer secret-admin-token-1234567890"
 
 	// 1. 创建分片上传会话
-	req := httptest.NewRequest(http.MethodPost, "/v1/admin/plugins/uploads", bytes.NewBufferString(`{"size":10}`))
+	req := httptest.NewRequest(http.MethodPost, "/v1/admin/plugin-uploads", bytes.NewBufferString(`{"size":10}`))
 	req.Header.Set("Authorization", auth)
 	rr := httptest.NewRecorder()
 	srv.ServeHTTP(rr, req)
@@ -76,14 +76,21 @@ func TestPluginUploadRoutesHTTPFlow(t *testing.T) {
 		t.Fatalf("unexpected create response: %s", rr.Body.String())
 	}
 
-	// 2. 分两片上传
-	for offset, part := range map[int]string{0: "hello", 5: "world"} {
-		putReq := httptest.NewRequest(http.MethodPut, "/v1/admin/plugins/uploads/"+created.ID+"?offset="+strconv.Itoa(offset), bytes.NewBufferString(part))
+	// 2. 分两片顺序上传
+	chunks := []struct {
+		offset int
+		part   string
+	}{
+		{offset: 0, part: "hello"},
+		{offset: 5, part: "world"},
+	}
+	for _, chunk := range chunks {
+		putReq := httptest.NewRequest(http.MethodPut, "/v1/admin/plugin-uploads/"+created.ID+"?offset="+strconv.Itoa(chunk.offset), bytes.NewBufferString(chunk.part))
 		putReq.Header.Set("Authorization", auth)
 		putRR := httptest.NewRecorder()
 		srv.ServeHTTP(putRR, putReq)
 		if putRR.Code != http.StatusOK {
-			t.Fatalf("chunk offset %d status = %d body = %s", offset, putRR.Code, putRR.Body.String())
+			t.Fatalf("chunk offset %d status = %d body = %s", chunk.offset, putRR.Code, putRR.Body.String())
 		}
 	}
 
@@ -94,7 +101,7 @@ func TestPluginUploadRoutesHTTPFlow(t *testing.T) {
 	}
 
 	// 4. 删除会话清理暂存文件
-	delReq := httptest.NewRequest(http.MethodDelete, "/v1/admin/plugins/uploads/"+created.ID, nil)
+	delReq := httptest.NewRequest(http.MethodDelete, "/v1/admin/plugin-uploads/"+created.ID, nil)
 	delReq.Header.Set("Authorization", auth)
 	delRR := httptest.NewRecorder()
 	srv.ServeHTTP(delRR, delReq)

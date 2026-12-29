@@ -171,7 +171,7 @@ func (u *pluginUploadStore) remove(id string) {
 }
 
 func (s *Server) pluginUploadRoutes() {
-	s.admin("POST /v1/admin/plugins/uploads", func(w http.ResponseWriter, r *http.Request) {
+	s.admin("POST /v1/admin/plugin-uploads", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Size int64 `json:"size"`
 		}
@@ -192,7 +192,7 @@ func (s *Server) pluginUploadRoutes() {
 		})
 	})
 
-	s.admin("PUT /v1/admin/plugins/uploads/{id}", func(w http.ResponseWriter, r *http.Request) {
+	s.admin("PUT /v1/admin/plugin-uploads/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimSpace(r.PathValue("id"))
 		offsetStr := strings.TrimSpace(r.URL.Query().Get("offset"))
 		offset, err := strconv.ParseInt(offsetStr, 10, 64)
@@ -220,7 +220,7 @@ func (s *Server) pluginUploadRoutes() {
 		writeJSON(w, http.StatusOK, map[string]any{"received": received})
 	})
 
-	s.admin("POST /v1/admin/plugins/uploads/{id}/check", func(w http.ResponseWriter, r *http.Request) {
+	s.admin("POST /v1/admin/plugin-uploads/{id}/check", func(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimSpace(r.PathValue("id"))
 		archive, err := s.uploads.readArchive(id)
 		if err != nil {
@@ -235,7 +235,7 @@ func (s *Server) pluginUploadRoutes() {
 		respond(w, r, v, err)
 	})
 
-	s.admin("POST /v1/admin/plugins/uploads/{id}/install", func(w http.ResponseWriter, r *http.Request) {
+	s.admin("POST /v1/admin/plugin-uploads/{id}/install", func(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimSpace(r.PathValue("id"))
 		var consent plugin.Consent
 		if r.Body != nil && r.ContentLength != 0 {
@@ -259,7 +259,7 @@ func (s *Server) pluginUploadRoutes() {
 		respond(w, r, v, err)
 	})
 
-	s.admin("DELETE /v1/admin/plugins/uploads/{id}", func(w http.ResponseWriter, r *http.Request) {
+	s.admin("DELETE /v1/admin/plugin-uploads/{id}", func(w http.ResponseWriter, r *http.Request) {
 		s.uploads.remove(strings.TrimSpace(r.PathValue("id")))
 		w.WriteHeader(http.StatusNoContent)
 	})
