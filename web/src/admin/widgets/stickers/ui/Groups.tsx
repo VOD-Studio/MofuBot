@@ -3,6 +3,8 @@ import type { StickerKit, StickerLibrary } from "#admin/entities/sticker/model/t
 import { amend, change } from "#admin/shared/api/query.ts";
 import { cn } from "#admin/shared/lib/utils.ts";
 import { useSettled } from "#admin/shared/ui/action.ts";
+import { Button } from "#admin/shared/ui/base/button.tsx";
+import { Dialog as BaseDialog, DialogContent, DialogTitle, DialogTrigger } from "#admin/shared/ui/base/dialog.tsx";
 import { Mini } from "#admin/shared/ui/button.tsx";
 import { Dialog } from "#admin/shared/ui/dialog.tsx";
 import { Hint, Problem } from "#admin/shared/ui/display.tsx";
@@ -10,7 +12,43 @@ import { Area, Check, Field, Toggle } from "#admin/shared/ui/field.tsx";
 import { Icon } from "#admin/shared/ui/icon.tsx";
 import { Count } from "#admin/shared/ui/number.tsx";
 import { Card } from "#admin/shared/ui/page.tsx";
+import { Scroll } from "#admin/shared/ui/scroll.tsx";
 import { PRESET_GROUPS } from "../model/presets.ts";
+
+interface GroupFilter {
+	data: StickerLibrary;
+	only: string;
+	onOnly: (id: string) => void;
+}
+
+/** 管理分组不会改变列表高度；点分组名之后回到筛选结果 */
+export function GroupTools({ children, foot, data, only, onOnly }: GroupFilter & { children: ReactNode; foot: ReactNode }) {
+	const [open, setOpen] = useState(false);
+	return (
+		<BaseDialog open={open} onOpenChange={setOpen}>
+			<DialogTrigger asChild>
+				<Button variant="cool" className={cn("px-3 max-sm:px-2 max-sm:text-base", only && "bg-sky-deep")}>
+					分组和套组
+				</Button>
+			</DialogTrigger>
+			<DialogContent aria-describedby={undefined}>
+				<DialogTitle className="px-6 pt-6 pr-18 pb-4">分组和套组</DialogTitle>
+				<Scroll inner="flex flex-col gap-4 px-6 pt-1 pb-5">
+					{children}
+					<Groups
+						data={data}
+						only={only}
+						onOnly={(id) => {
+							onOnly(id);
+							setOpen(false);
+						}}
+					/>
+				</Scroll>
+				<div className="px-6 pt-2 pb-[max(--spacing(6),env(safe-area-inset-bottom))] [&>div]:static">{foot}</div>
+			</DialogContent>
+		</BaseDialog>
+	);
+}
 
 /** 改表情库的设置，只改动 edit 给出的部分 */
 const configure = (edit: (now: StickerLibrary) => Partial<StickerLibrary["settings"]>) =>
@@ -28,7 +66,7 @@ const progressOf = (kit: StickerKit) =>
 	kit.syncing ? (kit.total ? `正在下载 ${kit.done}/${kit.total}` : "正在读取") : kit.error ? "同步失败，稍后自动重试" : "";
 
 /** 表情包组：逐组启用或停用，点名称只看那一组 */
-export function Groups({ data, only, onOnly }: { data: StickerLibrary; only: string; onOnly: (id: string) => void }) {
+function Groups({ data, only, onOnly }: GroupFilter) {
 	const [adding, setAdding] = useState<string | null>(null);
 	const { kits, packs = [], settings, stickers } = data;
 	const inGroup = (id: string) => stickers.filter((s) => s.groups.includes(id));
