@@ -1,7 +1,9 @@
 {
+	"$schema": "../../sdk/plugin/plugin.schema.json",
 	"id": "toolbox",
 	"name": "Toolbox",
 	"version": "1.4.2",
+	"channels": ["*"],
 	"description": "Roll dice, draw fortunes, keep memos, calculate, convert units and pick at random.",
 	"locales": {
 		"zh": {

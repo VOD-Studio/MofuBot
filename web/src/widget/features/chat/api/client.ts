@@ -43,6 +43,15 @@ export interface Action {
 	status: string;
 }
 
+export interface CardData {
+	type: string;
+	id: string;
+	title?: string;
+	summary?: string;
+	action?: string;
+	path?: string;
+}
+
 export interface Extra {
 	sources?: { title: string; url: string }[];
 	actions?: Action[];
@@ -55,6 +64,8 @@ export interface Extra {
 	sticker?: string;
 	/** 表情的作者与主页 */
 	sticker_credit?: { title: string; url: string };
+	/** 卡片内容（互动应用或游戏） */
+	card?: CardData;
 }
 
 export interface StoredMessage {

@@ -140,7 +140,7 @@ function Plugins({
 	const builtin = commands.filter((c) => !c.source);
 	return (
 		<PlacePlugins
-			where={{ site: place.site.id, platform: place.id }}
+			where={{ site: place.site.id, platform: place.id, kind: "telegram" }}
 			help={<p>点开一个，可以挑哪些命令放进输入 / 时的菜单。没放进去的照样能用。</p>}
 			first={
 				<>

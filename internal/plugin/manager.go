@@ -156,6 +156,8 @@ type Manager struct {
 	indexes map[string]index
 	// off 是各个渠道关掉的插件，见 TurnAt。
 	off map[string]map[string]bool
+	// platforms 缓存平台账号对应的种类（如 telegram、qq 等）。
+	platforms map[string]string
 	// shelf 是插件带来的界面怎么摆，见 Arrange。
 	shelf Shelf
 	media *media
@@ -188,7 +190,7 @@ func NewManager(db *store.DB, box *secret.Box, dataDir string, m *models.Service
 		return nil, err
 	}
 	mgr := &Manager{Models: m, Knowledge: k, db: db, box: box, dir: filepath.Join(base, "plugins"), data: filepath.Join(base, "plugin-data"), logs: filepath.Join(base, "plugin-logs"), Data: pluginstore.New(filepath.Join(base, "plugin-store")), calls: map[string]activeCall{}, held: map[string]func(){}, screens: map[string]*screen{}, asking: map[string]int{},
-		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}, off: map[string]map[string]bool{}, media: newMedia(filepath.Join(base, "plugin-media")), fetched: map[string]fetched{}, states: map[stateKey]cachedState{}, breakers: map[string]breaker{}}
+		MarketAge: 5 * time.Minute, items: map[string]*instance{}, streams: map[string]func(llm.Delta){}, indexes: map[string]index{}, off: map[string]map[string]bool{}, platforms: map[string]string{}, media: newMedia(filepath.Join(base, "plugin-media")), fetched: map[string]fetched{}, states: map[stateKey]cachedState{}, breakers: map[string]breaker{}}
 	mgr.startEvents()
 	return mgr, nil
 }
@@ -197,7 +199,7 @@ func NewManager(db *store.DB, box *secret.Box, dataDir string, m *models.Service
 func (m *Manager) Open(ctx context.Context) error {
 	m.change.Lock()
 	defer m.change.Unlock()
-	if err := errors.Join(m.readOff(ctx), m.readShelf(ctx)); err != nil {
+	if err := errors.Join(m.readOff(ctx), m.readShelf(ctx), m.readPlatforms(ctx)); err != nil {
 		return err
 	}
 	entries, err := os.ReadDir(m.dir)

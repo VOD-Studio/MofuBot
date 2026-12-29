@@ -71,3 +71,34 @@ test("还显示着确认卡片的操作：提交途中和没成功时都算，�
 	assert.equal(left(), 0);
 	chat.dispose();
 });
+
+test("默认内嵌在窗口里打开应用，也可在新窗口打开或关闭", async () => {
+	const api = {
+		app: async (path: string) => `https://mofubot.test/app/#to=${path}`,
+	} as unknown as Api;
+	const chat = new Chat(api, hooks(), "site", () => undefined);
+
+	// 默认内嵌打开
+	await chat.openApp("/game/guess", { title: "你画我猜" });
+	assert.deepEqual(chat.state.app, {
+		path: "/game/guess",
+		url: "https://mofubot.test/app/#to=/game/guess",
+		title: "你画我猜",
+	});
+
+	// 关闭应用
+	chat.closeApp();
+	assert.equal(chat.state.app, null);
+
+	// 打开后随重置对话关闭
+	await chat.openApp("/game/blocks", { title: "Mofu消消乐" });
+	assert.deepEqual(chat.state.app, {
+		path: "/game/blocks",
+		url: "https://mofubot.test/app/#to=/game/blocks",
+		title: "Mofu消消乐",
+	});
+	chat.reset();
+	assert.equal(chat.state.app, null);
+
+	chat.dispose();
+});

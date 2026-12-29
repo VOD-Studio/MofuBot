@@ -34,6 +34,12 @@ export interface Message {
 	error?: string;
 }
 
+export interface ActiveApp {
+	path: string;
+	url: string;
+	title?: string;
+}
+
 export interface ChatState {
 	conversationId: string;
 	messages: Message[];
@@ -43,6 +49,8 @@ export interface ChatState {
 	history: Conversation[] | null;
 	/** 正在查看记忆时有值 */
 	memories: Memories | null;
+	/** 正在查看应用时有值 */
+	app: ActiveApp | null;
 	/** 有未读提醒的对话 */
 	unread: string;
 	/** 插件放在这里的，访客没有 */
@@ -80,6 +88,7 @@ export class Chat {
 		signedIn: false,
 		history: null,
 		memories: null,
+		app: null,
 		unread: "",
 		plugins: [],
 	};
@@ -156,7 +165,7 @@ export class Chat {
 		this.#abort.abort();
 		this.#abort = new AbortController();
 		this.#remember("");
-		this.#set({ conversationId: "", messages: [], busy: false, history: null, memories: null });
+		this.#set({ conversationId: "", messages: [], busy: false, history: null, memories: null, app: null });
 	}
 
 	async open(id: string): Promise<boolean> {
@@ -234,17 +243,26 @@ export class Chat {
 		if (screens && JSON.stringify(screens) !== JSON.stringify(this.state.plugins)) this.#set({ plugins: screens });
 	}
 
-	/** 打开应用，浏览器不让开新标签时在本页打开。要在点击的当时调用，等到请求回来再开会被拦下 */
-	async openApp(path: string) {
-		const tab = window.open("", "_blank");
-		try {
-			const url = await this.#api.app(path);
-			if (tab) tab.location.href = url;
-			else location.href = url;
-		} catch (error) {
-			tab?.close();
-			throw error;
+	/** 打开应用。支持内嵌在聊天窗口（Mini-App）或新标签打开 */
+	async openApp(path: string, options?: { newTab?: boolean; title?: string }) {
+		if (options?.newTab) {
+			const tab = window.open("", "_blank");
+			try {
+				const url = await this.#api.app(path);
+				if (tab) tab.location.href = url;
+				else location.href = url;
+			} catch (error) {
+				tab?.close();
+				throw error;
+			}
+			return;
 		}
+		const url = await this.#api.app(path);
+		this.#set({ app: { path, url, title: options?.title } });
+	}
+
+	closeApp() {
+		this.#set({ app: null });
 	}
 
 	/** 执行插件放在窗口里的按钮，message 是点的那条消息。返回要告诉他的话 */
@@ -262,7 +280,7 @@ export class Chat {
 	}
 
 	closeHistory() {
-		this.#set({ history: null, memories: null });
+		this.#set({ history: null, memories: null, app: null });
 	}
 
 	image(path: string) {

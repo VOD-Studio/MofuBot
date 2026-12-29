@@ -51,6 +51,10 @@ func (m *Manager) available(s assistant.Scope) []active {
 
 // usable 判断插件在当前对话里能不能用，由调用方持有 mu。
 func (m *Manager) usable(i *instance, s assistant.Scope) bool {
+	ch, _ := m.channelAndPlatform(s)
+	if !supportsChannel(i.manifest.Channels, ch) {
+		return false
+	}
 	return i.settings.Allows(s) && !m.off[assistant.PlaceOf(s.SiteID, s.RoomID)][i.manifest.ID]
 }
 
@@ -66,9 +70,20 @@ var _ assistant.Advisor = (*Manager)(nil)
 
 // ScopeOf 是交给插件的对话信息。
 func ScopeOf(s assistant.Scope) plugin.Scope {
+	ch := "site"
+	var pf string
+	if rest, ok := strings.CutPrefix(s.RoomID, assistant.ExternalPrefix); ok {
+		account, _, _ := strings.Cut(rest, ":")
+		pf = defaultPlatformKind(account)
+		if pf == "" {
+			pf = "platform"
+		}
+		ch = pf
+	}
 	out := plugin.Scope{
 		SiteID: s.SiteID, ConversationID: s.ConversationID, Owner: s.Owner,
 		Persona: s.Persona.Name, PersonaID: s.Persona.ID,
+		Channel: ch, Platform: pf,
 		Room: s.Room, RoomID: s.RoomID, Direct: s.Direct, Comments: s.Comments,
 		Scene: s.Scene, Text: s.Text, CleanText: cmp.Or(s.CleanText, assistant.CleanText(s.Text)), Lang: s.Lang,
 	}
@@ -84,6 +99,15 @@ func ScopeOf(s assistant.Scope) plugin.Scope {
 	return out
 }
 
+// ScopeOf 为当前对话生成交给插件的 Scope，包含 Channel 和 Platform 信息。
+func (m *Manager) ScopeOf(s assistant.Scope) plugin.Scope {
+	out := ScopeOf(s)
+	ch, pf := m.channelAndPlatform(s)
+	out.Channel = ch
+	out.Platform = pf
+	return out
+}
+
 func (a active) call(ctx context.Context, timeout time.Duration, method string, params, result any) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -96,7 +120,7 @@ func (a active) call(ctx context.Context, timeout time.Duration, method string, 
 // run 执行工具或命令，并把失败转换为可以展示的说明。
 func (a active) run(ctx context.Context, s assistant.Scope, method string, params func(plugin.Scope) any) (string, error) {
 	s = a.manager.source(ctx, a.id, s)
-	who, end := a.manager.beginCall(a.id, ScopeOf(s), s.MoodKey)
+	who, end := a.manager.beginCall(a.id, a.manager.ScopeOf(s), s.MoodKey)
 	defer end()
 	var out plugin.Result
 	err := a.call(ctx, callTimeout, method, params(who), &out)
@@ -212,7 +236,7 @@ func (m *Manager) Commands(_ context.Context, s assistant.Scope) []assistant.Com
 func (m *Manager) hook(ctx context.Context, s *assistant.Scope, name string, call func(a active, who plugin.Scope) error) {
 	for _, a := range m.available(*s) {
 		if slices.Contains(a.caps.Hooks, name) {
-			who, end := m.beginCall(a.id, ScopeOf(*s), s.MoodKey)
+			who, end := m.beginCall(a.id, m.ScopeOf(*s), s.MoodKey)
 			err := call(a, who)
 			end()
 			if err != nil && ctx.Err() == nil {

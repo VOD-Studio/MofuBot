@@ -58,12 +58,14 @@ export interface Host {
 	ask(question: Question): Promise<boolean>;
 	/** 内容有多高。放在别的页面里、高度跟着内容走时才有用 */
 	resize(height: number): void;
+	/** 告诉宿主画面或骨架已渲染好，平滑展示避免白屏闪烁 */
+	ready(): void;
 }
 
 /** 从网页到 MofuBot。没有 id 的不用答复 */
 export interface Request {
 	id?: number;
-	method: "call" | "go" | "open" | "upload" | "toast" | "ask" | "resize";
+	method: "call" | "go" | "open" | "upload" | "toast" | "ask" | "resize" | "ready";
 	params: unknown;
 }
 /** 从 MofuBot 到网页：答复、插件的消息或新的环境 */
@@ -151,5 +153,6 @@ export function attach(port: MessagePort, first: State): Host {
 		toast: (text, tone) => tell("toast", { text, tone }),
 		ask: (question) => request("ask", question),
 		resize: (height) => tell("resize", { height }),
+		ready: () => tell("ready", {}),
 	};
 }

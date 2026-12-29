@@ -1,0 +1,180 @@
+# MofuBot 插件开发与 AI 生成规范指南 (LLM Plugin Guide)
+
+> 本文档面向 AI 编码助手与开发者，提供生成和开发 MofuBot 插件所需的完整技术契约、规范与最佳实践。
+
+---
+
+## 1. 核心架构与设计哲学
+
+MofuBot 插件是由宿主程序拉起的独立子进程（通过标准输入输出执行单连接 JSON-RPC 2.0 通信）。
+- **进程隔离**：插件崩溃或超时（默认 2 分钟）不影响宿主核心服务；支持故障隔离与重试机制。
+- **协议中立与跨渠道通用**：MofuBot 适用于网站（Site Widget）与第三方平台（Telegram、QQ、微信等）。插件应通过 `channels` 字段明确适用场景。
+- **UI 双模呈现**：
+  1. `view: "tree"` (SDUI)：基于声明式组件树，无需前端构建，样式与后台原生体验天然一致。
+  2. `view: "app"` (Mini-App / WebApp)：用于游戏（如画图、消消乐、RPG）、协同白板、复杂交互看板或多媒体应用。宿主在网站端以安全抽屉/弹窗运行，在 Telegram 等平台可无缝衔接 Mini Apps。
+
+---
+
+## 2. 插件清单 (plugin.json) 规范
+
+`plugin.json` 放置于安装包根目录下。支持通过 `$schema` 引用 `./plugin.schema.json`：
+
+```json
+{
+  "$schema": "https://mofubot.com/schemas/plugin.json",
+  "id": "my-awesome-plugin",
+  "name": "My Awesome Plugin",
+  "version": "1.0.0",
+  "protocol": 1,
+  "description": "An interactive collaboration tool for MofuBot.",
+  "locales": {
+    "zh": {
+      "name": "我的创意插件",
+      "description": "一个用于多用户协同与游戏互动的插件。"
+    }
+  },
+  "command": ["./plugin"],
+  "platforms": {
+    "linux/arm64": ["./plugin-arm64"]
+  },
+  "channels": ["site", "telegram"],
+  "network": ["api.example.com"],
+  "requires": ["storage/1", "ui.app/1"],
+  "permissions": [
+    { "id": "chat.read", "reason": "监听群聊互动并响应指令" },
+    { "id": "chat.send", "reason": "在聊天室发送互动卡片与游戏结果" }
+  ],
+  "config": [
+    {
+      "key": "api_token",
+      "label": "API Token",
+      "type": "secret",
+      "required": false
+    }
+  ],
+  "ui": [
+    {
+      "id": "game",
+      "at": "app",
+      "audience": "room",
+      "view": "app",
+      "entry": "web/index.html",
+      "title": "Interactive Canvas Game",
+      "locales": { "zh": "互动画布游戏" }
+    }
+  ]
+}
+```
+
+### 字段说明：
+- `channels`：支持的渠道列表（`["site", "telegram", "qq", "weixin", "api", "*"]`）。未配置或包含 `*` 时全渠道通用；若仅服务于特定平台（如纯 Telegram 群管），务必声明 `["telegram"]`。
+- `ui.at` 挂载点：`"app"`（独立全屏/抽屉应用）、`"settings"`（管理设置）、`"overview.card"`（概览卡片）、`"robot.tab"`（机器人标签页）、`"chat.toolbar"`（聊天工具栏按钮）、`"message.menu"`（消息右键菜单）。
+- `ui.audience` 观众范围：`"admin"`（管理员）、`"user"`（用户个人）、`"site"`（全站）、`"room"`（当前聊天室全体成员共享）。
+
+---
+
+## 3. 独立前端 (Mini-App / WebApp) 规范
+
+对于复杂交互、Canvas/WebGL 游戏或多用户协同应用，采用 `view: "app"`：
+
+### 3.1 引入 SDK 与样式
+无需 npm 打包，直接引用宿主在运行时同源提供的资源：
+
+```html
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="./mofubot/app.css" />
+  <style>
+    /* 配合宿主安全留白（如返回按钮区） */
+    body { padding-top: var(--lead-height, 0); }
+  </style>
+</head>
+<body>
+  <div id="skeleton" class="m-skeleton" style="height: 180px; width: 100%;"></div>
+  <div id="app" style="display: none;"></div>
+
+  <script type="module">
+    import { connect } from "./mofubot/app.js";
+
+    const host = await connect();
+
+    // 关键优化：本地首屏 DOM 或骨架屏就绪后调用 host.ready()
+    // 宿主会平滑淡出骨架屏并淡入 iframe，彻底杜绝白屏闪烁！
+    host.ready();
+
+    // 请求后端插件数据
+    const data = await host.call("game/state");
+    renderGame(data);
+
+    // 监听后端推送的多人实时事件（如其他玩家落子、答题、画笔动作）
+    host.on("game/sync", (action) => applyAction(action));
+
+    // 监听网络重连，按需重新拉取全量状态
+    host.on("reload", async () => {
+      const fresh = await host.call("game/state");
+      renderGame(fresh);
+    });
+
+    // 监听语言、主题深浅色切换
+    host.watch(({ lang, dark }) => updateTheme(dark));
+  </script>
+</body>
+</html>
+```
+
+### 3.2 Host API 接口速查
+- `host.call(method, params)`: 调用插件后端注册的 RPC 方法（每秒最多 30 次，单次传参 ≤ 256 KB）。
+- `host.ready()`: 通知宿主首屏就绪，实现无闪烁平滑过渡。
+- `host.on(event, handler)`: 接收插件主动推送的事件。
+- `host.watch(handler)`: 监听语言、深浅色模式、路由路径变化。
+- `host.go(to, replace?)`: 客户端路由跳转（支持浏览器历史记录与前进后退）。
+- `host.toast(text, tone?)`: 触发宿主原生 Toast 提示。
+- `host.ask({ title, text, label, danger })`: 调起宿主确认弹窗并返回用户选择。
+- `host.resize(height)`: 动态汇报高度（当作为嵌入式卡片展示时）。
+
+---
+
+## 4. 后端 RPC 协议与通信契约
+
+插件后端应处理的标准 RPC 请求（以 JSON-RPC 2.0 格式流经 Stdio）：
+
+| 方法名 | 说明 |
+| --- | --- |
+| `plugin.handshake` | 启动时握手，上报插件 Capabilities（工具列表、命令列表、钩子能力） |
+| `plugin.tools` / `plugin.tool` | 提供给 LLM 调用的 Function Calling 工具 |
+| `plugin.commands` / `plugin.command` | 提供给用户在输入框键入 `/command` 执行的直接命令 |
+| `plugin.hook` | 介入会话生命周期（`chat.read`, `chat.moderate`, `before`, `context`, `after`） |
+| `plugin.app.call` | 响应独立前端页面发起的 `host.call(method, params)` |
+
+### Scope 上下文对象
+每一次调用均由宿主附带安全凭证 `Scope`：
+```json
+{
+  "site_id": "site_abc",
+  "conversation_id": "conv_123",
+  "channel": "site",
+  "platform": "",
+  "owner": "user:42",
+  "room": true,
+  "room_id": "general",
+  "speaker": "user:42",
+  "user_name": "Alice",
+  "admin": false,
+  "lang": "zh"
+}
+```
+*注：在平台渠道中，`channel` 与 `platform` 将自动填充为 `telegram`、`qq`、`weixin` 等。*
+
+---
+
+## 5. 多人复杂应用（如联机游戏、协同工具）设计模式
+
+当开发需要多人参与的应用（如“你画我猜”、“消消乐竞赛”、“投票表决”、“协同白板”）时：
+1. **房间状态单源权威**：以 `room_id` 为房间隔离键，后端进程内维护内存房间状态，并通过 `host.storage` 定期快照。
+2. **事件扩散推送**：任一玩家提交操作后，通过 `host.Push` 将变更事件广播给当前 `room_id` 下所有活跃页面。
+3. **对话流触发入口**：
+   - 用户在群聊触发（如输入 `/game` 或自然语言表达“我想玩xx”），机器人通过 `chat.send` 返回带有应用链接的卡片；
+   - 网页端用户点击后以 Drawer 或 Modal 打开，群内其他成员点击相同链接进入同一会话，自动加入房间开始互动！
