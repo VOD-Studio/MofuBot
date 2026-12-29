@@ -269,8 +269,8 @@ export class MofuBotElement extends HTMLElement {
 		if (session !== this.#session || !to) return;
 		if (signedIn) {
 			wanted.keep("");
-			const url = await session.api.app(to).catch(() => "");
-			if (url) location.replace(url);
+			this.#setOpen(true);
+			void session.chat.openApp(to);
 			return;
 		}
 		// 登录前后会换几次页面，只在带着地址进来的那一次说

@@ -58,10 +58,22 @@ type Extra struct {
 	Pictures []string `json:"pictures,omitempty"`
 	// Files 是消息附带的文件，用户消息里是他发来的，回答里是 MofuBot 发出的。
 	Files []Attachment `json:"files,omitempty"`
+	// Card 是卡片内容（例如互动应用或游戏）。
+	Card *CardData `json:"card,omitempty"`
 	// Seen 是用户发来的图片的文字描述。
 	Seen string `json:"seen,omitempty"`
 	// Read 是用户发来的文件的内容摘要。
 	Read string `json:"read,omitempty"`
+}
+
+// CardData 是聊天流中卡片内容。
+type CardData struct {
+	Type    string `json:"type"`
+	ID      string `json:"id"`
+	Title   string `json:"title,omitempty"`
+	Summary string `json:"summary,omitempty"`
+	Action  string `json:"action,omitempty"`
+	Path    string `json:"path,omitempty"`
 }
 
 // withoutThoughts 返回用来保存的副本：思考只在回答时展示，内容不写入历史。
