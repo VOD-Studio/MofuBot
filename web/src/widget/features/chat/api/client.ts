@@ -53,6 +53,19 @@ export interface CardData {
 	icon?: string;
 }
 
+export interface AppInfo {
+	plugin: string;
+	id: string;
+	name: string;
+	title: string;
+	locales?: Record<string, string>;
+	description?: string;
+	descriptions?: Record<string, string>;
+	icon?: string;
+	audience: "user" | "site" | "room";
+	view?: string;
+}
+
 export interface Extra {
 	sources?: { title: string; url: string }[];
 	actions?: Action[];
@@ -180,6 +193,7 @@ function expiresAt(token: string): number {
 export class Api {
 	readonly #base: string;
 	readonly #endpoint: string;
+	readonly #site: string;
 	readonly #guest = guestId();
 	#source?: IdentitySource;
 	#token = "";
@@ -187,6 +201,7 @@ export class Api {
 
 	constructor(endpoint: string, site: string) {
 		this.#endpoint = endpoint;
+		this.#site = site;
 		this.#base = `${endpoint}/v1/widget/${encodeURIComponent(site)}`;
 	}
 
@@ -200,9 +215,21 @@ export class Api {
 	}
 
 	/** 用本人的身份换一个只能用一次的应用网址，path 是应用网页里 # 之后的地址 */
-	async app(path: string) {
+	async app(path: string, options?: { embed?: boolean; theme?: "light" | "dark" }) {
 		const { code } = await this.json<{ code: string }>("POST", "/apps/code", { back: location.href.replace(/#.*$/, "") });
-		return `${this.#endpoint}/app/#login=${code}&to=${encodeURIComponent(path)}`;
+		if (!options?.embed) return `${this.#endpoint}/app/#login=${code}&to=${encodeURIComponent(path)}`;
+		const query = new URLSearchParams({ site: this.#site, embed: "1" });
+		if (options.theme) query.set("theme", options.theme);
+		return `${this.#endpoint}/app/?${query}#login=${code}&to=${encodeURIComponent(path)}`;
+	}
+
+	/** 查询应用的公开展示信息（标题、说明、图标、可见范围），不含用户或聊天室数据 */
+	async appInfo(path: string): Promise<AppInfo | null> {
+		try {
+			return await this.json<AppInfo>("GET", `/apps/info?path=${encodeURIComponent(path)}`);
+		} catch {
+			return null;
+		}
 	}
 
 	setIdentity(source: IdentitySource) {

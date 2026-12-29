@@ -1,0 +1,355 @@
+:host {
+	--app-accent: var(--mofubot-accent, #ff8fae);
+	--app-on-accent: var(--mofubot-on-accent, #ffffff);
+	--app-bg: var(--mofubot-bg, #fffaf6);
+	--app-surface: var(--mofubot-surface, #ffffff);
+	--app-text: var(--mofubot-text, #43355f);
+	--app-muted: var(--mofubot-muted, #877a9e);
+	--app-line: color-mix(in srgb, var(--app-text) 10%, transparent);
+	--app-tint: color-mix(in srgb, var(--app-accent) 12%, var(--app-surface));
+	--app-font: var(--mofubot-font, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+	--app-radius: var(--mofubot-radius, 20px);
+	color: var(--app-text);
+	font-family: var(--app-font);
+	box-sizing: border-box;
+}
+
+:host([data-theme="dark"]) {
+	--app-bg: var(--mofubot-bg, #1f1b2b);
+	--app-surface: var(--mofubot-surface, #282238);
+	--app-text: var(--mofubot-text, #f4effa);
+	--app-muted: var(--mofubot-muted, #aea3c4);
+	--app-line: color-mix(in srgb, var(--app-text) 14%, transparent);
+	--app-tint: color-mix(in srgb, var(--app-accent) 18%, var(--app-surface));
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+/* 顶部统一 Mini-App 弹出层（挂载在顶层，不受 mofubot-widget display:none 影响） */
+dialog.sheet {
+	margin: auto;
+	padding: 0;
+	border: 0;
+	width: min(92vw, 960px);
+	height: min(88dvh, 760px);
+	max-width: 100vw;
+	max-height: 100dvh;
+	border-radius: var(--app-radius);
+	background: var(--app-bg);
+	color: var(--app-text);
+	box-shadow: 0 24px 64px rgba(15, 10, 30, 0.28);
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+	animation: sheet-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+dialog.sheet:not([open]) {
+	display: none;
+}
+
+dialog.sheet::backdrop {
+	background: rgba(18, 13, 32, 0.5);
+	backdrop-filter: blur(4px);
+}
+
+@keyframes sheet-in {
+	from {
+		opacity: 0;
+		transform: translateY(14px) scale(0.985);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+.sheet-bar {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	height: 52px;
+	padding: 0 12px 0 16px;
+	background: var(--app-surface);
+	border-bottom: 1px solid var(--app-line);
+	flex: none;
+}
+
+.sheet-icon {
+	width: 24px;
+	height: 24px;
+	flex: none;
+	display: grid;
+	place-items: center;
+}
+
+.sheet-icon svg,
+.sheet-icon img {
+	width: 24px;
+	height: 24px;
+	display: block;
+}
+
+.sheet-title {
+	margin: 0;
+	flex: 1;
+	min-width: 0;
+	font-size: 15px;
+	font-weight: 700;
+	line-height: 1.3;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sheet-btn {
+	display: grid;
+	place-items: center;
+	width: 34px;
+	height: 34px;
+	padding: 0;
+	border: 0;
+	border-radius: 11px;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+	flex: none;
+	transition: background 0.15s;
+}
+
+.sheet-btn:hover {
+	background: var(--app-line);
+}
+
+.sheet-btn:focus-visible {
+	outline: 2px solid var(--app-accent);
+	outline-offset: 2px;
+}
+
+.sheet-btn svg {
+	width: 20px;
+	height: 20px;
+	display: block;
+}
+
+.stage {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	width: 100%;
+	background: var(--app-bg);
+}
+
+.stage iframe {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	border: 0;
+	transition: opacity 0.25s ease;
+}
+
+.overlay {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	padding: 24px;
+	text-align: center;
+	background: var(--app-bg);
+	z-index: 2;
+}
+
+.overlay p {
+	margin: 0;
+	max-width: 320px;
+	font-size: 14px;
+	line-height: 1.5;
+	color: var(--app-muted);
+}
+
+.overlay .primary {
+	margin-top: 4px;
+	height: 36px;
+	padding: 0 18px;
+	border: 0;
+	border-radius: 12px;
+	background: var(--app-accent);
+	color: var(--app-on-accent);
+	font: inherit;
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.spinner {
+	display: inline-block;
+	width: 24px;
+	height: 24px;
+	border-radius: 999px;
+	border: 3px solid var(--app-line);
+	border-top-color: var(--app-accent);
+	animation: spin 0.75s linear infinite;
+}
+
+@keyframes spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+/* 内置 <mofubot-app> 入口态 */
+:host(.mofubot-app-host) {
+	display: block;
+	max-width: 100%;
+}
+
+.entry {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	width: 100%;
+	max-width: 340px;
+	padding: 14px;
+	border-radius: calc(var(--app-radius) * 0.85);
+	background: var(--app-surface);
+	border: 1px solid var(--app-line);
+	box-shadow: 0 4px 16px rgba(15, 10, 30, 0.06);
+}
+
+.entry-head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.entry-icon {
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	border-radius: 13px;
+	background: var(--app-tint);
+	flex: none;
+}
+
+.entry-icon svg,
+.entry-icon img {
+	width: 28px;
+	height: 28px;
+	display: block;
+}
+
+.entry-meta {
+	min-width: 0;
+	flex: 1;
+}
+
+.entry-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.entry-title {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 700;
+	line-height: 1.3;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.entry-tag {
+	flex: none;
+	font-size: 11px;
+	line-height: 1;
+	padding: 3px 7px;
+	border-radius: 999px;
+	background: var(--app-tint);
+	color: var(--app-muted);
+}
+
+.entry-summary {
+	margin: 4px 0 0;
+	font-size: 12.5px;
+	line-height: 1.45;
+	color: var(--app-muted);
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+
+.entry-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	width: 100%;
+	height: 36px;
+	padding: 0 14px;
+	border: 0;
+	border-radius: 12px;
+	background: var(--app-accent);
+	color: var(--app-on-accent);
+	font: inherit;
+	font-size: 13.5px;
+	font-weight: 600;
+	cursor: pointer;
+	transition:
+		opacity 0.15s,
+		transform 0.12s;
+}
+
+.entry-btn:hover:not(:disabled) {
+	opacity: 0.92;
+}
+
+.entry-btn:active:not(:disabled) {
+	transform: scale(0.985);
+}
+
+.entry-btn:disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+
+.entry-btn .spinner {
+	width: 15px;
+	height: 15px;
+	border-width: 2px;
+	border-color: rgba(255, 255, 255, 0.35);
+	border-top-color: currentColor;
+}
+
+/* 内置 <mofubot-app mode="inline"> 直接内嵌态 */
+.inline-frame {
+	position: relative;
+	width: 100%;
+	height: var(--mofubot-app-height, 520px);
+	min-height: 240px;
+	border-radius: var(--app-radius);
+	border: 1px solid var(--app-line);
+	background: var(--app-bg);
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+@media (max-width: 640px) {
+	dialog.sheet {
+		width: 100vw;
+		height: 92dvh;
+		margin: auto 0 0 0;
+		border-radius: 20px 20px 0 0;
+	}
+}

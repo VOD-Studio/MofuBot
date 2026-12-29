@@ -72,19 +72,24 @@ test("还显示着确认卡片的操作：提交途中和没成功时都算，�
 	chat.dispose();
 });
 
-test("默认内嵌在窗口里打开应用，也可在新窗口打开或关闭", async () => {
+test("默认内嵌在窗口里打开应用，也可交由宿主弹层打开或关闭", async () => {
+	const calls: Array<{ path: string; embed?: boolean }> = [];
 	const api = {
-		app: async (path: string) => `https://mofubot.test/app/#to=${path}`,
+		app: async (path: string, options?: { embed?: boolean }) => {
+			calls.push({ path, embed: options?.embed });
+			return `https://mofubot.test/app/#to=${path}`;
+		},
 	} as unknown as Api;
 	const chat = new Chat(api, hooks(), "site", () => undefined);
 
-	// 默认内嵌打开
+	// 无宿主弹层钩子时默认在窗口内嵌打开
 	await chat.openApp("/game/guess", { title: "你画我猜" });
 	assert.deepEqual(chat.state.app, {
 		path: "/game/guess",
 		url: "https://mofubot.test/app/#to=/game/guess",
 		title: "你画我猜",
 	});
+	assert.equal(calls[0]?.embed, true);
 
 	// 关闭应用
 	chat.closeApp();
@@ -99,6 +104,23 @@ test("默认内嵌在窗口里打开应用，也可在新窗口打开或关闭",
 	});
 	chat.reset();
 	assert.equal(chat.state.app, null);
-
 	chat.dispose();
+
+	// 宿主提供 openApp 钩子时优先交给顶层弹层宿主
+	const delegated: Array<{ path: string; title?: string }> = [];
+	const hosted = new Chat(
+		api,
+		{
+			...hooks(),
+			openApp: (path, options) => {
+				delegated.push({ path, title: options?.title });
+			},
+		},
+		"site",
+		() => undefined,
+	);
+	await hosted.openApp("/pad/board~room-1", { title: "群聊画板" });
+	assert.deepEqual(delegated, [{ path: "/pad/board~room-1", title: "群聊画板" }]);
+	assert.equal(hosted.state.app, null);
+	hosted.dispose();
 });

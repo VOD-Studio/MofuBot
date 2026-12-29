@@ -2,9 +2,20 @@ import { render } from "preact";
 import { Api, type Config, type IdentitySource } from "#widget/features/chat/api/client.ts";
 import { Chat, type HostHooks, unanswered } from "#widget/features/chat/model/chat.ts";
 import { Widget } from "#widget/features/chat/ui/Widget.tsx";
+import { parseAppLink, pickLocale } from "#widget/shared/app-link.ts";
+import {
+	type AppHost,
+	notifyHostChange,
+	type OpenAppOptions,
+	type ResolvedAppInfo,
+	registerHost,
+	unregisterHost,
+} from "./app-host.ts";
+import { AppSheetController } from "./app-sheet.tsx";
 import { Look } from "./look.ts";
 
 export const TAG = "mofubot-widget";
+export type { OpenAppOptions, ResolvedAppInfo };
 
 export type ConfirmHandler = (id: string, approve: boolean) => Promise<void> | void;
 /** 返回 true 表示网站已经处理了跳转 */
@@ -53,7 +64,9 @@ export class MofuBotElement extends HTMLElement {
 
 	readonly #mount = document.createElement("div");
 	readonly #look: Look;
-	readonly #hooks: HostHooks = { functions: new Map() };
+	readonly #hooks: HostHooks;
+	readonly #appHost: AppHost;
+	readonly #sheet: AppSheetController;
 	#identity: IdentitySource | null = null;
 	#navigate: NavigateHandler | null = null;
 	#session?: Session;
@@ -61,10 +74,30 @@ export class MofuBotElement extends HTMLElement {
 	#target = "";
 	#opened = false;
 	#queued = "";
+	#queuedApp?: { path: string; options?: OpenAppOptions };
 	#locked = false;
 
 	constructor() {
 		super();
+		this.#hooks = {
+			functions: new Map(),
+			openApp: (path, options) => this.openApp(path, options),
+		};
+		this.#appHost = {
+			openApp: (path, options) => this.openApp(path, options),
+			closeApp: () => this.closeApp(),
+			appUrl: (path, options) => {
+				if (!this.#session) throw new Error("MofuBot 尚未连接");
+				return this.#session.api.app(path, {
+					embed: options?.embed,
+					theme: options?.embed ? this.#resolvedTheme() : undefined,
+				});
+			},
+			appInfo: (path) => this.appInfo(path),
+			signedIn: () => (this.#session ? this.#session.api.signedIn().catch(() => false) : Promise.resolve(false)),
+			theme: () => this.#resolvedTheme(),
+		};
+		this.#sheet = new AppSheetController(this.#appHost);
 		const root = this.attachShadow({ mode: "open" });
 		this.#look = new Look(root);
 		root.append(this.#mount);
@@ -180,6 +213,8 @@ export class MofuBotElement extends HTMLElement {
 		const { api, chat, config } = this.#session;
 		api.forget();
 		chat.reset();
+		this.#sheet.close();
+		notifyHostChange(this.#appHost);
 		if (config) void chat.checkNotices();
 		void this.#enter();
 	}
@@ -190,6 +225,44 @@ export class MofuBotElement extends HTMLElement {
 
 	close() {
 		this.#setOpen(false);
+	}
+
+	/** 在顶层统一弹出层（或新标签）中打开插件 Mini-App，独立于悬浮挂件是否显示 */
+	async openApp(pathOrUrl: string, options?: OpenAppOptions) {
+		const path = parseAppLink(pathOrUrl);
+		if (!path) return;
+		if (!this.#session) {
+			this.#queuedApp = { path, options };
+			return;
+		}
+		const signedIn = await this.#session.api.signedIn().catch(() => false);
+		if (!signedIn) wanted.keep(path);
+		await this.#sheet.open(path, options);
+	}
+
+	/** 关闭正在展示的 Mini-App 弹出层 */
+	closeApp() {
+		this.#sheet.close();
+	}
+
+	/** 查询插件应用的公开展示信息（标题、说明、图标、可见范围），供宿主自定义卡片或 <mofubot-app> 使用 */
+	async appInfo(pathOrUrl: string): Promise<ResolvedAppInfo | null> {
+		const path = parseAppLink(pathOrUrl);
+		if (!path || !this.#session) return null;
+		const raw = await this.#session.api.appInfo(path);
+		if (!raw) return null;
+		const icon = raw.icon || "plugin";
+		return {
+			plugin: raw.plugin,
+			id: raw.id,
+			name: raw.name,
+			title: pickLocale(raw.title || raw.name, raw.locales),
+			description: pickLocale(raw.description ?? "", raw.descriptions),
+			icon,
+			iconUrl: this.#session.api.icon(icon),
+			audience: raw.audience,
+			view: raw.view,
+		};
 	}
 
 	/** 打开窗口并发送一条消息，还没准备好时等准备好再发 */
@@ -222,6 +295,8 @@ export class MofuBotElement extends HTMLElement {
 	}
 
 	#disconnect() {
+		unregisterHost(this.#appHost);
+		this.#sheet.dispose();
 		this.#session?.stop.abort();
 		this.#session?.chat.dispose();
 		this.#session = undefined;
@@ -237,6 +312,17 @@ export class MofuBotElement extends HTMLElement {
 		this.#session = session;
 		matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => this.#applyTheme(), { signal: stop.signal });
 		this.#applyTheme();
+		registerHost(this.#appHost);
+
+		// 全局拦截本站的 #mofubot-app= 链接，普通站点无需额外代码即可在顶层弹出 Mini-App
+		document.addEventListener("click", (event) => this.#onDocumentClick(event), { signal: stop.signal });
+		addEventListener("hashchange", () => void this.#enter(), { signal: stop.signal });
+		if (this.#queuedApp) {
+			const next = this.#queuedApp;
+			this.#queuedApp = undefined;
+			void this.openApp(next.path, next.options);
+		}
+		void this.#enter();
 
 		const config = await api.json<Config>("GET", "/config");
 		if (stop.signal.aborted || !config.ready) return;
@@ -251,8 +337,19 @@ export class MofuBotElement extends HTMLElement {
 			this.send(text);
 		}
 		void session.chat.checkNotices();
-		addEventListener("hashchange", () => void this.#enter(), { signal: stop.signal });
-		await this.#enter();
+	}
+
+	#onDocumentClick(event: MouseEvent) {
+		if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		const anchor = event
+			.composedPath()
+			.find((node): node is HTMLAnchorElement => node instanceof HTMLAnchorElement && Boolean(node.getAttribute("href")));
+		if (!anchor) return;
+		const path = parseAppLink(anchor.href);
+		if (!path) return;
+		event.preventDefault();
+		const label = anchor.dataset.title?.trim() || anchor.getAttribute("title")?.trim() || "";
+		void this.openApp(path, label ? { title: label } : undefined);
 	}
 
 	/** 从应用回来登录，或点了指向应用的链接：登录过就带着身份打开，没有登录就先说一声 */
@@ -263,21 +360,18 @@ export class MofuBotElement extends HTMLElement {
 			wanted.keep(path);
 			history.replaceState(history.state, "", location.pathname + location.search);
 		}
-		if (!session?.config || !wanted.path()) return;
+		if (!session || !wanted.path()) return;
 		const signedIn = await session.api.signedIn().catch(() => false);
 		const to = wanted.path();
 		if (session !== this.#session || !to) return;
 		if (signedIn) {
 			wanted.keep("");
-			this.#setOpen(true);
-			void session.chat.openApp(to);
+			void this.openApp(to);
 			return;
 		}
 		// 登录前后会换几次页面，只在带着地址进来的那一次说
 		if (!path) return;
-		this.#locked = true;
-		this.#setOpen(true);
-		this.#draw();
+		void this.#sheet.open(to);
 	}
 
 	/** 恢复上次的对话。回答途中跳转页面时，自动展开并继续显示 */
@@ -297,9 +391,15 @@ export class MofuBotElement extends HTMLElement {
 		this.dispatchEvent(new CustomEvent("mofubot:toggle", { detail: value, bubbles: true }));
 	}
 
-	#applyTheme() {
+	#resolvedTheme(): "light" | "dark" {
 		const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-		this.dataset.theme = this.theme === "auto" ? (dark ? "dark" : "light") : this.theme;
+		return this.theme === "auto" ? (dark ? "dark" : "light") : this.theme;
+	}
+
+	#applyTheme() {
+		this.dataset.theme = this.#resolvedTheme();
+		this.#sheet.syncTheme();
+		notifyHostChange(this.#appHost);
 		// 确认卡片自成一块，要重新显示才跟着换
 		this.#draw();
 	}

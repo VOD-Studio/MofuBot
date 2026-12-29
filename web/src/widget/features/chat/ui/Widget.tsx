@@ -157,7 +157,11 @@ function AppPane({ app }: { app: ActiveApp }) {
 		const onMessage = (e: MessageEvent) => {
 			if (e.source === frameRef.current?.contentWindow) {
 				const data = e.data;
-				if (data && typeof data === "object" && (data.method === "ready" || data.type === "ready")) {
+				if (
+					data &&
+					typeof data === "object" &&
+					(data.type === "mofubot:portal:ready" || data.method === "ready" || data.type === "ready")
+				) {
 					setReady(true);
 				}
 			}

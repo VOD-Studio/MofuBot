@@ -59,6 +59,7 @@ export interface ChatState {
 
 export interface HostHooks {
 	confirm?: (id: string, approve: boolean) => Promise<void> | void;
+	openApp?: (path: string, options?: { newTab?: boolean; title?: string }) => Promise<void> | void;
 	functions: Map<string, (args: never) => unknown>;
 }
 
@@ -243,8 +244,12 @@ export class Chat {
 		if (screens && JSON.stringify(screens) !== JSON.stringify(this.state.plugins)) this.#set({ plugins: screens });
 	}
 
-	/** 打开应用。支持内嵌在聊天窗口（Mini-App）或新标签打开 */
+	/** 打开应用。优先交由宿主统一的大号 Mini-App 弹层打开，也支持新标签或窗口内嵌回退 */
 	async openApp(path: string, options?: { newTab?: boolean; title?: string }) {
+		if (this.#hooks.openApp) {
+			await this.#hooks.openApp(path, options);
+			return;
+		}
 		if (options?.newTab) {
 			const tab = window.open("", "_blank");
 			try {
@@ -257,7 +262,7 @@ export class Chat {
 			}
 			return;
 		}
-		const url = await this.#api.app(path);
+		const url = await this.#api.app(path, { embed: true });
 		this.#set({ app: { path, url, title: options?.title } });
 	}
 
