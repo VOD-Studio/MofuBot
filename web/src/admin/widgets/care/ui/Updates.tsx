@@ -8,17 +8,26 @@ import type {
 	UpdaterInfo,
 	UpdaterStatus,
 } from "#admin/entities/service/model/types.ts";
-import { api } from "#admin/shared/api/client.ts";
+import { api, Unauthorized } from "#admin/shared/api/client.ts";
 import { queryClient, read, refresh } from "#admin/shared/api/query.ts";
 import { served } from "#admin/shared/i18n/i18n.ts";
+import { cn } from "#admin/shared/lib/utils.ts";
 import { Button, ButtonAway } from "#admin/shared/ui/button.tsx";
 import { Copyable } from "#admin/shared/ui/copy.tsx";
 import { Dialog } from "#admin/shared/ui/dialog.tsx";
 import { Hint, Problem, Skeleton, Tag } from "#admin/shared/ui/display.tsx";
-import { toast } from "#admin/shared/ui/feedback.tsx";
+import { expire, toast } from "#admin/shared/ui/feedback.tsx";
 import { Check } from "#admin/shared/ui/field.tsx";
 import { Card } from "#admin/shared/ui/page.tsx";
 import { date, size } from "#common/format.ts";
+import {
+	effectiveProgress,
+	reconcileStatus,
+	stageIndex,
+	UPDATE_STEP_LABELS,
+	UPDATE_STEP_ORDER,
+	versionAtLeast,
+} from "../lib/progress.ts";
 
 /** 收集从当前版本升到目标版本之间所有版本的升级提醒，避免跨版本升级漏看提示 */
 function noticesUntil(releases: AvailableRelease[], target: AvailableRelease) {
@@ -50,47 +59,112 @@ export function Updates({ currentVersion }: { currentVersion: string }) {
 	const [confirmFor, setConfirmFor] = useState<AvailableRelease | null>(null);
 	const [live, setLive] = useState<UpdaterStatus | null>(null);
 	const [waitingFrom, setWaitingFrom] = useState<string | null>(null);
+	const [restartSince, setRestartSince] = useState<number | null>(null);
+	const [restartSeconds, setRestartSeconds] = useState(0);
 
-	const activeStatus = live ?? data?.updater.status;
+	const effectiveVersion = data?.current || currentVersion;
+	const activeStatus = reconcileStatus(effectiveVersion, live ?? data?.updater.status);
 	const isUpdating = waitingFrom !== null || activeStatus?.state === "updating";
+	const restarting = restartSince !== null;
 
-	// 正在更新时轮询更新器进度与服务版本，容器重启的几秒内静默等待，换上新版后自动刷新页面数据。
+	// 重启期间每秒更新已等待时长，即使主服务短暂离线也能明确看到正在迁移/启动。
+	useEffect(() => {
+		if (restartSince === null) {
+			setRestartSeconds(0);
+			return;
+		}
+		const updateElapsed = () => setRestartSeconds(Math.max(1, Math.floor((Date.now() - restartSince) / 1000)));
+		updateElapsed();
+		const timer = setInterval(updateElapsed, 1000);
+		return () => clearInterval(timer);
+	}, [restartSince]);
+
+	// 正在更新时轮询更新器进度与服务版本，容器重启期间静默等待，换上新版后自动刷新页面数据。
 	useEffect(() => {
 		if (!isUpdating) return;
 		let stopped = false;
-		const initial = waitingFrom ?? currentVersion;
+		const initial = waitingFrom ?? effectiveVersion;
+		const finishWithVersion = async (ver: string) => {
+			setWaitingFrom(null);
+			setLive(null);
+			setRestartSince(null);
+			toast(`已经更新到 ${ver}`);
+			await refresh();
+		};
 		const tick = async () => {
 			if (stopped) return;
 			try {
 				const st = await api<ServiceStatus>("GET", "status");
-				if (!stopped && st.version && initial && st.version !== initial) {
-					setWaitingFrom(null);
-					setLive(null);
-					toast(`已经更新到 ${st.version}`);
-					await refresh();
+				if (stopped) return;
+				setRestartSince(null);
+				if (st.version && initial && st.version !== initial) {
+					await finishWithVersion(st.version);
 					return;
 				}
-			} catch {
-				// 容器重启期间连接短暂中断是正常现象。
+			} catch (error) {
+				if (stopped) return;
+				// 通过站点一次性登录码进入的会话存在内存里，新容器启动后会返回 401；这说明新容器已上线。
+				if (error instanceof Unauthorized && waitingFrom !== null) {
+					setWaitingFrom(null);
+					setLive(null);
+					setRestartSince(null);
+					toast("服务已重启，请重新进入后台确认新版本");
+					expire();
+					return;
+				}
+				// 容器停机重建或大库迁移期间 502 / 断连属于正常切换过程。
+				setRestartSince((since) => since ?? Date.now());
+				return;
 			}
 			try {
 				const info = await api<UpdaterInfo>("GET", "updates/status");
 				if (stopped || !info.status) return;
-				setLive(info.status);
-				if (info.status.state === "failed") {
+				const next = reconcileStatus(effectiveVersion, info.status);
+				if (!next) return;
+				setLive(next);
+				if (next.state === "succeeded") {
+					await finishWithVersion(next.target_version || effectiveVersion);
+					return;
+				}
+				if (next.state === "failed") {
+					// 报告失败前再核对一次实际运行版本，避免就绪超时瞬间的误报覆盖已成功的升级。
+					try {
+						const st = await api<ServiceStatus>("GET", "status");
+						if (
+							!stopped &&
+							st.version &&
+							((initial && st.version !== initial) || (next.target_version && versionAtLeast(st.version, next.target_version)))
+						) {
+							await finishWithVersion(st.version);
+							return;
+						}
+					} catch {
+						// 忽略二次核对的瞬时错误，按原状态展示。
+					}
 					setWaitingFrom(null);
+					setRestartSince(null);
 					await refresh("updates");
 				}
-			} catch {
-				// 忽略重启期间的瞬时错误。
+			} catch (error) {
+				if (stopped) return;
+				if (error instanceof Unauthorized && waitingFrom !== null) {
+					setWaitingFrom(null);
+					setLive(null);
+					setRestartSince(null);
+					toast("服务已重启，请重新进入后台确认新版本");
+					expire();
+					return;
+				}
+				setRestartSince((since) => since ?? Date.now());
 			}
 		};
-		const timer = setInterval(() => void tick(), 2_500);
+		void tick();
+		const timer = setInterval(() => void tick(), 1_500);
 		return () => {
 			stopped = true;
 			clearInterval(timer);
 		};
-	}, [isUpdating, waitingFrom, currentVersion]);
+	}, [isUpdating, waitingFrom, effectiveVersion]);
 
 	const releases = data?.releases ?? [];
 	const latest = data?.latest ? releases.find((r) => r.version === data.latest) : undefined;
@@ -118,7 +192,8 @@ export function Updates({ currentVersion }: { currentVersion: string }) {
 	const startUpdate = async (release: AvailableRelease) => {
 		const started = await api<UpdaterStatus>("POST", "updates/apply", { version: release.version });
 		setLive(started);
-		setWaitingFrom(currentVersion);
+		setRestartSince(null);
+		setWaitingFrom(effectiveVersion);
 		toast(`已经开始更新到 ${release.version}`);
 	};
 
@@ -148,32 +223,7 @@ export function Updates({ currentVersion }: { currentVersion: string }) {
 						{data?.updater.configured && data.updater.error && <Problem>{data.updater.error}</Problem>}
 
 						{activeStatus && (activeStatus.state === "updating" || activeStatus.state === "failed") && (
-							<div className="flex flex-col gap-2.5 rounded-3xl bg-paper p-4">
-								<div className="flex flex-wrap items-center justify-between gap-2">
-									<b className="font-semibold text-[15px]">
-										{activeStatus.state === "updating"
-											? `正在更新到 ${activeStatus.target_version ?? ""}`
-											: `更新到 ${activeStatus.target_version ?? ""} 失败`}
-									</b>
-									{activeStatus.url && (
-										<ButtonAway kind="plain" href={activeStatus.url}>
-											查看进度
-										</ButtonAway>
-									)}
-								</div>
-								{activeStatus.state === "updating" ? (
-									<>
-										<div className="h-3.5 overflow-hidden rounded-full bg-sky">
-											<span className="striped packing block h-full rounded-full" />
-										</div>
-										<p role="status" className="text-mut text-sm">
-											{activeStatus.message ? served(activeStatus.message) : "服务会短暂重启几秒，完成后页面会自动刷新"}
-										</p>
-									</>
-								) : (
-									<Problem>{activeStatus.message || "更新器报告失败"}</Problem>
-								)}
-							</div>
+							<UpdateProgressCard status={activeStatus} restarting={restarting} restartSeconds={restartSeconds} />
 						)}
 
 						{latest ? (
@@ -294,6 +344,91 @@ export function Updates({ currentVersion }: { currentVersion: string }) {
 				</Dialog>
 			)}
 		</>
+	);
+}
+
+function UpdateProgressCard({
+	status,
+	restarting,
+	restartSeconds,
+}: {
+	status: UpdaterStatus;
+	restarting: boolean;
+	restartSeconds: number;
+}) {
+	const pct = effectiveProgress(status, restarting, restartSeconds);
+	const currentStep = stageIndex(status, restarting);
+	const hasBytes = (status.total_bytes ?? 0) > 0;
+	const hasLayers = (status.layers_total ?? 0) > 0;
+	const statusText = status.message ? served(status.message) : "正在拉取新镜像";
+	const detail = restarting
+		? `服务正在重启切换，已等待 ${restartSeconds} 秒`
+		: hasBytes && hasLayers
+			? `${statusText} · ${size(status.current_bytes ?? 0)} / ${size(status.total_bytes ?? 0)}（${status.layers_done ?? 0}/${status.layers_total ?? 0} 层）`
+			: hasBytes
+				? `${statusText} · ${size(status.current_bytes ?? 0)} / ${size(status.total_bytes ?? 0)}`
+				: hasLayers
+					? `${statusText}（${status.layers_done ?? 0}/${status.layers_total ?? 0} 层）`
+					: status.message
+						? served(status.message)
+						: "服务会短暂重启几秒，完成后页面会自动刷新";
+
+	return (
+		<div className="flex flex-col gap-3 rounded-3xl bg-paper p-4">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<b className="font-semibold text-[15px]">
+					{status.state === "updating"
+						? `正在更新到 ${status.target_version ?? ""}`
+						: `更新到 ${status.target_version ?? ""} 失败`}
+				</b>
+				<div className="flex items-center gap-2">
+					{status.state === "updating" && pct !== null && (
+						<span className="font-cute text-base text-plum tabular-nums">{pct}%</span>
+					)}
+					{status.url && (
+						<ButtonAway kind="plain" href={status.url}>
+							查看进度
+						</ButtonAway>
+					)}
+				</div>
+			</div>
+			{status.state === "updating" ? (
+				<>
+					<ol className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+						{UPDATE_STEP_ORDER().map((id, index) => {
+							const done = index < currentStep;
+							const active = index === currentStep;
+							return (
+								<li
+									key={id}
+									className={cn(
+										"flex items-center justify-center rounded-2xl px-2.5 py-1.5 text-center text-xs transition-colors",
+										done && "bg-mint text-ink",
+										active && "bg-sun font-semibold text-plum",
+										!done && !active && "bg-off text-mut",
+									)}
+								>
+									{UPDATE_STEP_LABELS[id]}
+								</li>
+							);
+						})}
+					</ol>
+					<div className="h-3.5 overflow-hidden rounded-full bg-sky">
+						{pct !== null ? (
+							<span className="block h-full rounded-full bg-hot transition-[width] duration-300" style={{ width: `${pct}%` }} />
+						) : (
+							<span className="striped packing block h-full rounded-full" />
+						)}
+					</div>
+					<p role="status" className="text-mut text-sm tabular-nums">
+						{detail}
+					</p>
+					{restarting && restartSeconds >= 15 && <Hint>数据库较大时，升级前自动快照与迁移可能需要 1–2 分钟，请耐心等待。</Hint>}
+				</>
+			) : (
+				<Problem>{status.message || "更新器报告失败"}</Problem>
+			)}
+		</div>
 	);
 }
 

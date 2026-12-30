@@ -95,9 +95,11 @@ type containerInspect struct {
 		Networks map[string]networkEndpoint `json:"Networks"`
 	} `json:"NetworkSettings"`
 	State struct {
-		Running bool   `json:"Running"`
-		Status  string `json:"Status"`
-		Health  *struct {
+		Running    bool   `json:"Running"`
+		Restarting bool   `json:"Restarting"`
+		Status     string `json:"Status"`
+		ExitCode   int    `json:"ExitCode"`
+		Health     *struct {
 			Status string `json:"Status"`
 		} `json:"Health"`
 	} `json:"State"`
@@ -114,6 +116,185 @@ type imageInspect struct {
 	Config struct {
 		Labels map[string]string `json:"Labels"`
 	} `json:"Config"`
+}
+
+type pullFrame struct {
+	ID             string `json:"id"`
+	Status         string `json:"status"`
+	Stream         string `json:"stream"`
+	Error          string `json:"error"`
+	ProgressDetail *struct {
+		Current int64 `json:"current"`
+		Total   int64 `json:"total"`
+	} `json:"progressDetail"`
+	ErrorDetail *struct {
+		Message string `json:"message"`
+	} `json:"errorDetail"`
+}
+
+type layerProgress struct {
+	downloadCur   int64
+	downloadTotal int64
+	extractCur    int64
+	extractTotal  int64
+	downloaded    bool
+	done          bool
+	cached        bool
+}
+
+type pullTracker struct {
+	layers     map[string]*layerProgress
+	streamStep int
+	maxPct     int
+}
+
+func newPullTracker() *pullTracker {
+	return &pullTracker{layers: map[string]*layerProgress{}, maxPct: 5}
+}
+
+func (p *pullTracker) apply(frame pullFrame) bool {
+	changed := false
+	status := strings.TrimSpace(frame.Status)
+	id := strings.TrimSpace(frame.ID)
+
+	if id != "" && status != "" {
+		layer := p.layers[id]
+		if layer == nil {
+			layer = &layerProgress{}
+			p.layers[id] = layer
+			changed = true
+		}
+		var cur, total int64
+		if frame.ProgressDetail != nil {
+			cur = max(0, frame.ProgressDetail.Current)
+			total = max(0, frame.ProgressDetail.Total)
+		}
+		switch status {
+		case "Downloading":
+			if total > layer.downloadTotal {
+				layer.downloadTotal = total
+			}
+			if cur > layer.downloadCur {
+				layer.downloadCur = cur
+			}
+			if layer.downloadTotal > 0 && layer.downloadCur > layer.downloadTotal {
+				layer.downloadCur = layer.downloadTotal
+			}
+			changed = true
+		case "Verifying Checksum", "Download complete":
+			if layer.downloadTotal > 0 {
+				layer.downloadCur = layer.downloadTotal
+			}
+			layer.downloaded = true
+			changed = true
+		case "Extracting":
+			if layer.downloadTotal > 0 {
+				layer.downloadCur = layer.downloadTotal
+			}
+			layer.downloaded = true
+			if total > layer.extractTotal {
+				layer.extractTotal = total
+			}
+			if cur > layer.extractCur {
+				layer.extractCur = cur
+			}
+			if layer.extractTotal > 0 && layer.extractCur > layer.extractTotal {
+				layer.extractCur = layer.extractTotal
+			}
+			changed = true
+		case "Pull complete":
+			if layer.downloadTotal > 0 {
+				layer.downloadCur = layer.downloadTotal
+			}
+			if layer.extractTotal > 0 {
+				layer.extractCur = layer.extractTotal
+			} else if layer.downloadTotal > 0 {
+				layer.extractTotal = layer.downloadTotal
+				layer.extractCur = layer.downloadTotal
+			}
+			layer.downloaded = true
+			layer.done = true
+			changed = true
+		case "Already exists":
+			layer.cached = true
+			layer.downloaded = true
+			layer.done = true
+			changed = true
+		}
+	}
+
+	if stream := strings.TrimSpace(frame.Stream); stream != "" {
+		switch {
+		case strings.HasPrefix(stream, "Copying blob"):
+			p.streamStep++
+			changed = true
+		case strings.HasPrefix(stream, "Copying config"):
+			p.streamStep += 2
+			changed = true
+		case strings.HasPrefix(stream, "Writing manifest"):
+			p.streamStep += 3
+			changed = true
+		}
+	}
+	return changed
+}
+
+func (p *pullTracker) snapshot() (pct int, curBytes, totalBytes int64, layersDone, layersTotal int) {
+	var weightedCur, weightedTotal float64
+	for _, l := range p.layers {
+		layersTotal++
+		if l.done {
+			layersDone++
+		}
+		if l.cached {
+			continue
+		}
+		if l.downloadTotal > 0 {
+			totalBytes += l.downloadTotal
+			dlCur := l.downloadCur
+			if l.downloaded {
+				dlCur = l.downloadTotal
+			}
+			curBytes += dlCur
+			extTotal := l.extractTotal
+			if extTotal == 0 {
+				extTotal = l.downloadTotal
+			}
+			extCur := l.extractCur
+			if l.done {
+				extCur = extTotal
+			}
+			// 下载占 70%、解压占 30%，映射到整次升级的 5%..75% 区间。
+			weightedCur += 0.7*float64(dlCur) + 0.3*float64(extCur)
+			weightedTotal += 0.7*float64(l.downloadTotal) + 0.3*float64(extTotal)
+		}
+	}
+
+	ratio := 0.0
+	switch {
+	case weightedTotal > 0:
+		ratio = weightedCur / weightedTotal
+	case layersTotal > 0:
+		ratio = float64(layersDone) / float64(layersTotal)
+	case p.streamStep > 0:
+		// Podman 精简流模式无字节详情时，按步骤平滑推进。
+		ratio = min(0.95, float64(p.streamStep)/10.0)
+	}
+	if ratio < 0 {
+		ratio = 0
+	}
+	if ratio > 1 {
+		ratio = 1
+	}
+	pct = 5 + int(ratio*70)
+	if pct < p.maxPct {
+		pct = p.maxPct
+	}
+	if pct > 75 {
+		pct = 75
+	}
+	p.maxPct = pct
+	return pct, curBytes, totalBytes, layersDone, layersTotal
 }
 
 func (s *Server) findTarget(ctx context.Context) (*containerInspect, error) {
@@ -140,7 +321,7 @@ func (s *Server) findTarget(ctx context.Context) (*containerInspect, error) {
 	return &c, nil
 }
 
-func (s *Server) pullImage(ctx context.Context, targetRef string) error {
+func (s *Server) pullImage(ctx context.Context, version, targetRef string) error {
 	q := url.Values{}
 	if strings.Contains(targetRef, "@sha256:") {
 		q.Set("fromImage", targetRef)
@@ -158,6 +339,8 @@ func (s *Server) pullImage(ctx context.Context, targetRef string) error {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		return fmt.Errorf("拉取镜像失败：%s", dockerErrorMessage(raw))
 	}
+	tracker := newPullTracker()
+	lastEmit := time.Time{}
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 64<<10), 1<<20)
 	for scanner.Scan() {
@@ -165,12 +348,7 @@ func (s *Server) pullImage(ctx context.Context, targetRef string) error {
 		if len(line) == 0 {
 			continue
 		}
-		var frame struct {
-			Error       string `json:"error"`
-			ErrorDetail *struct {
-				Message string `json:"message"`
-			} `json:"errorDetail"`
-		}
+		var frame pullFrame
 		if json.Unmarshal(line, &frame) == nil {
 			if frame.Error != "" {
 				return fmt.Errorf("拉取镜像失败：%s", frame.Error)
@@ -178,9 +356,46 @@ func (s *Server) pullImage(ctx context.Context, targetRef string) error {
 			if frame.ErrorDetail != nil && frame.ErrorDetail.Message != "" {
 				return fmt.Errorf("拉取镜像失败：%s", frame.ErrorDetail.Message)
 			}
+			if tracker.apply(frame) {
+				now := time.Now()
+				important := frame.Status == "Pull complete" || frame.Status == "Already exists" || frame.Status == "Download complete"
+				if important || now.Sub(lastEmit) >= 200*time.Millisecond {
+					pct, curBytes, totalBytes, done, total := tracker.snapshot()
+					s.setProgress(progressPatch{
+						state:        "updating",
+						version:      version,
+						stage:        "pulling",
+						progress:     intPtr(pct),
+						currentBytes: curBytes,
+						totalBytes:   totalBytes,
+						layersDone:   done,
+						layersTotal:  total,
+						Message:      "正在拉取新镜像",
+					})
+					lastEmit = now
+				}
+			}
 		}
 	}
-	return scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	pct, curBytes, totalBytes, done, total := tracker.snapshot()
+	if pct < 75 {
+		pct = 75
+	}
+	s.setProgress(progressPatch{
+		state:        "updating",
+		version:      version,
+		stage:        "pulling",
+		progress:     intPtr(pct),
+		currentBytes: curBytes,
+		totalBytes:   totalBytes,
+		layersDone:   done,
+		layersTotal:  total,
+		Message:      "正在拉取新镜像",
+	})
+	return nil
 }
 
 func (s *Server) applyContainerUpdate(ctx context.Context, version, targetRef string) error {
@@ -196,9 +411,16 @@ func (s *Server) applyContainerUpdate(ctx context.Context, version, targetRef st
 		}
 	}
 
-	if err := s.pullImage(ctx, targetRef); err != nil {
+	if err := s.pullImage(ctx, version, targetRef); err != nil {
 		return err
 	}
+	s.setProgress(progressPatch{
+		state:    "updating",
+		version:  version,
+		stage:    "verifying",
+		progress: intPtr(78),
+		Message:  "正在核验新镜像版本",
+	})
 	var img imageInspect
 	if err := s.engine.json(ctx, http.MethodGet, "/images/"+url.PathEscape(targetRef)+"/json", nil, &img); err != nil {
 		return fmt.Errorf("核验拉取的新镜像失败：%w", err)
@@ -207,7 +429,13 @@ func (s *Server) applyContainerUpdate(ctx context.Context, version, targetRef st
 		return fmt.Errorf("镜像标注的版本 %s 与请求的版本 %s 不一致", got, version)
 	}
 
-	s.setProgress("updating", version, "正在平滑重建容器", false)
+	s.setProgress(progressPatch{
+		state:    "updating",
+		version:  version,
+		stage:    "recreating",
+		progress: intPtr(82),
+		Message:  "正在平滑重建容器",
+	})
 	origName := strings.TrimPrefix(old.Name, "/")
 	if origName == "" {
 		origName = s.cfg.Container
@@ -251,17 +479,37 @@ func (s *Server) applyContainerUpdate(ctx context.Context, version, targetRef st
 			return fmt.Errorf("连接容器网络 %s 失败：%w", netItem.name, err)
 		}
 	}
+	s.setProgress(progressPatch{
+		state:    "updating",
+		version:  version,
+		stage:    "recreating",
+		progress: intPtr(86),
+		Message:  "正在启动新容器",
+	})
 	if err := s.engine.json(ctx, http.MethodPost, "/containers/"+url.PathEscape(created.ID)+"/start", nil, nil); err != nil {
 		_ = s.engine.json(ctx, http.MethodDelete, "/containers/"+url.PathEscape(created.ID)+"?force=1", nil, nil)
 		restoreOld()
 		return fmt.Errorf("启动新容器失败：%w", err)
 	}
 
-	s.setProgress("updating", version, "等待新容器就绪", false)
-	if err := s.waitReady(ctx, created.ID); err != nil {
+	s.setProgress(progressPatch{
+		state:    "updating",
+		version:  version,
+		stage:    "starting",
+		progress: intPtr(88),
+		Message:  "等待新容器就绪",
+	})
+	if err := s.waitReady(ctx, version, created.ID); err != nil {
 		// 新容器已经启动过，数据库可能已迁移，不能自动退回旧容器；保留旧容器供人工核查。
 		return fmt.Errorf("新容器未通过就绪检查，旧容器已保留为 %s：%w", backupName, err)
 	}
+	s.setProgress(progressPatch{
+		state:    "updating",
+		version:  version,
+		stage:    "cleaning",
+		progress: intPtr(98),
+		Message:  "正在清理旧容器",
+	})
 	if err := s.engine.json(ctx, http.MethodDelete, "/containers/"+url.PathEscape(old.ID), nil, nil); err != nil {
 		slog.Warn("清理旧容器失败", "container", backupName, "error", err)
 	}
@@ -401,36 +649,58 @@ func stripContainerIDAlias(aliases []string, id string) []string {
 	return out
 }
 
-func (s *Server) waitReady(ctx context.Context, containerID string) error {
-	deadline := time.Now().Add(s.waitFor)
+func (s *Server) waitReady(ctx context.Context, version, containerID string) error {
+	started := time.Now()
+	deadline := started.Add(s.waitFor)
 	runningSince := time.Time{}
+	exitedCount := 0
 	for {
 		var c containerInspect
 		if err := s.engine.json(ctx, http.MethodGet, "/containers/"+url.PathEscape(containerID)+"/json", nil, &c); err != nil {
 			return err
 		}
 		if !c.State.Running {
+			// 新容器明确退出且不在自动重启时尽早失败，不必傻等 5 分钟。
+			if !c.State.Restarting && (c.State.Status == "exited" || c.State.Status == "dead" || c.State.Status == "removing") {
+				exitedCount++
+				if exitedCount >= 2 {
+					return fmt.Errorf("容器处于 %s 状态", c.State.Status)
+				}
+			}
 			if time.Now().After(deadline) {
 				return fmt.Errorf("容器处于 %s 状态", c.State.Status)
 			}
-		} else if s.cfg.HealthURL != "" {
-			if s.probeHealth(ctx) {
-				return nil
-			}
-		} else if c.State.Health != nil {
-			switch c.State.Health.Status {
-			case "healthy":
-				return nil
-			case "unhealthy":
+		} else {
+			exitedCount = 0
+			if c.State.Health != nil && c.State.Health.Status == "unhealthy" {
 				return errors.New("容器健康检查报告不健康")
 			}
-		} else {
-			if runningSince.IsZero() {
-				runningSince = time.Now()
+			if s.cfg.HealthURL != "" {
+				if s.probeHealth(ctx) || (c.State.Health != nil && c.State.Health.Status == "healthy") {
+					return nil
+				}
+			} else if c.State.Health != nil {
+				if c.State.Health.Status == "healthy" {
+					return nil
+				}
+			} else {
+				if runningSince.IsZero() {
+					runningSince = time.Now()
+				}
+				if time.Since(runningSince) >= 2*s.pollInt {
+					return nil
+				}
 			}
-			if time.Since(runningSince) >= 2*s.pollInt {
-				return nil
-			}
+			// 启动与大库备份迁移期间平滑推进进度（88..97），避免界面长期卡在同一个百分比。
+			elapsed := time.Since(started)
+			stepPct := 88 + min(9, int(elapsed*9/max(s.waitFor, time.Second)))
+			s.setProgress(progressPatch{
+				state:    "updating",
+				version:  version,
+				stage:    "starting",
+				progress: intPtr(stepPct),
+				Message:  "等待新容器就绪",
+			})
 		}
 		if time.Now().After(deadline) {
 			return errors.New("等待新容器就绪超时")

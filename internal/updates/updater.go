@@ -40,6 +40,13 @@ type ApplyRequest struct {
 type UpdaterStatus struct {
 	State         string     `json:"state"`
 	TargetVersion string     `json:"target_version,omitempty"`
+	Stage         string     `json:"stage,omitempty"`
+	Progress      *int       `json:"progress,omitempty"`
+	CurrentBytes  int64      `json:"current_bytes,omitempty"`
+	TotalBytes    int64      `json:"total_bytes,omitempty"`
+	LayersDone    int        `json:"layers_done,omitempty"`
+	LayersTotal   int        `json:"layers_total,omitempty"`
+	StartedAt     *time.Time `json:"started_at,omitempty"`
 	Message       string     `json:"message,omitempty"`
 	URL           string     `json:"url,omitempty"`
 	UpdatedAt     *time.Time `json:"updated_at,omitempty"`
@@ -82,7 +89,28 @@ func (c *Checker) UpdaterStatus(ctx context.Context) UpdaterInfo {
 	if err := json.Unmarshal(body, &st); err != nil {
 		return UpdaterInfo{Configured: true, Error: "外部更新器返回了无效的状态"}
 	}
+	reconcileUpdaterStatus(c.Current, &st)
 	return UpdaterInfo{Configured: true, Status: &st}
+}
+
+// reconcileUpdaterStatus 对账当前运行版本与更新器状态：
+// 若大库迁移导致就绪探测超时误报失败，但目标版本实际已经启动上线，则校准为已完成，避免误导管理员。
+func reconcileUpdaterStatus(current string, st *UpdaterStatus) {
+	if st == nil || st.TargetVersion == "" {
+		return
+	}
+	cur := strings.TrimPrefix(strings.TrimSpace(current), "v")
+	target := strings.TrimPrefix(strings.TrimSpace(st.TargetVersion), "v")
+	if !ValidVersion(cur) || !ValidVersion(target) || CompareVersion(cur, target) < 0 {
+		return
+	}
+	if st.State == "failed" || st.State == "updating" {
+		done := 100
+		st.State = "succeeded"
+		st.Stage = "done"
+		st.Progress = &done
+		st.Message = fmt.Sprintf("已更新到 %s", cur)
+	}
 }
 
 // Apply 校验目标版本高于当前版本后，请外部更新器执行升级。

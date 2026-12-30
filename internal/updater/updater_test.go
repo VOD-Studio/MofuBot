@@ -294,3 +294,75 @@ func TestBuildCreatePayloadStripsImageLabelsAndMatchesNetworkMode(t *testing.T) 
 		}
 	}
 }
+
+func TestPullTrackerDockerAndPodmanProgress(t *testing.T) {
+	tracker := newPullTracker()
+	frames := []pullFrame{
+		{ID: "layer-a", Status: "Already exists"},
+		{ID: "layer-b", Status: "Downloading", ProgressDetail: &struct {
+			Current int64 `json:"current"`
+			Total   int64 `json:"total"`
+		}{Current: 500, Total: 1000}},
+		{ID: "layer-c", Status: "Downloading", ProgressDetail: &struct {
+			Current int64 `json:"current"`
+			Total   int64 `json:"total"`
+		}{Current: 250, Total: 1000}},
+	}
+	prev := 0
+	for _, f := range frames {
+		tracker.apply(f)
+		pct, _, _, _, _ := tracker.snapshot()
+		if pct < prev {
+			t.Fatalf("进度不应倒退: %d < %d", pct, prev)
+		}
+		prev = pct
+	}
+	pct, cur, total, done, layers := tracker.snapshot()
+	if cur != 750 || total != 2000 || done != 1 || layers != 3 {
+		t.Fatalf("拉取中途统计异常: pct=%d cur=%d total=%d done=%d/%d", pct, cur, total, done, layers)
+	}
+	tracker.apply(pullFrame{ID: "layer-b", Status: "Pull complete"})
+	tracker.apply(pullFrame{ID: "layer-c", Status: "Pull complete"})
+	pct, cur, total, done, layers = tracker.snapshot()
+	if pct != 75 || cur != 2000 || total != 2000 || done != 3 || layers != 3 {
+		t.Fatalf("全部拉取完成后统计异常: pct=%d cur=%d total=%d done=%d/%d", pct, cur, total, done, layers)
+	}
+
+	// Podman 精简流帧也能平滑推进进度。
+	podman := newPullTracker()
+	for _, line := range []string{"Copying blob abc", "Copying blob def", "Copying config 123", "Writing manifest to image destination"} {
+		podman.apply(pullFrame{Stream: line})
+	}
+	pPct, _, _, _, _ := podman.snapshot()
+	if pPct <= 5 || pPct > 75 {
+		t.Fatalf("Podman 流进度超出预期区间: %d", pPct)
+	}
+}
+
+func TestWaitReadyFailsFastWhenContainerExits(t *testing.T) {
+	crashed := &containerInspect{ID: "crashed123456", Name: "/mofubot"}
+	crashed.State.Running = false
+	crashed.State.Status = "exited"
+	crashed.State.ExitCode = 1
+	fd := &fakeDocker{
+		containers: map[string]*containerInspect{"crashed123456": crashed},
+	}
+	sock := startFakeDocker(t, fd)
+	srv := New(Config{
+		Token:      "0123456789abcdef",
+		DockerSock: sock,
+		Container:  "mofubot",
+		ImageRepo:  updates.DefaultImageRepo,
+	})
+	srv.pollInt = 10 * time.Millisecond
+	srv.waitFor = 30 * time.Second
+
+	start := time.Now()
+	err := srv.waitReady(t.Context(), "0.2.40", "crashed123456")
+	if err == nil {
+		t.Fatal("已退出的容器应立即失败")
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("退出容器未快速失败，耗时 %v", time.Since(start))
+	}
+}
