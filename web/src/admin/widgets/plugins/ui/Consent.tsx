@@ -1,15 +1,17 @@
 import { useState } from "react";
 import { channelList } from "#admin/entities/plugin/lib/channels.ts";
 import type { Offer, Package, Plugin } from "#admin/entities/plugin/model/types.ts";
-import { api, HttpError } from "#admin/shared/api/client.ts";
+import { api, Cancelled } from "#admin/shared/api/client.ts";
 import { change, queryClient, read } from "#admin/shared/api/query.ts";
 import { useLanguage } from "#admin/shared/i18n/i18n.ts";
-import { ButtonLink } from "#admin/shared/ui/button.tsx";
+import { Dialog as BaseDialog, DialogContent, DialogTitle } from "#admin/shared/ui/base/dialog.tsx";
+import { Button, ButtonLink } from "#admin/shared/ui/button.tsx";
 import { toast } from "#admin/shared/ui/feedback.tsx";
 import { Toggle } from "#admin/shared/ui/field.tsx";
-import { date, number } from "#common/format.ts";
+import { date, number, size } from "#common/format.ts";
 import { trust } from "../lib/market.ts";
 import { changedPowers, powersOf } from "../lib/powers.ts";
+import { type UploadProgress, uploadPluginArchive } from "../lib/upload.ts";
 import { Ask } from "./Ask.tsx";
 import { Powers } from "./Powers.tsx";
 
@@ -28,41 +30,10 @@ interface Checked {
 	auto: boolean;
 }
 
-const UPLOAD_CHUNK_FALLBACK = 2 * 1024 * 1024;
-
-async function uploadAndCheck(file: File): Promise<{ pack: Package; uploadId?: string }> {
-	let session: { id: string; chunk_size: number };
-	try {
-		session = await api<{ id: string; chunk_size: number }>("POST", "plugin-uploads", { size: file.size });
-	} catch (error) {
-		if (error instanceof HttpError && error.status === 404) {
-			return { pack: await api<Package>("POST", "plugins?check=1", file) };
-		}
-		throw error;
-	}
-	const chunkSize = session.chunk_size > 0 ? session.chunk_size : UPLOAD_CHUNK_FALLBACK;
-	try {
-		for (let offset = 0; offset < file.size; offset += chunkSize) {
-			const slice = file.slice(offset, Math.min(offset + chunkSize, file.size));
-			let lastError: unknown;
-			for (let attempt = 0; attempt < 3; attempt++) {
-				try {
-					await api("PUT", `plugin-uploads/${session.id}?offset=${offset}`, slice);
-					lastError = undefined;
-					break;
-				} catch (error) {
-					lastError = error;
-					if (error instanceof HttpError && error.status >= 400 && error.status < 500) throw error;
-				}
-			}
-			if (lastError) throw lastError;
-		}
-		const pack = await api<Package>("POST", `plugin-uploads/${session.id}/check`);
-		return { pack, uploadId: session.id };
-	} catch (error) {
-		void api("DELETE", `plugin-uploads/${session.id}`).catch(() => undefined);
-		throw error;
-	}
+interface Uploading {
+	name: string;
+	progress: UploadProgress;
+	cancel: () => void;
 }
 
 /**
@@ -71,27 +42,48 @@ async function uploadAndCheck(file: File): Promise<{ pack: Package; uploadId?: s
  */
 export function useInstall(onInstalled?: (plugin: Plugin) => void) {
 	const [checked, setChecked] = useState<Checked>();
+	const [uploading, setUploading] = useState<Uploading>();
 	const install = async (wanted: Wanted) => {
-		const [{ pack, uploadId }, { plugins }, { version }] = await Promise.all([
-			wanted instanceof File
-				? uploadAndCheck(wanted)
-				: api<Package>("POST", "market/check", {
-						source: wanted.offer.source,
-						id: wanted.offer.id,
-						version: wanted.version,
-					}).then((pack) => ({ pack, uploadId: undefined })),
-			queryClient.ensureQueryData(read<{ plugins: Plugin[] }>("plugins")),
-			queryClient.ensureQueryData(read<{ version: string }>("status")),
-		]);
-		const now = plugins.find((p) => p.manifest.id === pack.manifest.id);
-		setChecked({
-			wanted,
-			pack,
-			uploadId,
-			granted: now?.settings.granted ?? [],
-			mofubot: version,
-			auto: now?.settings.auto_update ?? false,
-		});
+		let controller: AbortController | undefined;
+		if (wanted instanceof File) {
+			controller = new AbortController();
+			const cancel = () => controller?.abort();
+			setUploading({
+				name: wanted.name,
+				progress: { phase: "uploading", loaded: 0, total: wanted.size, chunksDone: 0, chunksTotal: 0 },
+				cancel,
+			});
+		}
+		try {
+			const [{ pack, uploadId }, { plugins }, { version }] = await Promise.all([
+				wanted instanceof File
+					? uploadPluginArchive(wanted, {
+							signal: controller?.signal,
+							onProgress: (progress) => setUploading((now) => (now ? { ...now, progress } : now)),
+						})
+					: api<Package>("POST", "market/check", {
+							source: wanted.offer.source,
+							id: wanted.offer.id,
+							version: wanted.version,
+						}).then((pack) => ({ pack, uploadId: undefined })),
+				queryClient.ensureQueryData(read<{ plugins: Plugin[] }>("plugins")),
+				queryClient.ensureQueryData(read<{ version: string }>("status")),
+			]);
+			setUploading(undefined);
+			const now = plugins.find((p) => p.manifest.id === pack.manifest.id);
+			setChecked({
+				wanted,
+				pack,
+				uploadId,
+				granted: now?.settings.granted ?? [],
+				mofubot: version,
+				auto: now?.settings.auto_update ?? false,
+			});
+		} catch (error) {
+			setUploading(undefined);
+			if (error instanceof Cancelled) return;
+			throw error;
+		}
 	};
 	const close = () => {
 		const id = checked?.uploadId;
@@ -100,20 +92,59 @@ export function useInstall(onInstalled?: (plugin: Plugin) => void) {
 			void api("DELETE", `plugin-uploads/${id}`).catch(() => undefined);
 		}
 	};
-	const dialog = checked && (
-		<Consent
-			{...checked}
-			onClose={close}
-			onOther={async (version) => {
-				if (!(checked.wanted instanceof File)) await install({ ...checked.wanted, version });
-			}}
-			onInstalled={(plugin) => {
-				setChecked(undefined);
-				onInstalled?.(plugin);
-			}}
-		/>
+	const dialog = uploading ? (
+		<UploadDialog {...uploading} />
+	) : (
+		checked && (
+			<Consent
+				{...checked}
+				onClose={close}
+				onOther={async (version) => {
+					if (!(checked.wanted instanceof File)) await install({ ...checked.wanted, version });
+				}}
+				onInstalled={(plugin) => {
+					setChecked(undefined);
+					onInstalled?.(plugin);
+				}}
+			/>
+		)
 	);
 	return [install, dialog] as const;
+}
+
+function UploadDialog({ name, progress, cancel }: Uploading) {
+	const checking = progress.phase === "checking";
+	const percent = progress.total > 0 ? Math.min(100, Math.round((progress.loaded / progress.total) * 100)) : 0;
+	return (
+		<BaseDialog open onOpenChange={(open) => !open && cancel()}>
+			<DialogContent aria-describedby={undefined} onInteractOutside={(e) => e.preventDefault()} className="sm:max-w-md">
+				<DialogTitle className="wrap-anywhere px-6 pt-6 pr-18 pb-1">{checking ? "正在检查安装包" : "正在上传安装包"}</DialogTitle>
+				<div className="flex flex-col gap-3 px-6 pt-2 pb-3">
+					<p className="truncate text-mut text-sm">{name}</p>
+					<div className="h-3.5 overflow-hidden rounded-full bg-off">
+						{checking ? (
+							<span className="striped packing block h-full rounded-full" />
+						) : (
+							<span
+								className="block h-full rounded-full bg-hot transition-[width] duration-200"
+								style={{ width: `${percent}%` }}
+							/>
+						)}
+					</div>
+					<p role="status" className="text-mut text-sm tabular-nums">
+						{checking
+							? "上传完成，正在核对清单和权限"
+							: progress.chunksTotal > 1
+								? `已上传 ${size(progress.loaded)} / ${size(progress.total)}（${percent}%，${progress.chunksDone}/${progress.chunksTotal} 片）`
+								: `已上传 ${size(progress.loaded)} / ${size(progress.total)}（${percent}%）`}
+					</p>
+				</div>
+				<footer className="flex justify-end px-6 pt-2 pb-[max(--spacing(6),env(safe-area-inset-bottom))]">
+					<Button onClick={cancel}>取消</Button>
+				</footer>
+			</DialogContent>
+		</BaseDialog>
+	);
 }
 
 /** 两个版本号谁新，分不出来时当成更新 */

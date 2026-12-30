@@ -23,7 +23,7 @@ import { Telegram } from "./Telegram.tsx";
 
 export function PlatformPage() {
 	const { platform: id } = useParams({ from: "/channels/platform/$platform" });
-	const { places, library } = usePlaces();
+	const { places, library } = usePlaces({ live: true });
 	const place = places.find((p) => p.id === id);
 	const { platform, kind } = place ?? {};
 	if (!place || !platform || !kind) return <Navigate to="/channels" replace />;

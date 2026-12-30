@@ -55,7 +55,7 @@ export function ScanDialog({
 	const state = scan?.state ?? "loading";
 	const advance = ({ state, platform: made }: Scan) => {
 		setScan((now) => now && { ...now, state });
-		if (state === "done") (made && onDone ? onDone(made) : refresh()).catch(report);
+		if (state === "done") (made && onDone ? onDone(made) : refresh("platforms", "sites", "personas")).catch(report);
 	};
 	const onPolled = useEffectEvent(advance);
 	useEffect(() => {

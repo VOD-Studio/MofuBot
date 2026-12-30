@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,18 +18,27 @@ import (
 )
 
 const (
-	pluginUploadChunkSize   = 2 << 20 // 2 MiB，兼容常见 8 MiB / 10 MiB 反向代理与 HTTP/2 代理限制
-	pluginUploadMaxChunk    = 4 << 20 // 单分片服务端容忍上限 4 MiB
+	pluginUploadChunkSize   = 512 << 10 // 512 KiB，降低弱网/代理下单片耗时与重传代价，且可完全驻留反代内存缓冲
+	pluginUploadMaxChunk    = 4 << 20   // 单分片服务端容忍上限 4 MiB，兼容旧版客户端
+	pluginUploadConcurrency = 3         // 建议并发分片数，突破单连接高延迟带宽瓶颈
 	pluginUploadTTL         = 15 * time.Minute
 	pluginUploadMaxSessions = 16
 )
 
+type byteRange struct {
+	start int64
+	end   int64
+}
+
 type stagedUpload struct {
 	id        string
 	path      string
-	size      int64
 	expected  int64
+	ranges    []byteRange
+	received  int64
 	updatedAt time.Time
+	writeMu   sync.Mutex
+	removed   bool
 }
 
 type pluginUploadStore struct {
@@ -44,10 +54,60 @@ func newPluginUploadStore() *pluginUploadStore {
 	}
 }
 
-func (u *pluginUploadStore) pruneLocked(now time.Time) {
+func mergeByteRange(ranges []byteRange, add byteRange) ([]byteRange, int64) {
+	if add.end <= add.start {
+		var total int64
+		for _, r := range ranges {
+			total += r.end - r.start
+		}
+		return ranges, total
+	}
+	merged := append(slices.Clone(ranges), add)
+	slices.SortFunc(merged, func(a, b byteRange) int {
+		if a.start != b.start {
+			if a.start < b.start {
+				return -1
+			}
+			return 1
+		}
+		if a.end < b.end {
+			return -1
+		}
+		if a.end > b.end {
+			return 1
+		}
+		return 0
+	})
+	out := merged[:0]
+	var total int64
+	for _, r := range merged {
+		if len(out) == 0 || r.start > out[len(out)-1].end {
+			out = append(out, r)
+		} else if r.end > out[len(out)-1].end {
+			out[len(out)-1].end = r.end
+		}
+	}
+	for _, r := range out {
+		total += r.end - r.start
+	}
+	return out, total
+}
+
+func cleanupStaged(items []*stagedUpload) {
+	for _, item := range items {
+		item.writeMu.Lock()
+		item.removed = true
+		path := item.path
+		item.writeMu.Unlock()
+		_ = os.Remove(path)
+	}
+}
+
+func (u *pluginUploadStore) pruneLocked(now time.Time) []*stagedUpload {
+	var expired []*stagedUpload
 	for id, item := range u.entries {
 		if now.Sub(item.updatedAt) > pluginUploadTTL {
-			_ = os.Remove(item.path)
+			expired = append(expired, item)
 			delete(u.entries, id)
 		}
 	}
@@ -62,9 +122,10 @@ func (u *pluginUploadStore) pruneLocked(now time.Time) {
 		if oldestID == "" {
 			break
 		}
-		_ = os.Remove(u.entries[oldestID].path)
+		expired = append(expired, u.entries[oldestID])
 		delete(u.entries, oldestID)
 	}
+	return expired
 }
 
 func (u *pluginUploadStore) create(expected int64) (string, error) {
@@ -88,46 +149,59 @@ func (u *pluginUploadStore) create(expected int64) (string, error) {
 	id := hex.EncodeToString(raw[:])
 
 	u.mu.Lock()
-	defer u.mu.Unlock()
 	now := u.now()
-	u.pruneLocked(now)
+	expired := u.pruneLocked(now)
 	u.entries[id] = &stagedUpload{
 		id:        id,
 		path:      path,
 		expected:  expected,
 		updatedAt: now,
 	}
+	u.mu.Unlock()
+	cleanupStaged(expired)
 	return id, nil
 }
 
-func (u *pluginUploadStore) appendChunk(id string, offset int64, data []byte) (int64, error) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	now := u.now()
-	u.pruneLocked(now)
-	item, ok := u.entries[id]
-	if !ok {
-		return 0, os.ErrNotExist
-	}
+func (u *pluginUploadStore) writeChunk(id string, offset int64, data []byte) (int64, error) {
 	if offset < 0 {
 		return 0, errors.New("分片偏移量无效")
 	}
-	// 重试同一分片时幂等返回，避免网络抖动重传失败。
-	if offset+int64(len(data)) == item.size && len(data) > 0 {
+
+	u.mu.Lock()
+	now := u.now()
+	expired := u.pruneLocked(now)
+	item, ok := u.entries[id]
+	if ok {
 		item.updatedAt = now
-		return item.size, nil
 	}
-	if offset != item.size {
-		return 0, fmt.Errorf("分片偏移量不连续（期望 %d，收到 %d）", item.size, offset)
+	u.mu.Unlock()
+	cleanupStaged(expired)
+	if !ok {
+		return 0, os.ErrNotExist
 	}
-	if item.size+int64(len(data)) > plugin.MaxArchive {
+
+	end := offset + int64(len(data))
+	if end < offset || end > plugin.MaxArchive {
 		return 0, fmt.Errorf("安装包超过大小上限（最大 %d 字节）", plugin.MaxArchive)
 	}
-	f, err := os.OpenFile(item.path, os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- 路径由 CreateTemp 生成并由服务端持有
+
+	item.writeMu.Lock()
+	defer item.writeMu.Unlock()
+	if item.removed {
+		return 0, os.ErrNotExist
+	}
+	if item.expected > 0 && end > item.expected {
+		return 0, fmt.Errorf("分片超出声明的安装包大小（期望 %d，收到至 %d）", item.expected, end)
+	}
+	if len(data) == 0 {
+		return item.received, nil
+	}
+
+	f, err := os.OpenFile(item.path, os.O_WRONLY, 0o600) // #nosec G304 -- 路径由 CreateTemp 生成并由服务端持有
 	if err != nil {
 		return 0, err
 	}
-	n, writeErr := f.Write(data)
+	_, writeErr := f.WriteAt(data, offset)
 	closeErr := f.Close()
 	if writeErr != nil {
 		return 0, writeErr
@@ -135,38 +209,73 @@ func (u *pluginUploadStore) appendChunk(id string, offset int64, data []byte) (i
 	if closeErr != nil {
 		return 0, closeErr
 	}
-	item.size += int64(n)
-	item.updatedAt = now
-	return item.size, nil
+	item.ranges, item.received = mergeByteRange(item.ranges, byteRange{start: offset, end: end})
+
+	u.mu.Lock()
+	if _, still := u.entries[id]; still {
+		item.updatedAt = u.now()
+	}
+	u.mu.Unlock()
+	return item.received, nil
+}
+
+func (u *pluginUploadStore) status(id string) (received, expected int64, err error) {
+	u.mu.Lock()
+	now := u.now()
+	expired := u.pruneLocked(now)
+	item, ok := u.entries[id]
+	if ok {
+		item.updatedAt = now
+	}
+	u.mu.Unlock()
+	cleanupStaged(expired)
+	if !ok {
+		return 0, 0, os.ErrNotExist
+	}
+	item.writeMu.Lock()
+	defer item.writeMu.Unlock()
+	if item.removed {
+		return 0, 0, os.ErrNotExist
+	}
+	return item.received, item.expected, nil
 }
 
 func (u *pluginUploadStore) readArchive(id string) ([]byte, error) {
 	u.mu.Lock()
 	now := u.now()
-	u.pruneLocked(now)
+	expired := u.pruneLocked(now)
 	item, ok := u.entries[id]
+	if ok {
+		item.updatedAt = now
+	}
+	u.mu.Unlock()
+	cleanupStaged(expired)
 	if !ok {
-		u.mu.Unlock()
 		return nil, os.ErrNotExist
 	}
-	path := item.path
-	expected := item.expected
-	size := item.size
-	item.updatedAt = now
-	u.mu.Unlock()
 
-	if size == 0 || (expected > 0 && size != expected) {
-		return nil, fmt.Errorf("安装包尚未上传完整（已收 %d / 期望 %d 字节）", size, expected)
+	item.writeMu.Lock()
+	defer item.writeMu.Unlock()
+	if item.removed {
+		return nil, os.ErrNotExist
 	}
-	return os.ReadFile(path) // #nosec G304 -- 路径由 CreateTemp 生成并由服务端持有
+	complete := len(item.ranges) == 1 && item.ranges[0].start == 0 && item.ranges[0].end > 0 &&
+		(item.expected == 0 || item.ranges[0].end == item.expected)
+	if !complete {
+		return nil, fmt.Errorf("安装包尚未上传完整（已收 %d / 期望 %d 字节）", item.received, item.expected)
+	}
+	return os.ReadFile(item.path) // #nosec G304 -- 路径由 CreateTemp 生成并由服务端持有
 }
 
 func (u *pluginUploadStore) remove(id string) {
 	u.mu.Lock()
-	defer u.mu.Unlock()
-	if item, ok := u.entries[id]; ok {
-		_ = os.Remove(item.path)
+	item, ok := u.entries[id]
+	if ok {
 		delete(u.entries, id)
+	}
+	u.mu.Unlock()
+	if ok {
+		cleanupStaged([]*stagedUpload{item})
 	}
 }
 
@@ -186,9 +295,29 @@ func (s *Server) pluginUploadRoutes() {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"id":         id,
-			"chunk_size": pluginUploadChunkSize,
-			"max_size":   plugin.MaxArchive,
+			"id":          id,
+			"chunk_size":  pluginUploadChunkSize,
+			"max_size":    plugin.MaxArchive,
+			"parallel":    true,
+			"concurrency": pluginUploadConcurrency,
+		})
+	})
+
+	s.admin("GET /v1/admin/plugin-uploads/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimSpace(r.PathValue("id"))
+		received, expected, err := s.uploads.status(id)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				writeError(w, http.StatusNotFound, "not_found", "上传会话已过期，请重新选择安装包")
+				return
+			}
+			fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id":       id,
+			"received": received,
+			"expected": expected,
 		})
 	})
 
@@ -202,10 +331,14 @@ func (s *Server) pluginUploadRoutes() {
 		}
 		chunk, err := io.ReadAll(http.MaxBytesReader(w, r.Body, pluginUploadMaxChunk))
 		if err != nil {
-			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "单个分片过大或上传中断")
+			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+				writeError(w, http.StatusRequestEntityTooLarge, "too_large", "单个分片超过大小上限")
+				return
+			}
+			writeError(w, http.StatusRequestTimeout, "upload_interrupted", "分片上传中断，请重试")
 			return
 		}
-		received, err := s.uploads.appendChunk(id, offset, chunk)
+		received, err := s.uploads.writeChunk(id, offset, chunk)
 		if err != nil {
 			switch {
 			case errors.Is(err, os.ErrNotExist):

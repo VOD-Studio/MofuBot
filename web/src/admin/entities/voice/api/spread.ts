@@ -8,6 +8,6 @@ export async function spread(voice: OwnVoice) {
 	for (const copy of voice.copies.filter((c) => !c.ready)) {
 		await api("POST", `voices/${voice.id}/copies/${copy.account}`).catch(() => failed++);
 	}
-	await refresh();
+	await refresh("voices");
 	return failed;
 }

@@ -76,20 +76,22 @@ type Server struct {
 	waitFor time.Duration
 	pollInt time.Duration
 
-	mu      sync.Mutex
-	running bool
-	status  updates.UpdaterStatus
+	mu        sync.Mutex
+	running   bool
+	startedAt *time.Time
+	status    updates.UpdaterStatus
 }
 
 // New 创建外部更新器服务。
 func New(cfg Config) *Server {
 	now := time.Now().UTC()
 	s := &Server{
-		cfg:     cfg,
-		engine:  newDockerClient(cfg.DockerSock),
-		health:  &http.Client{Timeout: 4 * time.Second, Transport: &http.Transport{Proxy: nil}},
+		cfg:    cfg,
+		engine: newDockerClient(cfg.DockerSock),
+		// 容器重建后会换 IP，禁用长连接复用确保每次探测都连接新容器。
+		health:  &http.Client{Timeout: 4 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}},
 		mux:     http.NewServeMux(),
-		waitFor: 45 * time.Second,
+		waitFor: 5 * time.Minute,
 		pollInt: time.Second,
 		status:  updates.UpdaterStatus{State: "idle", UpdatedAt: &now},
 	}
@@ -163,10 +165,15 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
+	initial := 2
 	s.running = true
+	s.startedAt = &now
 	s.status = updates.UpdaterStatus{
 		State:         "updating",
 		TargetVersion: req.Version,
+		Stage:         "pulling",
+		Progress:      &initial,
+		StartedAt:     &now,
 		Message:       "正在拉取新镜像",
 		UpdatedAt:     &now,
 	}
@@ -177,33 +184,68 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, st)
 }
 
-func (s *Server) setProgress(state, version, message string, done bool) {
+type progressPatch struct {
+	state        string
+	version      string
+	stage        string
+	Message      string
+	progress     *int
+	currentBytes int64
+	totalBytes   int64
+	layersDone   int
+	layersTotal  int
+	done         bool
+}
+
+func intPtr(v int) *int { return &v }
+
+func (s *Server) setProgress(p progressPatch) {
 	now := time.Now().UTC()
 	s.mu.Lock()
-	s.status = updates.UpdaterStatus{
-		State:         state,
-		TargetVersion: version,
-		Message:       message,
+	next := updates.UpdaterStatus{
+		State:         p.state,
+		TargetVersion: p.version,
+		Stage:         p.stage,
+		Progress:      p.progress,
+		CurrentBytes:  p.currentBytes,
+		TotalBytes:    p.totalBytes,
+		LayersDone:    p.layersDone,
+		LayersTotal:   p.layersTotal,
+		StartedAt:     s.startedAt,
+		Message:       p.Message,
 		UpdatedAt:     &now,
 	}
-	if done {
+	s.status = next
+	if p.done {
 		s.running = false
 	}
 	s.mu.Unlock()
 }
 
 func (s *Server) runUpdate(version, targetRef string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 
 	err := s.applyContainerUpdate(ctx, version, targetRef)
 	if err != nil {
 		slog.Error("更新 MofuBot 容器失败", "version", version, "image", targetRef, "error", err)
-		s.setProgress("failed", version, err.Error(), true)
+		s.setProgress(progressPatch{
+			state:   "failed",
+			version: version,
+			Message: err.Error(),
+			done:    true,
+		})
 		return
 	}
 	slog.Info("MofuBot 容器已更新", "version", version, "image", targetRef)
-	s.setProgress("succeeded", version, fmt.Sprintf("已更新到 %s", version), true)
+	s.setProgress(progressPatch{
+		state:    "succeeded",
+		version:  version,
+		stage:    "done",
+		progress: intPtr(100),
+		Message:  fmt.Sprintf("已更新到 %s", version),
+		done:     true,
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

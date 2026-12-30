@@ -50,7 +50,7 @@ export function SongsCard({ robot }: { robot: string }) {
 		}
 		setProgress("");
 		if (last) toast(added === list.length ? `已添加 ${added} 首` : `已添加 ${added} 首，其余重复或无法使用`);
-		await refresh();
+		await refresh("songs");
 		// 只传一首时接着填说明
 		if (list.length === 1 && last) setChosen(last);
 	};

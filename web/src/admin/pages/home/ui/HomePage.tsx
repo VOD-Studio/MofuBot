@@ -26,7 +26,7 @@ const SKIPPED = "mofubot:skipped";
 
 export function HomePage() {
 	const models = useData<ModelConfig>("models");
-	const { places } = usePlaces();
+	const { places } = usePlaces({ live: true });
 	const [skipped, setSkipped] = useState(() => localStorage.getItem(SKIPPED) !== null);
 	const talks = (models.routes.chat ?? []).length > 0;
 	// 打开时没有配好就一直显示，配好最后一步不会突然换成另一个页面

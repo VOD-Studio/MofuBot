@@ -1,5 +1,5 @@
 import type { Plugin, PluginSettings } from "#admin/entities/plugin/model/types.ts";
-import { amend } from "#admin/shared/api/query.ts";
+import { amend, refresh } from "#admin/shared/api/query.ts";
 import { useLanguage } from "#admin/shared/i18n/i18n.ts";
 import { Hint } from "#admin/shared/ui/display.tsx";
 import { Toggle } from "#admin/shared/ui/field.tsx";
@@ -11,12 +11,15 @@ import { Powers } from "./Powers.tsx";
 import { useStored } from "./Uninstall.tsx";
 
 /** 改插件的设置，其余的不动 */
-export const saveSettings = (id: string, edit: Partial<PluginSettings>) =>
-	amend<{ plugins: Plugin[] }>(
+export const saveSettings = async (id: string, edit: Partial<PluginSettings>) => {
+	const result = await amend<{ plugins: Plugin[] }>(
 		"plugins",
 		({ plugins }) => ({ ...plugins.find((p) => p.manifest.id === id)?.settings, ...edit }),
 		`plugins/${id}`,
 	);
+	if ("beta" in edit) void refresh("market");
+	return result;
+};
 
 /** 插件能做什么，可选的在这里给或者收回 */
 export function Access({ plugin: { manifest, settings } }: { plugin: Plugin }) {

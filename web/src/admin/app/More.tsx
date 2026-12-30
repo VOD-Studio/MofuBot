@@ -38,7 +38,7 @@ export const MORE = {
 
 /** 右边的一句现状。只是顺便看看，读不到就空着 */
 function useNow<T>(path: string, say: (data: T) => string) {
-	const { data } = useQuery({ ...read<T>(path), meta: { quiet: true } });
+	const { data } = useQuery({ ...read<T>(path), staleTime: 60_000, meta: { quiet: true } });
 	return data && say(data);
 }
 

@@ -24,6 +24,13 @@ export interface AvailableRelease {
 export interface UpdaterStatus {
 	state: "idle" | "updating" | "succeeded" | "failed" | string;
 	target_version?: string;
+	stage?: "pulling" | "verifying" | "recreating" | "starting" | "cleaning" | "done" | string;
+	progress?: number;
+	current_bytes?: number;
+	total_bytes?: number;
+	layers_done?: number;
+	layers_total?: number;
+	started_at?: string;
 	message?: string;
 	url?: string;
 	updated_at?: string;

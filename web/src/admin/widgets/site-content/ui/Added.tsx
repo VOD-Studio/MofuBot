@@ -35,7 +35,7 @@ export function Added({ base }: { base: string }) {
 			}
 			toast(`已导入 ${files.length} 份资料`);
 		} finally {
-			await refresh();
+			await refresh(`${base}/documents`, "sites");
 		}
 	};
 	return (

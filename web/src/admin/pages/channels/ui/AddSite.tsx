@@ -47,7 +47,7 @@ export function AddSite({ library, robot }: { library: PersonaLibrary; robot: st
 					e.preventDefault();
 					void run(async () => {
 						setCreated(await createSite(name, picked));
-						await refresh();
+						await refresh("sites", "personas");
 					});
 				}}
 			>

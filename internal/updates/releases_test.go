@@ -253,3 +253,17 @@ func TestExtractImageRef(t *testing.T) {
 		})
 	}
 }
+
+func TestReconcileUpdaterStatus(t *testing.T) {
+	stale := &UpdaterStatus{State: "failed", TargetVersion: "0.2.39", Message: "等待新容器就绪超时"}
+	reconcileUpdaterStatus("0.2.39", stale)
+	if stale.State != "succeeded" || stale.Stage != "done" || stale.Progress == nil || *stale.Progress != 100 {
+		t.Fatalf("目标版本已运行时应校准为成功，实际 %+v", stale)
+	}
+
+	realFail := &UpdaterStatus{State: "failed", TargetVersion: "0.2.40", Message: "拉取镜像失败"}
+	reconcileUpdaterStatus("0.2.39", realFail)
+	if realFail.State != "failed" {
+		t.Fatalf("尚未升级到目标版本时应保留失败状态，实际 %+v", realFail)
+	}
+}

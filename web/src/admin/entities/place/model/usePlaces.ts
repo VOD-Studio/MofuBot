@@ -34,9 +34,10 @@ const siteState = (site: Site): Place["state"] =>
 				? { label: "断开了", tone: "pink" }
 				: { label: "等它连过来", tone: "lilac" };
 
-export function usePlaces() {
-	const { sites } = useData<{ sites: Site[] }>("sites", () => 30_000);
-	const { kinds, platforms } = useData<Platforms>("platforms", pollPlatforms);
+export function usePlaces(options?: { live?: boolean }) {
+	const live = options?.live ?? false;
+	const { sites } = useData<{ sites: Site[] }>("sites", live ? () => 30_000 : undefined);
+	const { kinds, platforms } = useData<Platforms>("platforms", live ? pollPlatforms : undefined);
 	const library = useData<PersonaLibrary>("personas");
 	const places: Place[] = sites.map((site) => ({
 		id: site.id,

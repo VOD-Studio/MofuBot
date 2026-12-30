@@ -9,8 +9,8 @@ export const queryClient = new QueryClient({
 	queryCache: new QueryCache({ onError: (error, { meta }) => meta?.quiet || report(error) }),
 	defaultOptions: {
 		queries: {
-			// 悬停预读、切页和刚保存后的窗口期内复用缓存，避免短时间反复重拉同一接口。
-			staleTime: 30_000,
+			// 切页和刚保存后的窗口期内复用缓存，避免短时间反复重拉同一接口。
+			staleTime: 60_000,
 			// 离开半小时内再回来，先显示上次的内容，再按需更新。
 			gcTime: 30 * 60_000,
 			// 后台管理页不在切回浏览器标签时批量重拉全部接口，减少无谓请求。
@@ -45,7 +45,7 @@ export function useData<T>(path: string, poll?: (data: T) => number | false) {
  */
 export const prepare = (paths: string[]) =>
 	Promise.all(
-		paths.map((path) => {
+		[...new Set(paths)].map((path) => {
 			const known = queryClient.getQueryData([path]) !== undefined;
 			const reading = queryClient.prefetchQuery(read(path));
 			return known ? undefined : reading;
@@ -109,7 +109,7 @@ export async function change<T>(
 	invalidate?: string[],
 ) {
 	const result = await api<T>(method, path, body);
-	const targets = invalidate ?? relatedPaths(path);
+	const targets = invalidate ?? relatedPaths(path, method);
 	if (targets === null) {
 		await refresh();
 	} else if (targets.length > 0) {

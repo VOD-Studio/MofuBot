@@ -9,7 +9,7 @@ export function matchesQueryPath(queryPath: string, target: string): boolean {
  * 把后台写接口映射到真正受影响的查询键集合，避免保存一处配置时牵连整站无关接口。
  * 返回 null 表示无法归类，调用方退回全量刷新以保底一致性。
  */
-export function relatedPaths(rawPath: string): string[] | null {
+export function relatedPaths(rawPath: string, method?: string): string[] | null {
 	const path = (rawPath.split("?")[0] ?? "").replace(/^\/+/, "");
 	if (!path) return null;
 
@@ -30,7 +30,15 @@ export function relatedPaths(rawPath: string): string[] | null {
 		if (m) return [path, "plugins"];
 		const id = /^plugins\/([^/]+)/.exec(path)?.[1];
 		if (id) {
-			return ["plugins", "plugin-shelf", "market", `plugins/${id}/data`, `plugins/${id}/logs`, `plugins/${id}/diagnostics`];
+			if (path === `plugins/${id}/setback`) return ["plugins"];
+			if (path === `plugins/${id}/restart`) {
+				return ["plugins", `plugins/${id}/logs`, `plugins/${id}/diagnostics`];
+			}
+			// 卸载会改变市场中的已安装状态；普通启停和改配置不触发远端市场刷新。
+			if (method === "DELETE") {
+				return ["plugins", "plugin-shelf", "market", `plugins/${id}/data`, `plugins/${id}/logs`, `plugins/${id}/diagnostics`];
+			}
+			return ["plugins", "plugin-shelf", `plugins/${id}/logs`, `plugins/${id}/diagnostics`];
 		}
 		return ["plugins", "plugin-shelf", "market"];
 	}
@@ -42,33 +50,34 @@ export function relatedPaths(rawPath: string): string[] | null {
 	if (path.startsWith("places/")) return [path];
 
 	// 模型 / 供应商 / 路由
-	if (
-		path === "models" ||
-		path.startsWith("models/") ||
-		path === "providers" ||
-		path.startsWith("providers/") ||
-		path.startsWith("routes/")
-	) {
-		return ["models", "balance", "overview"];
+	if (path === "providers" || path.startsWith("providers/")) {
+		return ["models", "providers", "overview"];
+	}
+	if (path === "models" || path.startsWith("models/") || path.startsWith("routes/")) {
+		return ["models", "overview"];
 	}
 
 	// 角色人设
+	if (/^personas\/[^/]+\/voices$/.test(path)) return ["personas"];
 	if (path === "personas" || path.startsWith("personas/")) return ["personas", "sites", "platforms"];
 
 	// 表情包
-	if (path === "stickers" || path.startsWith("stickers/") || path === "sticker-settings" || path.startsWith("sticker-packs/")) {
-		return ["stickers", "personas"];
+	if (path.startsWith("sticker-packs/")) return ["stickers", "personas"];
+	if (path === "stickers" || path.startsWith("stickers/") || path === "sticker-settings") {
+		return ["stickers"];
 	}
 
 	// 歌曲 / 翻唱
-	if (path === "songs" || path.startsWith("songs/") || path === "covers" || path.startsWith("covers/")) {
-		return ["songs", "covers"];
-	}
+	if (path === "songs" || path.startsWith("songs/")) return ["songs"];
+	if (path === "covers" || path.startsWith("covers/")) return ["covers", "songs"];
 
 	// 音色
-	if (path === "voices" || path.startsWith("voices/")) return ["voices", "personas"];
+	if (path === "voices" || path.startsWith("voices/")) {
+		return method === "DELETE" ? ["voices", "personas"] : ["voices"];
+	}
 
 	// 本地共享文件
+	if (path === "files/content") return ["files/list"];
 	if (path === "files" || path.startsWith("files/")) return ["files"];
 
 	// 后台外观 / 主题
@@ -89,7 +98,7 @@ export function relatedPaths(rawPath: string): string[] | null {
 			case undefined:
 				return ["sites", "platforms", "personas"];
 			case "settings":
-				return [`${base}/settings`, "sites", "personas"];
+				return [`${base}/settings`];
 			case "persona":
 				return ["sites", "personas", `${base}/settings`];
 			case "rooms":
@@ -104,8 +113,12 @@ export function relatedPaths(rawPath: string): string[] | null {
 				return [`${base}/journal`];
 			case "grants":
 				return [`${base}/grants`];
-			case "platforms":
+			case "platforms": {
+				const platSub = /^sites\/[^/]+\/platforms\/[^/]+\/([^/]+)/.exec(path)?.[1];
+				if (platSub === "menu") return [path, "platforms"];
+				if (platSub) return ["platforms"];
 				return ["platforms", "sites", "personas"];
+			}
 			case "traces":
 				return [`${base}/traces`];
 			case "calls":

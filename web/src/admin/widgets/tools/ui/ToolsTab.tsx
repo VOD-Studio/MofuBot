@@ -18,7 +18,11 @@ import { WebCard, WebDialog } from "./Web.tsx";
 
 export function ToolsTab() {
 	const data = useData<Connections>("connections", ({ settings, status }) => {
-		const waiting = settings.servers.some((s) => s.enabled && !status.find((v) => v.id === s.id)?.connected);
+		const waiting = settings.servers.some((s) => {
+			if (!s.enabled) return false;
+			const st = status.find((v) => v.id === s.id);
+			return !st?.connected && !st?.error;
+		});
 		return waiting && 3000;
 	});
 	const { sites } = useData<{ sites: Site[] }>("sites");

@@ -34,10 +34,14 @@ export function FunctionsTab({ base }: { base: string }) {
 	const off = shown.some((f) => disabled.has(f.name));
 	const toggle = (list: SiteFunction[], enabled: boolean) => {
 		const names = list.map((f) => f.name);
-		return amend<Settings>(`${base}/settings`, (now) => {
-			const others = (now.disabled_functions ?? []).filter((name) => !names.includes(name));
-			return { ...now, disabled_functions: enabled ? others : [...others, ...names] };
-		});
+		return amend<Settings>(
+			`${base}/settings`,
+			(now) => {
+				const others = (now.disabled_functions ?? []).filter((name) => !names.includes(name));
+				return { ...now, disabled_functions: enabled ? others : [...others, ...names] };
+			},
+			{ cacheResponse: true },
+		);
 	};
 	if (functions.length === 0) return <Empty title="还没有功能">功能由网站登记，连接后会出现在这里。</Empty>;
 	return (

@@ -73,4 +73,4 @@ export const pollPlatforms = ({ platforms }: Platforms) =>
 		({ kind, status }) => status.state === "connecting" || (kind === "telegram" && status.state === "online" && !status.bot),
 	)
 		? 2_000
-		: 10_000;
+		: 30_000;
