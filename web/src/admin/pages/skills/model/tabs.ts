@@ -4,6 +4,7 @@ const NEEDS = {
 	tools: ["connections", "sites", "files"],
 	agents: ["connections", "sites"],
 	guides: ["connections", "sites"],
+	commands: ["connections", "sites"],
 	plugins: ["plugins"],
 };
 export type TabId = keyof typeof NEEDS;

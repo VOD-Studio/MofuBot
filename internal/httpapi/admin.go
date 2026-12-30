@@ -309,6 +309,19 @@ func (s *Server) assistantAdminRoutes() {
 	},
 	) (map[string]any, error) {
 		err := s.Connections.SaveSkills(ctx, in.Skills)
+		if err == nil && s.Platforms != nil {
+			s.Platforms.Refresh()
+		}
+		return connections(), err
+	})
+	save(s, "PUT /v1/admin/connections/commands", 2<<20, func(ctx context.Context, _ *http.Request, in struct {
+		Commands []connect.CustomCommand `json:"commands"`
+	},
+	) (map[string]any, error) {
+		err := s.Connections.SaveCommands(ctx, in.Commands)
+		if err == nil && s.Platforms != nil {
+			s.Platforms.Refresh()
+		}
 		return connections(), err
 	})
 	s.admin("GET /v1/admin/connections/runs", func(w http.ResponseWriter, r *http.Request) {

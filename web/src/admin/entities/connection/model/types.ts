@@ -42,8 +42,26 @@ export interface ConversationSkill extends SkillDraft {
 	description: string;
 	builtin?: boolean;
 }
+export interface CommandButton {
+	text: string;
+	url: string;
+}
+export interface CustomCommand extends Audience {
+	enabled: boolean;
+	name: string;
+	description: string;
+	reply: string;
+	buttons: CommandButton[];
+	no_preview: boolean;
+}
 export interface Connections {
-	settings: { web: WebAccess; servers: McpServer[]; agents: ExternalAgent[]; skills: ConversationSkill[] };
+	settings: {
+		web: WebAccess;
+		servers: McpServer[];
+		agents: ExternalAgent[];
+		skills: ConversationSkill[];
+		commands: CustomCommand[];
+	};
 	status: { id: string; connected: boolean; error: string; tools: string[] }[];
 	search_kinds: { id: string; label: string; help: string; default_base_url: string; needs_key: boolean }[];
 }

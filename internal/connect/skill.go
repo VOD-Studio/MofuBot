@@ -99,31 +99,35 @@ func (v Skill) available(scope assistant.Scope) bool {
 	return v.Enabled && v.Allows(scope)
 }
 
-// Commands 让人能直接查到这里可用的技能，无需把技能正文发进群里。
+// Commands 返回技能目录命令与管理员配置的自定义指令。
 func (s *Service) Commands(_ context.Context, scope assistant.Scope) []assistant.Command {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if scope.Comments || !slices.ContainsFunc(s.settings.Skills, func(v Skill) bool { return v.available(scope) }) {
+	if scope.Comments {
 		return nil
 	}
-	return []assistant.Command{{
-		Name: "skills", Aliases: []string{"技能"}, Description: "看看这里能用的技能",
-		Locales: map[string]string{"en": "List the skills available here", "ja": "ここで使えるスキルを表示します"},
-		Run: func(context.Context, string) (string, error) {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			var lines []string
-			for _, v := range s.settings.Skills {
-				if v.available(scope) {
-					lines = append(lines, v.Name+"："+v.Description)
+	var out []assistant.Command
+	if slices.ContainsFunc(s.settings.Skills, func(v Skill) bool { return v.available(scope) }) {
+		out = append(out, assistant.Command{
+			Name: "skills", Aliases: []string{"技能"}, Description: "看看这里能用的技能",
+			Locales: map[string]string{"en": "List the skills available here", "ja": "ここで使えるスキルを表示します"},
+			Run: func(context.Context, string) (string, error) {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				var lines []string
+				for _, v := range s.settings.Skills {
+					if v.available(scope) {
+						lines = append(lines, v.Name+"："+v.Description)
+					}
 				}
-			}
-			if len(lines) == 0 {
-				return "这里还没有可用的技能。", nil
-			}
-			return "直接说要做的事，也可以点名用哪个技能。\n" + strings.Join(lines, "\n"), nil
-		},
-	}}
+				if len(lines) == 0 {
+					return "这里还没有可用的技能。", nil
+				}
+				return "直接说要做的事，也可以点名用哪个技能。\n" + strings.Join(lines, "\n"), nil
+			},
+		})
+	}
+	return append(out, s.customCommands(scope)...)
 }
 
 // skillTool 只公开本轮的目录。调用时再次检查，不能凭旧目录读取已撤下或替换过的技能。

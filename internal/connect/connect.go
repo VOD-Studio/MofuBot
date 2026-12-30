@@ -32,10 +32,11 @@ const settingKey = "connect"
 
 // Settings 是全部外部连接的设置。
 type Settings struct {
-	Web     Web      `json:"web"`
-	Servers []Server `json:"servers"`
-	Agents  []Agent  `json:"agents"`
-	Skills  []Skill  `json:"skills"`
+	Web      Web             `json:"web"`
+	Servers  []Server        `json:"servers"`
+	Agents   []Agent         `json:"agents"`
+	Skills   []Skill         `json:"skills"`
+	Commands []CustomCommand `json:"commands"`
 }
 
 // Web 是联网能力的设置。
@@ -112,8 +113,11 @@ func New(db *store.DB, box *secret.Box) *Service {
 // defaults 默认就能联网，不需要填写密钥。
 func defaults() Settings {
 	return Settings{
-		Web:     Web{Audience: assistant.Audience{Access: assistant.AccessAll, Sites: []string{}}, Read: true, Search: searchAuto},
-		Servers: []Server{}, Agents: []Agent{}, Skills: []Skill{personaSkill},
+		Web:      Web{Audience: assistant.Audience{Access: assistant.AccessAll, Sites: []string{}}, Read: true, Search: searchAuto},
+		Servers:  []Server{},
+		Agents:   []Agent{},
+		Skills:   []Skill{personaSkill},
+		Commands: []CustomCommand{},
 	}
 }
 
@@ -136,6 +140,9 @@ func (s *Service) Open(ctx context.Context) error {
 		return err
 	}
 	if v.Skills, err = prepareSkills(v.Skills); err != nil {
+		return err
+	}
+	if v.Commands, err = prepareCommands(v.Commands); err != nil {
 		return err
 	}
 	if v.Web.Search == "exa" && v.Web.APIKey == "" && v.Web.BaseURL == "" {
@@ -249,6 +256,12 @@ func (s *Service) Settings() Settings {
 		a := &v.Skills[i].Audience
 		a.Sites, a.People, a.Rooms = slices.Clone(a.Sites), slices.Clone(a.People), slices.Clone(a.Rooms)
 	}
+	v.Commands = slices.Clone(v.Commands)
+	for i := range v.Commands {
+		a := &v.Commands[i].Audience
+		a.Sites, a.People, a.Rooms = slices.Clone(a.Sites), slices.Clone(a.People), slices.Clone(a.Rooms)
+		v.Commands[i].Buttons = slices.Clone(v.Commands[i].Buttons)
+	}
 	v.Agents = append([]Agent{}, v.Agents...)
 	for i := range v.Agents {
 		v.Agents[i].Headers, v.Agents[i].Env = hide(v.Agents[i].Headers), hide(v.Agents[i].Env)
@@ -289,6 +302,14 @@ func (s *Service) Save(ctx context.Context, v Settings) (Settings, error) {
 	} else {
 		var err error
 		if v.Skills, err = prepareSkills(v.Skills); err != nil {
+			return v, err
+		}
+	}
+	if v.Commands == nil {
+		v.Commands = old.Commands // 旧客户端或连接页不提交自定义指令
+	} else {
+		var err error
+		if v.Commands, err = prepareCommands(v.Commands); err != nil {
 			return v, err
 		}
 	}
@@ -378,6 +399,30 @@ func (s *Service) SaveSkills(ctx context.Context, list []Skill) error {
 	}
 	s.mu.Lock()
 	s.settings.Skills = prepared
+	s.mu.Unlock()
+	return nil
+}
+
+// SaveCommands 只替换自定义指令，不把浏览器里的旧连接写回，也不重新试连外部服务。
+func (s *Service) SaveCommands(ctx context.Context, list []CustomCommand) error {
+	if list == nil {
+		return ErrInvalid
+	}
+	prepared, err := prepareCommands(list)
+	if err != nil {
+		return err
+	}
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	s.mu.Lock()
+	v := s.settings
+	s.mu.Unlock()
+	v.Commands = prepared
+	if err := s.persist(ctx, v); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.settings.Commands = prepared
 	s.mu.Unlock()
 	return nil
 }
