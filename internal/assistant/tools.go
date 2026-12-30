@@ -331,8 +331,8 @@ func (r *run) isOffered(name string) bool {
 
 // allows 判断这一轮能否使用某个工具。
 func (r *run) allows(t Tool) bool {
-	// 聊天室里没有地方询问，子任务只查资料。
-	return (!t.Confirm || !r.scope.Room) && (t.ReadOnly || !r.subtask)
+	// 有的聊天室里没有地方询问，子任务只查资料。
+	return (!t.Confirm || !r.scope.Room || r.approve != nil) && (t.ReadOnly || !r.subtask)
 }
 
 // toolbox 返回直接交给模型的工具，其余的放进 hidden，由模型按需查找。

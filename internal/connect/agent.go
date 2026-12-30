@@ -1,6 +1,7 @@
 package connect
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -63,9 +64,11 @@ type session struct {
 	agent Agent
 	conn  *rpc.Conn
 	id    string
-	stop  func()
-	log   *logs.Buffer
-	idle  *time.Timer
+	// dir 是它工作的文件夹。
+	dir  string
+	stop func()
+	log  *logs.Buffer
+	idle *time.Timer
 	// ended 在程序退出或连接断开后关闭。
 	ended chan struct{}
 	// busy 在执行任务时占用。
@@ -84,6 +87,8 @@ type task struct {
 	text, all strings.Builder
 	// calls 是动作编号在 run.Steps 里的位置。
 	calls map[string]int
+	// steps 是展示给对方看的动作，与 calls 使用同样的编号。
+	steps map[string]protocol.Step
 }
 
 func (s *Service) agentTools(scope assistant.Scope) []assistant.Tool {
@@ -96,7 +101,7 @@ func (s *Service) agentTools(scope assistant.Scope) []assistant.Tool {
 			agents[a.Name] = a
 		}
 	}
-	if len(names) == 0 || scope.Room {
+	if len(names) == 0 || (scope.Room && !scope.Asks) {
 		return nil
 	}
 	parameters, _ := json.Marshal(map[string]any{
@@ -132,11 +137,12 @@ func (s *Service) agentTools(scope assistant.Scope) []assistant.Tool {
 func (s *Service) delegate(ctx context.Context, scope assistant.Scope, a Agent, prompt string, fresh bool) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, agentLimit)
 	defer cancel()
-	t := &task{ctx: ctx, calls: map[string]int{}, run: Run{Agent: a.Name, SiteID: scope.SiteID, Owner: scope.Owner, Task: prompt, Status: RunRunning, Steps: []RunStep{}}}
+	t := &task{ctx: ctx, calls: map[string]int{}, steps: map[string]protocol.Step{}, run: Run{Agent: a.Name, SiteID: scope.SiteID, Owner: scope.Owner, Task: prompt, Status: RunRunning, Steps: []RunStep{}}}
 	if err := s.startRun(ctx, &t.run); err != nil {
 		return "", err
 	}
-	answer, err := s.perform(t, a, scope.ConversationID+"/"+a.ID, prompt, fresh)
+	answer, err := s.perform(t, a, cmp.Or(scope.ConversationID, scope.SiteID+"/"+scope.RoomID+"/"+scope.Speaker.ID)+"/"+a.ID, prompt, fresh)
+	settleSteps(t, err == nil)
 	switch {
 	case err == nil:
 		t.run.Status, t.run.Result = RunDone, answer
@@ -291,6 +297,7 @@ func (s *Service) begin(ctx context.Context, c *session) error {
 			}
 		}
 	}
+	c.dir = dir
 	r, w, err := c.connect(ctx, dir)
 	if err != nil {
 		return err
@@ -427,14 +434,23 @@ func (c *session) handle(_ context.Context, method string, params json.RawMessag
 			Update struct {
 				Kind    string          `json:"sessionUpdate"`
 				Content json.RawMessage `json:"content"`
+				Entries []acpEntry      `json:"entries"`
 				acpCall
 			} `json:"update"`
 		}
 		if err := json.Unmarshal(params, &in); err != nil || t == nil {
 			return nil, err
 		}
-		if note := c.update(t, in.Update.Kind, in.Update.Content, in.Update.acpCall); note != "" {
+		if in.Update.Kind == "plan" {
+			assistant.Substep(t.ctx, planStep(in.Update.Entries))
+			return nil, nil
+		}
+		note := c.update(t, in.Update.Kind, in.Update.Content, in.Update.acpCall)
+		if note != "" {
 			assistant.Progress(t.ctx, note)
+		}
+		if step, ok := c.shown(t, in.Update.Content, in.Update.acpCall); ok {
+			assistant.Substep(t.ctx, step)
 		}
 		return nil, nil
 	case "session/request_permission":

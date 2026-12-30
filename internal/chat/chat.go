@@ -173,6 +173,11 @@ type live struct {
 	chain   int
 	// thinking 不为 nil 时正在组织回复，调用它可以中断。
 	thinking context.CancelFunc
+	// stop 在整个回答期间不为 nil，调用它就不再说了。
+	stop context.CancelCauseFunc
+	// approval 是正在等人同意的事，allowed 是不用再问的事和到什么时候为止。
+	approval *approval
+	allowed  map[string]time.Time
 	busy     bool
 	restarts int
 	learning atomic.Bool
@@ -814,8 +819,14 @@ func (s *Service) speaker(ctx context.Context, roomID, person, name string) assi
 }
 
 func (s *Service) handle(current *site.Site, roomID string, l *live) {
-	ctx, cancel := context.WithTimeout(context.Background(), speakTimeout)
+	limit := speakTimeout
+	if current.Hello.ChatControls {
+		limit = workTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
 	l.mu.Lock()
 	if l.busy || l.level == ignore {
 		l.mu.Unlock()
@@ -827,15 +838,16 @@ func (s *Service) handle(current *site.Site, roomID string, l *live) {
 	if level == overheard {
 		why.quiet, why.waited = l.quiet, l.waiting
 	}
-	l.busy, l.level, l.answering, l.thinking, l.quiet, l.waiting = true, ignore, sender, cancel, false, false
+	l.busy, l.level, l.answering, l.thinking, l.stop, l.quiet, l.waiting = true, ignore, sender, cancel, stop, false, false
 	l.mu.Unlock()
 
 	result, err := s.respond(ctx, current, roomID, l, level, unseen, calls, why)
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	interrupted := errors.Is(err, context.Canceled) && len(l.calls) > 0
-	l.busy, l.answering, l.thinking = false, "", nil
+	stopped := errors.Is(context.Cause(ctx), errStopped)
+	interrupted := errors.Is(err, context.Canceled) && len(l.calls) > 0 && !stopped
+	l.busy, l.answering, l.thinking, l.stop = false, "", nil, nil
 	switch {
 	case interrupted:
 		again := make([]call, len(calls), len(calls)+len(l.calls))
@@ -843,18 +855,21 @@ func (s *Service) handle(current *site.Site, roomID string, l *live) {
 			again[i] = call{id, sender}
 		}
 		l.calls, l.decided = append(again, l.calls...), append(why.decided, l.decided...)
-	case err != nil:
+	case err != nil && !stopped:
 		slog.Warn("聊天回复失败", "site", current.ID, "room", roomID, "error", err)
 	}
 	if !interrupted {
 		l.restarts = 0
 		if l.draft != nil {
 			// 说完的草稿已经结束，这里只处理没有说成的。想过之后决定不说话不算出错。
-			state := protocol.ProcessStopped
-			if err == nil && result == passed {
-				state = protocol.ProcessDone
+			end := ending{state: protocol.ProcessStopped}
+			switch {
+			case err != nil:
+				end.problem = assistant.Problem(err)
+			case result == passed:
+				end.state = protocol.ProcessDone
 			}
-			l.draft.finish(state, nil, "")
+			l.draft.finish(end)
 			l.draft = nil
 		}
 	}
@@ -1165,6 +1180,12 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 		reactions = current.Hello.Reactions
 		resolveMsg = resolveMessageRef(messages, target)
 	}
+	rich := d != nil && !d.hidden
+	var approve assistant.Approver
+	if rich && admin && !room.Comments && current.Hello.ChatControls {
+		// 聊天记录里有别人的话，只有管理员能让它做需要点头的事。
+		approve = s.approver(l, d, person.ID)
+	}
 	fullSituation := situation
 	if background != "" {
 		fullSituation = background + "\n\n" + situation
@@ -1185,9 +1206,10 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 			return p.Group
 		},
 		Images: images, Files: nativeFiles, NoPictures: room.Comments || !reach.Pictures, Voice: reach.Voice && !room.Comments, CanSendFiles: reach.Files && !room.Comments, Cards: !room.Comments && reach.Platform == "", Reactions: reactions, ResolveMessage: resolveMsg,
-		Own: func(protocol.Function) bool { return admin }, Asker: asker, Functions: numbered(functions), Arguments: resolver(functions, messages, target), Admin: admin, Commit: func() bool { return l.commit(ctx) },
+		Own: func(protocol.Function) bool { return admin }, Asker: asker, Functions: numbered(functions), Arguments: resolver(functions, messages, target), Admin: admin, Rich: rich, Approve: approve, Commit: func() bool { return l.commit(ctx) },
 	})
 	idle()
+	d.used(said)
 	if err != nil {
 		return passed, err
 	}
@@ -1341,9 +1363,11 @@ func (s *Service) deliver(ctx context.Context, siteID string, room Room, config 
 		said.Text = strings.ReplaceAll(said.Text, voiceOnly, "")
 	}
 	shown, whole := d.shown()
-	segments := capChatSegments(t.express(said.Text, config.Split && !whole), maxChatPiece)
+	// 答案和推荐显示在话的下面，分成几条会隔开。
+	attached := len(said.Choices) > 0 || said.Picks != nil
+	segments := capChatSegments(t.express(said.Text, config.Split && !whole && !attached), maxChatPiece)
 	silentReply := strings.Contains(said.Text, silence)
-	hasMedia := said.Voice != nil || said.Sticker != "" || len(said.Pictures) > 0 || len(said.Files) > 0 || len(said.Cards) > 0
+	hasMedia := said.Voice != nil || said.Sticker != "" || len(said.Pictures) > 0 || len(said.Files) > 0 || len(said.Cards) > 0 || attached
 	if len(segments) == 0 && len(said.Reactions) == 0 && (!hasMedia || silentReply) {
 		return passed, nil
 	}
@@ -1360,7 +1384,7 @@ func (s *Service) deliver(ctx context.Context, siteID string, room Room, config 
 		}
 	}
 	if shown && !sent {
-		d.finish(protocol.ProcessDone, said.Steps, "")
+		d.finish(ending{state: protocol.ProcessDone, steps: said.Steps, choices: said.Choices, picks: said.Picks})
 	}
 	attach := func(out protocol.ChatOutgoing) {
 		out.RoomID = roomID
@@ -1369,7 +1393,7 @@ func (s *Service) deliver(ctx context.Context, siteID string, room Room, config 
 	for i, v := range segments {
 		if i == 0 && shown {
 			// 对方已经看到它在写了，直接写完，不再模拟打字和错字。
-			if !d.finish(protocol.ProcessDone, said.Steps, v.text) {
+			if !d.finish(ending{state: protocol.ProcessDone, steps: said.Steps, text: v.text, choices: said.Choices, picks: said.Picks}) {
 				return away, nil
 			}
 			continue

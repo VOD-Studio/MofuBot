@@ -82,6 +82,10 @@ type Speech struct {
 	Admin bool
 	// Commit 在发布或请人确认之前调用，返回 false 时不再继续。在那之后不应再打断这次发言。
 	Commit func() bool
+	// Rich 表示这里能显示计划、现成的答案和推荐。
+	Rich bool
+	// Approve 请提出要求的人同意需要确认的工具，为空时这些工具不能用。
+	Approve Approver
 	// Once 表示最多成功发布一次，网站拒绝后可以修改再试。
 	Once bool
 }
@@ -109,6 +113,12 @@ type Spoken struct {
 	Cards []protocol.ChatCard
 	// Reactions 是要对聊天消息添加或取消的表情回应。
 	Reactions []protocol.ChatReaction
+	// Choices 与 Picks 是随发言给出的答案和推荐。
+	Choices []protocol.Choice
+	Picks   *protocol.Picks
+	// Model 与 Tokens 是写回答的模型和用量，管理员没有打开显示时为空。出错时也有。
+	Model  string
+	Tokens int
 	// Steps 是展示给对方看的过程。
 	Steps []protocol.Step
 	// Published 是这次用 MofuBot 的账号发布的内容。
@@ -160,12 +170,12 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 	owner := "room:" + s.RoomID
 	moodKey := cmp.Or(s.Mood, s.Site.ID)
 	var recorded mood.TurnEmotion
-	r := &run{Assistant: a, turn: newTurn("", func() {}), req: Request{Site: s.Site, Owner: owner, Text: s.Text}, settings: config, persona: p, own: s.Own, asker: s.Asker, offered: s.Functions, arguments: s.Arguments, askerAdmin: s.Admin, commit: s.Commit, once: s.Once, called: s.Called, watch: s.Watch}
+	r := &run{Assistant: a, turn: newTurn("", func() {}), req: Request{Site: s.Site, Owner: owner, Text: s.Text}, settings: config, persona: p, own: s.Own, asker: s.Asker, offered: s.Functions, arguments: s.Arguments, askerAdmin: s.Admin, commit: s.Commit, once: s.Once, called: s.Called, watch: s.Watch, approve: s.Approve}
 	r.scope = Scope{
 		SiteID: s.Site.ID, Owner: owner, Admin: s.Admin, Persona: p, Text: s.Text, CleanText: CleanText(s.Text),
 		SetSticker: r.setSticker, Room: true, RoomID: s.RoomID, Direct: s.Direct, Comments: s.Comments,
 		Scene: s.Scene, VoiceBias: s.VoiceBias, VoiceCues: s.VoiceCues, TurnEmotion: s.TurnEmotion, MoodKey: moodKey,
-		MessageID: s.MessageID, Speaker: s.Speaker,
+		MessageID: s.MessageID, Speaker: s.Speaker, Asks: s.Approve != nil,
 		RecordEmotion: func(feeling, tone, cue string) {
 			r.mu.Lock()
 			recorded = mood.TurnEmotion{Feeling: feeling, Tone: tone, Cue: cue}
@@ -223,6 +233,10 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 		toolbox = append(toolbox, r.reactTool(s.Reactions, s.ResolveMessage))
 	}
 
+	if s.Rich {
+		toolbox = append(toolbox, r.presentTools()...)
+	}
+
 	if line := a.Moods.LineWithTurn(ctx, moodKey, p, s.TurnEmotion); line != "" {
 		situation = line + "\n" + situation
 	}
@@ -263,7 +277,11 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 	if config.Process != settings.ProcessOff {
 		steps = r.process.steps
 	}
-	return Spoken{Steps: steps, Text: strings.TrimSpace(text), Sticker: r.extra.Sticker, Pictures: r.drawn, Voice: voice, Files: r.sentFiles, Cards: r.cards, Reactions: r.reactions, Published: r.published, TurnEmotion: recorded, finished: r.finished}, err
+	model, tokens := "", 0
+	if config.Usage {
+		model, tokens = r.model, r.tokens
+	}
+	return Spoken{Choices: r.choices, Picks: r.picks, Model: model, Tokens: tokens, Steps: steps, Text: strings.TrimSpace(text), Sticker: r.extra.Sticker, Pictures: r.drawn, Voice: voice, Files: r.sentFiles, Cards: r.cards, Reactions: r.reactions, Published: r.published, TurnEmotion: recorded, finished: r.finished}, err
 }
 
 // wantsSong 匹配可能想听歌的话。
