@@ -23,6 +23,8 @@ export interface SiteInfo {
 	chat_actions?: boolean;
 	/** 聊天室能显示回答过程，并按编号更新已经发出的发言 */
 	chat_process?: boolean;
+	/** 对方能在聊天室里让回答停下、答复 `ChatProcess.approval`，要和 `chat_process` 一起使用 */
+	chat_controls?: boolean;
 	/** 有人点歌时能不能提供原曲，设置 `onSong` 后自动为真 */
 	songs?: boolean;
 	/** 能不能替 MofuBot 向互通的其他网站申请权限，设置 `onGrants` 后自动为真 */
@@ -329,6 +331,72 @@ export interface ChatProcess {
 	/** working 在思考或使用工具；writing 正在写，text 是已写出的部分；stopped 没有说完 */
 	state: "working" | "writing" | "done" | "stopped";
 	steps?: Step[];
+	/** 用的模型和用量，结束时才有，管理员关闭时没有 */
+	model?: string;
+	tokens?: number;
+	/** 一共用的毫秒数 */
+	ms?: number;
+	/** 为什么停下：有人让它停下，或是出了错 */
+	stopped_by_user?: boolean;
+	problem?: string;
+	/** 反问时给出的现成答案，对方选中时作为普通消息发出 */
+	choices?: Choice[];
+	/** 正在等提出要求的人同意的一件事，只发给 chat_controls 为真的网站 */
+	approval?: Approval;
+	/** 推荐的几样东西，开场白在正文里 */
+	picks?: Picks;
+}
+
+/** 反问时可以直接选的一个答案 */
+export interface Choice {
+	title: string;
+	detail?: string;
+}
+
+/** 要提出要求的人同意才会做的一件事 */
+export interface Approval {
+	id: string;
+	title: string;
+	/** 会碰到什么、有什么影响 */
+	detail?: string;
+	/** 将要执行的命令原文 */
+	command?: string;
+	/** 过了这个时间按不同意处理 */
+	expires_at: string;
+}
+
+/** 一次推荐 */
+export interface Picks {
+	/** 可以放在一起比的几项的名称，与 `PickItem.values` 一一对应 */
+	compare?: string[];
+	items: PickItem[];
+}
+
+/** 推荐的一样东西 */
+export interface PickItem {
+	/** place、song、video、page 或 thing，不认识的按 thing 显示 */
+	kind: string;
+	title: string;
+	/** 一行补充，例如时长、价格 */
+	note?: string;
+	/** 为什么挑它 */
+	reason?: string;
+	url?: string;
+	values?: string[];
+}
+
+/** 让一条还没说完的发言停下，id 是 `ChatOutgoing.id` */
+export interface ChatStop {
+	room_id: string;
+	id: string;
+}
+
+/** 提出要求的人对 `Approval` 的决定，always 表示这一轮对话里同样的事不用再问 */
+export interface ChatDecision {
+	room_id: string;
+	/** 由网站核实，必须是正在回应的那个人 */
+	user_id: string;
+	decision: "once" | "always" | "reject";
 }
 
 export interface Step {
@@ -345,6 +413,13 @@ export interface Step {
 	sources?: { title: string; url: string }[];
 	/** 这一步分给几个助手同时去做的事 */
 	tasks?: StepTask[];
+	/** 这一步列出的计划，之后随进度更新。status 为空表示还没开始 */
+	plan?: { title: string; status?: string }[];
+	/** 命令输出的末尾，omitted 是前面省略的行数 */
+	output?: string;
+	omitted?: number;
+	/** 这一步改动的文件，diff 每行以 +、- 或空格开头 */
+	files?: { path: string; added: number; removed: number; diff?: string }[];
 	/** 用时的毫秒数 */
 	ms?: number;
 }

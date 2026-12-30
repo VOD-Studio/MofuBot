@@ -60,6 +60,9 @@ type Hello struct {
 	ChatActions bool `json:"chat_actions,omitempty"`
 	// ChatProcess 表示网站的聊天室能显示回答过程，并按编号更新已经发出的发言，见 ChatOutgoing.Process。
 	ChatProcess bool `json:"chat_process,omitempty"`
+	// ChatControls 表示对方能在聊天室里让回答停下、答复 ChatProcess.Approval，见 ChatStop 与 ChatDecision。
+	// 要和 ChatProcess 一起使用。没有它时，需要同意的操作在聊天室里一律不做。
+	ChatControls bool `json:"chat_controls,omitempty"`
 	// Songs 表示有人点歌时，网站能提供原曲供 MofuBot 翻唱，见 SongRequest。
 	Songs bool `json:"songs,omitempty"`
 	// Grants 表示网站能替 MofuBot 向互通的其他网站申请权限，见 GrantsRequest。
@@ -1058,7 +1061,87 @@ type ChatProcess struct {
 	State ProcessState `json:"state"`
 	// Steps 按先后排列。
 	Steps []Step `json:"steps,omitempty"`
+	// Model 与 Tokens 是用的模型和用量，结束时才有，管理员关闭时为空。
+	Model  string `json:"model,omitempty"`
+	Tokens int    `json:"tokens,omitempty"`
+	// MS 是从开始到结束一共用的毫秒数。
+	MS int64 `json:"ms,omitempty"`
+	// StoppedByUser 与 Problem 说明为什么停下：有人让它停下，或是出了错。两者都没有时是它自己不说了。
+	StoppedByUser bool   `json:"stopped_by_user,omitempty"`
+	Problem       string `json:"problem,omitempty"`
+	// Choices 是反问时给出的现成答案，对方选中时作为普通消息发出，也可以不选、自己写。
+	Choices []Choice `json:"choices,omitempty"`
+	// Approval 是正在等提出要求的人同意的一件事，有了决定后不再出现。只发给 Hello.ChatControls 为真的网站。
+	Approval *Approval `json:"approval,omitempty"`
+	// Picks 是推荐的几样东西，开场白在正文里。
+	Picks *Picks `json:"picks,omitempty"`
 }
+
+// Choice 是反问时可以直接选的一个答案。
+type Choice struct {
+	Title  string `json:"title"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// Approval 是要提出要求的人同意才会做的一件事。
+type Approval struct {
+	ID string `json:"id"`
+	// Title 是要做什么。
+	Title string `json:"title"`
+	// Detail 是会碰到什么、有什么影响。
+	Detail string `json:"detail,omitempty"`
+	// Command 是将要执行的命令原文。
+	Command string `json:"command,omitempty"`
+	// ExpiresAt 之后按不同意处理。
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// Picks 是一次推荐。
+type Picks struct {
+	// Compare 是可以放在一起比的几项的名称，与 Pick.Values 一一对应，为空表示不能比。
+	Compare []string `json:"compare,omitempty"`
+	Items   []Pick   `json:"items"`
+}
+
+// Pick 是推荐的一样东西。
+type Pick struct {
+	// Kind 是 PickKinds 中的一种，不认识的按 thing 显示。
+	Kind  string `json:"kind"`
+	Title string `json:"title"`
+	// Note 是一行补充，例如时长、价格，Reason 是为什么挑它。
+	Note   string   `json:"note,omitempty"`
+	Reason string   `json:"reason,omitempty"`
+	URL    string   `json:"url,omitempty"`
+	Values []string `json:"values,omitempty"`
+}
+
+// PickKinds 是推荐的种类：地方、歌曲、视频、网页和其他东西。
+var PickKinds = []string{"place", "song", "video", "page", "thing"}
+
+// ChatStop 让一条还没说完的发言停下。
+type ChatStop struct {
+	RoomID string `json:"room_id"`
+	// ID 是 ChatOutgoing.ID。
+	ID string `json:"id"`
+}
+
+// ChatDecision 是提出要求的人对 Approval 的决定。
+type ChatDecision struct {
+	RoomID string `json:"room_id"`
+	// UserID 必须是正在回应的那个人，由网站核实。
+	UserID   string   `json:"user_id"`
+	Decision Decision `json:"decision"`
+}
+
+// Decision 是对一件事的决定。
+type Decision string
+
+// 可以作出的决定。DecideAlways 表示这一轮对话里同样的事不用再问。
+const (
+	DecideOnce   Decision = "once"
+	DecideAlways Decision = "always"
+	DecideReject Decision = "reject"
+)
 
 // ProcessState 是发言所处的阶段。
 type ProcessState string
@@ -1094,8 +1177,31 @@ type Step struct {
 	Sources []Source `json:"sources,omitempty"`
 	// Tasks 是这一步分给几个助手同时去做的事，其他步骤没有。
 	Tasks []StepTask `json:"tasks,omitempty"`
+	// Plan 是这一步列出的计划，之后随进度更新。
+	Plan []PlanItem `json:"plan,omitempty"`
+	// Output 是命令输出的末尾，Omitted 是前面省略的行数。
+	Output  string `json:"output,omitempty"`
+	Omitted int    `json:"omitted,omitempty"`
+	// Files 是这一步改动的文件。
+	Files []FileChange `json:"files,omitempty"`
 	// MS 是用时的毫秒数，进行中时为 0。
 	MS int64 `json:"ms,omitempty"`
+}
+
+// PlanItem 是计划里的一项。
+type PlanItem struct {
+	Title string `json:"title"`
+	// Status 为空表示还没开始，其余取值与 Step 相同。
+	Status string `json:"status,omitempty"`
+}
+
+// FileChange 是改动的一个文件。
+type FileChange struct {
+	Path    string `json:"path"`
+	Added   int    `json:"added"`
+	Removed int    `json:"removed"`
+	// Diff 每行以 +、- 或空格开头，过长时只有开头。
+	Diff string `json:"diff,omitempty"`
 }
 
 // StepTask 是分头去做的一件事。
@@ -1132,6 +1238,10 @@ const (
 	IconVoice  = "voice"
 	IconWrite  = "write"
 	IconAgent  = "agent"
+	IconRun    = "run"
+	IconEdit   = "edit"
+	IconPlan   = "plan"
+	IconAsk    = "ask"
 	IconTool   = "tool"
 )
 

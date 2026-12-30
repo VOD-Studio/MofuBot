@@ -5,9 +5,11 @@ import {
 	type ChatAsker,
 	type ChatCommand,
 	type ChatCommandsRequest,
+	type ChatDecision,
 	type ChatIncoming,
 	type ChatOutgoing,
 	type ChatPolicy,
+	type ChatStop,
 	type Confirmation,
 	type Document,
 	type FunctionSpec,
@@ -243,6 +245,16 @@ export class MofuBot {
 	async chatCommands(request: ChatCommandsRequest): Promise<ChatCommand[]> {
 		const { commands } = (await this.#request("POST", "/v1/site/chat/commands", request)) as { commands: ChatCommand[] };
 		return commands;
+	}
+
+	/** 让一条还没说完的发言停下。谁能这样做由网站判断，已经说完时抛出 404 */
+	async stopChat(request: ChatStop): Promise<void> {
+		await this.#request("POST", "/v1/site/chat/stop", request);
+	}
+
+	/** 提交对 `ChatProcess.approval` 的决定，已经有了决定或过期时抛出 404 */
+	async decideChat(approvalId: string, decision: ChatDecision): Promise<void> {
+		await this.#request("POST", `/v1/site/chat/approvals/${encodeURIComponent(approvalId)}`, decision);
 	}
 
 	/** 列出一个网站用户能绑定哪些平台上的账号，以及已经绑定的 */

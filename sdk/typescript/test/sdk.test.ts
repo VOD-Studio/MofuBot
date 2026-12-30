@@ -355,7 +355,7 @@ test("后台查询、申请和管理其他网站的权限", async () => {
 	});
 });
 
-test("站内聊天支持登记文件能力并双向收发文件", async () => {
+test("站内聊天支持登记文件能力并双向收发文件，也能停下和答复", async () => {
 	const received: Record<string, unknown> = {};
 	const outgoing: unknown[] = [];
 	const stopFiles = new AbortController();
@@ -398,6 +398,8 @@ test("站内聊天支持登记文件能力并双向收发文件", async () => {
 			sent_at: "2026-01-01T00:00:00Z",
 		},
 	});
+	await site.stopChat({ room_id: "r1", id: "c1" });
+	await site.decideChat("ap/1", { room_id: "r1", user_id: "u1", decision: "once" });
 	stopFiles.abort();
 	await done;
 	fake.closeAllConnections();
@@ -409,6 +411,8 @@ test("站内聊天支持登记文件能力并双向收发文件", async () => {
 		message: { files: [{ name: "note.txt", data: "data:text/plain;base64,aGk=" }] },
 	});
 	assert.deepEqual((outgoing[0] as { file: unknown }).file, replyFile);
+	assert.deepEqual(received["/v1/site/chat/stop"], { room_id: "r1", id: "c1" });
+	assert.deepEqual(received["/v1/site/chat/approvals/ap%2F1"], { room_id: "r1", user_id: "u1", decision: "once" });
 });
 
 test("说明谁在聊天室里，没有答应时带着原因", async () => {

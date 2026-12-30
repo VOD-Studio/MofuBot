@@ -304,13 +304,33 @@ MofuBot 分享时发出 `"card": { "type": "song", "id": "186016" }`，单独成
 - `state` 依次是 `working`（还没开始写）、`writing`（正在写，`text` 是已经写出的部分）、`done`（写完了）；出错或决定不说时是 `stopped`。`done` 和 `stopped` 之后不再更新。
 - `done` 时 `text` 可能为空，图片、语音等随后作为单独的消息发出。回答分成几条时，第一条写在这里，其余照常另发。
 - 步骤的 `kind` 是 `think`（思考，内容在 `text`）或 `tool`（使用功能，`detail` 是检索词、网址等对象）。`status` 是 `running`、`ok`、`error`、`rejected`、`unknown` 或 `stopped`，将来可能增加，不认识的当作没有成功。
-- `icon` 是适合这一步的图标：`search` 查站内内容、`web` 联网、`read` 阅读、`memory` 记忆、`chat` 聊天记录、`file` 文件、`list` 清单、`time` 提醒、`usage` 用量、`image` 图片、`music` 唱歌、`voice` 语音、`write` 发布或修改、`agent` 分头去做或交给别的智能体、`tool` 其他功能。将来可能增加，不认识的当作 `tool`；思考没有 `icon`。
+- `icon` 是适合这一步的图标：`search` 查站内内容、`web` 联网、`read` 阅读、`memory` 记忆、`chat` 聊天记录、`file` 文件、`list` 清单、`time` 提醒、`usage` 用量、`image` 图片、`music` 唱歌、`voice` 语音、`write` 发布或修改、`agent` 分头去做或交给别的智能体、`run` 运行命令、`edit` 改文件、`plan` 列计划、`ask` 反问、`tool` 其他功能。将来可能增加，不认识的当作 `tool`；思考没有 `icon`。
 - `tasks` 是这一步分给几个助手同时去做的事，例如 `[{ "title": "查光照", "status": "running", "note": "联网检索：虎尾兰 光照" }]`。`status` 的取值与步骤相同，`note` 是正在做的，在思考或已经结束时省略，`ms` 是用时。
+- `plan` 是它列的计划，例如 `[{ "title": "量一量慢在哪", "status": "ok" }, { "title": "改掉它" }]`，没有 `status` 表示还没开始。计划变化时更新的是同一步。
+- `output` 是命令输出的末尾，`omitted` 是前面省略的行数。`files` 是改动的文件，例如 `[{ "path": "list.go", "added": 5, "removed": 3, "diff": "-旧的\n+新的" }]`，`diff` 每行以 `+`、`-` 或空格开头。
 - 来源网站的图标用 `GET /v1/icons/{域名}` 取，不需要凭据，可以直接写在图片地址里，例如 `https://mofubot.example/v1/icons/plants.example`。只有回答里出现过的网站才有，没有时返回 404，网站自己准备替代的样子。由 MofuBot 去取，读者的浏览器不用连接那些网站。
-- `text`、`detail`、`tasks` 和 `sources` 来自模型与网页，不可信：按纯文本显示，只打开 http 和 https 的网址。
+- 结束时带有 `ms`（一共用的毫秒数）；管理员打开“显示模型和用量”后还有 `model` 和 `tokens`。`stopped` 时 `text` 保留已经写出的部分，`stopped_by_user` 表示有人让它停下，`problem` 是出错的简短原因。
+- `choices` 是它反问时给出的现成答案，每项有 `title` 和可选的 `detail`。对方选中时，把 `title` 当作他发的普通消息转交给 MofuBot，不用另外提交。
+- `picks` 是推荐的几样东西，每项有 `kind`（`place`、`song`、`video`、`page`、`thing`）、`title`、`note`、`reason`、`url`。有 `compare` 时可以放在一起比，每项的 `values` 与它一一对应。
+- 除状态和用量外，以上内容来自模型、网页或外部程序，不可信：按纯文本显示，只打开 http 和 https 的网址。
 - 管理员可以在 MofuBot 后台选择只给步骤，或都不给；此时 `steps` 里没有思考，或收不到 `process`。只给步骤时仍然会发一条 `working`，`steps` 可能一直是空的。
 
 转交消息给 MofuBot 时只交写完的内容，不要转交中途的更新。
+
+#### 停下和同意
+
+登记网站时再写明 `"chat_controls": true`，对方就能管正在写的回答：
+
+- 停下：`POST /v1/site/chat/stop`，正文 `{ "room_id": "r1", "id": "chat_1" }`。成功返回 204，随后收到这条发言的 `stopped` 更新。谁能让它停下由网站判断，例如提问的人和群管理员。
+- 同意：它要做需要点头的事（例如外部智能体想运行一条命令）时，`process` 带有 `approval`：
+
+```json
+{ "id": "ap_1", "title": "推到 dev 分支", "command": "git push origin dev", "expires_at": "2026-01-01T00:05:00Z" }
+```
+
+  请提出要求的人选择，再提交 `POST /v1/site/chat/approvals/ap_1`，正文 `{ "room_id": "r1", "user_id": "u1", "decision": "once" }`。`decision` 是 `once`（这一次）、`always`（这一轮对话里同样的事不用再问）或 `reject`。`user_id` 由网站按登录状态填写，不是正在回应的那个人时按 404 处理。有了决定后，下一次更新不再带 `approval`；到期没有决定按不同意处理。
+
+回答已经结束、MofuBot 中途重启过，或 MofuBot 版本较旧时，两个接口都返回 404，网站自己把界面收好即可。聊天记录里有别人的话，所以只有网站管理员（`sender.admin`）提出时才会请求同意；其他人提出，或网站没有声明 `chat_controls` 时，这类事在聊天室里不会做。
 
 ### 在聊天室里代办
 
