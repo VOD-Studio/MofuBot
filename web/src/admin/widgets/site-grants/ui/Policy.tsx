@@ -10,10 +10,14 @@ export function Policy({ path, name, chat, peer }: { path: string; name: string;
 	const policy = peer === undefined ? "inherit" : peerPolicy(chat.peer_admins_only, peer);
 	const [value, saving, set] = useAhead<PeerPolicy>(policy, (next) => {
 		if (peer === undefined) return;
-		return amend<Settings>(path, (current) => ({
-			...current,
-			chat: { ...current.chat, peer_admins_only: changePeerPolicy(current.chat.peer_admins_only, peer, next) },
-		}));
+		return amend<Settings>(
+			path,
+			(current) => ({
+				...current,
+				chat: { ...current.chat, peer_admins_only: changePeerPolicy(current.chat.peer_admins_only, peer, next) },
+			}),
+			{ cacheResponse: true },
+		);
 	});
 	const inherited = chat.admins_only ? "继承本站默认（仅本站管理员）" : "继承本站默认（不附加管理员限制）";
 	return (
@@ -23,7 +27,9 @@ export function Policy({ path, name, chat, peer }: { path: string; name: string;
 					label={`默认只听${name}管理员的`}
 					help="没有单独设置的互通站点也沿用此默认。关掉不等于授权：群所属网站仍会核对发起人资格。"
 					value={chat.admins_only}
-					onChange={(admins_only) => amend<Settings>(path, (current) => ({ ...current, chat: { ...current.chat, admins_only } }))}
+					onChange={(admins_only) =>
+						amend<Settings>(path, (current) => ({ ...current, chat: { ...current.chat, admins_only } }), { cacheResponse: true })
+					}
 				/>
 			) : (
 				<fieldset disabled={saving} className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">

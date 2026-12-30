@@ -11,7 +11,7 @@ import { TONES, toneAt } from "#admin/shared/ui/tone.ts";
 import { number } from "#common/format.ts";
 
 export function ChannelsPage() {
-	const { places } = usePlaces();
+	const { places } = usePlaces({ live: true });
 	const sites = places.filter((p) => !p.platform);
 	const platforms = places.filter((p) => p.platform);
 	return (

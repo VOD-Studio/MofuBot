@@ -20,7 +20,7 @@ export function CoverQueue({ personas }: { personas: Map<string, string> }) {
 	const left = useRef(covers.length);
 	useEffect(() => {
 		// 少了一首就是做好了，歌单要重新读
-		if (covers.length < left.current) void refresh();
+		if (covers.length < left.current) void refresh("songs", "covers");
 		left.current = covers.length;
 	}, [covers.length]);
 	if (covers.length === 0) return null;

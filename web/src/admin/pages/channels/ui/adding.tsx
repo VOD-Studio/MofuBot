@@ -23,7 +23,7 @@ export function useAdding(sites: Site[], robot: string) {
 			return id;
 		},
 		open: async (id: string) => {
-			await refresh();
+			await refresh("sites", "platforms", "personas");
 			await navigate({ to: "/channels/platform/$platform", params: { platform: id } });
 		},
 		choice:

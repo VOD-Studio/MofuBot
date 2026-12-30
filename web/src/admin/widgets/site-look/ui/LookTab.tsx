@@ -58,7 +58,9 @@ export function LookTab({ base, site }: { base: string; site: Site }) {
 	const save = async () => {
 		// 不等预览，按现在写的重新展开，写错时说明原因，不保存
 		const next = { ...theme, style: await expand(theme.css, WINDOW) };
-		await amend<Settings>(`${base}/settings`, (now) => ({ ...now, widget: { ...now.widget, color, theme: next } }));
+		await amend<Settings>(`${base}/settings`, (now) => ({ ...now, widget: { ...now.widget, color, theme: next } }), {
+			cacheResponse: true,
+		});
 		setDraft(null);
 	};
 	const imported = async ([file]: File[]) => {

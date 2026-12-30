@@ -61,7 +61,7 @@ export function StickersTab({ children, foot }: { children: ReactNode; foot: Rea
 		toast(added === list.length ? `已添加 ${added} 张` : `已添加 ${added} 张，其余重复或无法使用`);
 		setPicked("pending");
 		setChosen("");
-		await refresh();
+		await refresh("stickers");
 	};
 	const importZip = async (list: File[]) => {
 		let added = 0;
@@ -85,7 +85,7 @@ export function StickersTab({ children, foot }: { children: ReactNode; foot: Rea
 			toast(`已导入 ${added} 张表情`);
 			showGroup(lastPack);
 		}
-		await refresh();
+		await refresh("stickers");
 	};
 	/** 图片和压缩包可以一起选 */
 	const take = async (files: File[]) => {

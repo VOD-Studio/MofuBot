@@ -1,7 +1,6 @@
 import { type FormEvent, useState } from "react";
 import type { ChatSettings, Settings } from "#admin/entities/site/model/types.ts";
-import { api } from "#admin/shared/api/client.ts";
-import { change, useData } from "#admin/shared/api/query.ts";
+import { amend, useData } from "#admin/shared/api/query.ts";
 import { Choice } from "#admin/shared/ui/choice.tsx";
 import { SaveBar } from "#admin/shared/ui/dialog.tsx";
 import { Check, Field, Text } from "#admin/shared/ui/field.tsx";
@@ -68,9 +67,9 @@ export function MemoryTab({ base, places }: { base: string; places: string[] }) 
 					wide
 					dirty={Object.keys(draft).length > 0}
 					onSave={async () => {
-						// 其他标签页可能改过别的设置，保存前重新读取
-						const now = await api<Settings>("GET", `${base}/settings`);
-						await change("PUT", `${base}/settings`, { ...now, chat: { ...now.chat, ...draft } });
+						await amend<Settings>(`${base}/settings`, (now) => ({ ...now, chat: { ...now.chat, ...draft } }), {
+							cacheResponse: true,
+						});
 						setDraft({});
 					}}
 				/>

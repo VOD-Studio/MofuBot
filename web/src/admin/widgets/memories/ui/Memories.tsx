@@ -152,7 +152,7 @@ function Changes({ base, changes, onClose }: { base: string; changes: Revision[]
 					}
 				} finally {
 					// 中途失败时，已经改好的也要显示出来
-					await refresh();
+					await refresh(`${base}/memories`);
 				}
 			}}
 		>

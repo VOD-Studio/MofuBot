@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { Settings } from "#admin/entities/site/model/types.ts";
-import { api } from "#admin/shared/api/client.ts";
-import { change, useData } from "#admin/shared/api/query.ts";
+import { amend, useData } from "#admin/shared/api/query.ts";
 import { Button } from "#admin/shared/ui/button.tsx";
 import { Dialog } from "#admin/shared/ui/dialog.tsx";
 import { Area, Field } from "#admin/shared/ui/field.tsx";
@@ -48,9 +47,10 @@ export function Prompts({ base }: { base: string }) {
 					title={SCENES[open].label}
 					onClose={() => setOpen(undefined)}
 					onSave={async () => {
-						const now = await api<Settings>("GET", `${base}/settings`);
 						const own = text.trim() === builtin[open].trim() ? "" : text.trim();
-						await change("PUT", `${base}/settings`, { ...now, prompts: { ...now.prompts, [open]: own } });
+						await amend<Settings>(`${base}/settings`, (now) => ({ ...now, prompts: { ...now.prompts, [open]: own } }), {
+							cacheResponse: true,
+						});
 					}}
 					actions={text.trim() !== builtin[open].trim() && <Button onClick={() => setText(builtin[open])}>用回内置的</Button>}
 				>

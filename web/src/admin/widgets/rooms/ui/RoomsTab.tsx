@@ -29,7 +29,7 @@ export function RoomsTab({ site, places }: { site: Site; places: Place[] }) {
 	const rooms = all.filter((r) => !type || at(r)?.type === type);
 	const room = rooms.find((r) => r.id === chosen) ?? rooms[0];
 	const saveChat = (patch: Partial<ChatSettings>) =>
-		amend<Settings>(`${base}/settings`, (now) => ({ ...now, chat: { ...now.chat, ...patch } }));
+		amend<Settings>(`${base}/settings`, (now) => ({ ...now, chat: { ...now.chat, ...patch } }), { cacheResponse: true });
 	if (!room)
 		return (
 			<Empty title="还没有加入聊天室">

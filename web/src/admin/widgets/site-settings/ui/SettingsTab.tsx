@@ -7,7 +7,7 @@ import { assign } from "#admin/entities/place/api/assign.ts";
 import type { Settings, Site } from "#admin/entities/site/model/types.ts";
 import { PlacePlugins } from "#admin/features/place-plugins/ui/PlacePlugins.tsx";
 import { api } from "#admin/shared/api/client.ts";
-import { change, refresh, useData } from "#admin/shared/api/query.ts";
+import { amend, change, refresh, useData } from "#admin/shared/api/query.ts";
 import { useLanguage } from "#admin/shared/i18n/i18n.ts";
 import { Button, ButtonLink } from "#admin/shared/ui/button.tsx";
 import { Combo } from "#admin/shared/ui/choice.tsx";
@@ -169,7 +169,7 @@ export function SettingsTab({ base, site }: { base: string; site: Site }) {
 							onClick={async () => {
 								await api("DELETE", base);
 								await navigate({ to: "/channels", replace: true });
-								await refresh();
+								await refresh("sites", "platforms", "personas");
 							}}
 						>
 							删除网站
@@ -180,7 +180,7 @@ export function SettingsTab({ base, site }: { base: string; site: Site }) {
 			<SaveBar
 				dirty={Object.keys(draft).length > 0}
 				onSave={async () => {
-					await change<Settings>("PUT", `${base}/settings`, { ...(await api<Settings>("GET", `${base}/settings`)), ...draft });
+					await amend<Settings>(`${base}/settings`, (now) => ({ ...now, ...draft }), { cacheResponse: true });
 					setDraft({});
 				}}
 			/>

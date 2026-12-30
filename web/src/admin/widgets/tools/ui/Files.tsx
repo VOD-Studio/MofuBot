@@ -38,7 +38,7 @@ export function FilesCard({ sites }: { sites: Site[] }) {
 				<Check
 					label="能读写文件"
 					value={enabled}
-					onChange={(on) => amend<FileSettings>("files", (now) => ({ ...now, enabled: on }))}
+					onChange={(on) => amend<FileSettings>("files", (now) => ({ ...now, enabled: on }), { cacheResponse: true })}
 				/>
 			</Card>
 			{open === "settings" && <SettingsDialog value={settings} sites={sites} onClose={() => setOpen(null)} />}
@@ -99,7 +99,7 @@ function Browser({ onClose }: { onClose: () => void }) {
 		try {
 			for (const file of files) await api("PUT", contentOf(`${path}/${file.name}`), file);
 		} finally {
-			await refresh();
+			await refresh("files/list");
 		}
 	};
 	return (

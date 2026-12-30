@@ -128,7 +128,7 @@ export function Remove({ path, name }: { path: string; name: string }) {
 			onClick={async () => {
 				await api("DELETE", path);
 				await navigate({ to: "/channels", replace: true });
-				await refresh();
+				await refresh("platforms", "sites", "personas");
 			}}
 		>
 			删除这个地方

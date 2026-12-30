@@ -26,7 +26,7 @@ export function TracesTab({ base }: { base: string }) {
 						<Check
 							label="记录回答过程"
 							value={settings.trace}
-							onChange={(trace) => amend<Settings>(`${base}/settings`, (now) => ({ ...now, trace }))}
+							onChange={(trace) => amend<Settings>(`${base}/settings`, (now) => ({ ...now, trace }), { cacheResponse: true })}
 						/>
 						<div className="flex items-end justify-between gap-3">
 							<p className="text-mut text-sm">

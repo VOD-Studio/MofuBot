@@ -56,7 +56,7 @@ export function ModelDialog({ value, data: config, onClose }: { value: Partial<M
 			onSave={async () => {
 				const saved = await change<Model>("PUT", "models", draft).catch((error) => {
 					// 试用没有通过的会在列表里标出来
-					void refresh();
+					void refresh("models");
 					throw error;
 				});
 				if (speaks) {
@@ -90,7 +90,7 @@ export function ModelDialog({ value, data: config, onClose }: { value: Partial<M
 							onClick={async () => {
 								const found = await api<Tested>("POST", `models/${value.id}/test`);
 								toast(`能用：${passed(found)}`);
-								await refresh();
+								await refresh("models");
 							}}
 						>
 							测一下

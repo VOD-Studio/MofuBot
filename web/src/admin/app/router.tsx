@@ -169,7 +169,10 @@ const routeTree = root.addChildren([
 		path: "/plugins/$plugin/{-$tab}",
 		validateSearch: searchOf,
 		component: localized(() => import("#admin/pages/plugins/ui/DetailPage.tsx").then((m) => m.DetailPage)),
-		loader: async () => void (await prepare(["plugins", "sites", "platforms"])),
+		loader: async ({ params }) => {
+			if (params.tab === "config") void prepare(["sites", "platforms"]);
+			await prepare(["plugins"]);
+		},
 	}),
 	createRoute({
 		getParentRoute: () => root,
@@ -208,9 +211,8 @@ export function makeRouter() {
 		routeTree,
 		history: createHashHistory(),
 		scrollRestoration: true,
-		// 仅在用户真正悬停目标导航项时按需预读，不再一打开后台就批量请求全部页面接口
-		defaultPreload: "intent",
-		defaultPreloadStaleTime: 30_000,
+		// 关闭悬停预读，避免鼠标划过导航、标签或卡片时触发未点击页面的无关接口请求
+		defaultPreload: false,
 		// 很快就能读完时留在原来的页面，不闪一下占位
 		defaultPendingMs: 400,
 		defaultPendingComponent: Pending,

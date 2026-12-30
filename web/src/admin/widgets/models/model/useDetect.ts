@@ -19,7 +19,7 @@ export function useDetect() {
 			toast(left.length === 0 ? "每一项都有模型了" : `还缺${left.join("、")}，可以再加一个提供它们的来源`);
 		} finally {
 			setDetecting(false);
-			await refresh();
+			await refresh("models", "providers", "overview");
 		}
 	};
 	return [detecting, detect] as const;

@@ -50,7 +50,7 @@ export function CareTab() {
 							} finally {
 								setPacked(null);
 							}
-							await refresh();
+							await refresh("status");
 						}}
 					>
 						下载备份
