@@ -4,6 +4,7 @@ import { Loading } from "#admin/shared/ui/display.tsx";
 import { Page } from "#admin/shared/ui/page.tsx";
 import { Tabs } from "#admin/shared/ui/tabs.tsx";
 import { AgentsTab } from "#admin/widgets/agents/ui/AgentsTab.tsx";
+import { CommandsTab } from "#admin/widgets/commands/ui/CommandsTab.tsx";
 import { ModelsTab } from "#admin/widgets/models/ui/ModelsTab.tsx";
 import { PluginsTab } from "#admin/widgets/plugins/ui/PluginsTab.tsx";
 import { SkillsTab } from "#admin/widgets/skills/ui/SkillsTab.tsx";
@@ -15,6 +16,7 @@ const TABS: Record<TabId, { label: string; Tab: ComponentType }> = {
 	tools: { label: "联网与工具", Tab: ToolsTab },
 	agents: { label: "智能体", Tab: AgentsTab },
 	guides: { label: "技能", Tab: SkillsTab },
+	commands: { label: "指令", Tab: CommandsTab },
 	plugins: { label: "插件", Tab: PluginsTab },
 };
 

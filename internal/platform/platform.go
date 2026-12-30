@@ -23,6 +23,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/VOD-Studio/mofubot/internal/assistant"
 	"github.com/VOD-Studio/mofubot/internal/broker"
 	"github.com/VOD-Studio/mofubot/internal/chat"
 	"github.com/VOD-Studio/mofubot/internal/persona"
@@ -646,6 +647,11 @@ func label(a Account) string {
 
 // Send 见 chat.Outlet。
 func (s *Service) Send(ctx context.Context, siteID string, out protocol.ChatOutgoing) error {
+	return s.SendRich(ctx, siteID, out, false, false, nil)
+}
+
+// SendRich 见 chat.RichOutlet，支持富文本、关闭链接预览与网址按钮。
+func (s *Service) SendRich(ctx context.Context, siteID string, out protocol.ChatOutgoing, rich, noPreview bool, replyButtons [][]assistant.ReplyButton) error {
 	r, room := s.find(out.RoomID)
 	if r == nil {
 		return broker.ErrOffline
@@ -665,22 +671,52 @@ func (s *Service) Send(ctx context.Context, siteID string, out protocol.ChatOutg
 		}
 		return nil // 只是一个提示，不影响后面的消息
 	}
+	var buttons [][]button
+	if r.adapter.abilities().Buttons {
+		for _, row := range replyButtons {
+			var line []button
+			for _, b := range row {
+				if b.Text != "" && b.URL != "" {
+					line = append(line, button{Text: clip(b.Text, 60), URL: b.URL})
+				}
+			}
+			if len(line) > 0 {
+				buttons = append(buttons, line)
+			}
+		}
+	} else {
+		for _, row := range replyButtons {
+			for _, b := range row {
+				if b.Text != "" && b.URL != "" {
+					if out.Text != "" {
+						out.Text += "\n"
+					}
+					out.Text += b.Text + "：" + b.URL
+				}
+			}
+		}
+	}
 	text, names, err := s.names(ctx, account, full, out.Text, nil)
 	if err != nil {
 		return err
 	}
 	out.Text = text
-	for i, text := range split(out.Text) {
+	parts := split(out.Text)
+	for i, text := range parts {
 		part := out
 		part.Text = text
 		if i > 0 {
 			part = protocol.ChatOutgoing{ID: fmt.Sprintf("%s_%d", out.ID, i), RoomID: room, Text: text}
 		}
-		id, err := r.adapter.send(ctx, outgoing{ChatOutgoing: part, names: names})
+		msg := outgoing{ChatOutgoing: part, names: names, rich: rich, noPreview: noPreview}
+		if i == len(parts)-1 {
+			msg.buttons = buttons
+		}
+		id, err := r.adapter.send(ctx, msg)
 		if err != nil {
 			return err
 		}
-		if err := s.remember(ctx, siteID, full, id, outgoing{ChatOutgoing: part, names: names}); err != nil {
+		if err := s.remember(ctx, siteID, full, id, msg); err != nil {
 			return err
 		}
 	}

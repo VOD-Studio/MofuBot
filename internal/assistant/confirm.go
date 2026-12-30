@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/VOD-Studio/mofubot/internal/store"
@@ -122,6 +123,23 @@ func argumentDetails(raw, parameters json.RawMessage) []protocol.ConfirmationDet
 	return out
 }
 
+// CustomCommandSource 是后台自定义指令在帮助列表里的分组名称。
+const CustomCommandSource = "自定义指令"
+
+// ReplyButton 是命令回复下面的网址按钮。
+type ReplyButton struct {
+	Text string
+	URL  string
+}
+
+// Reply 是命令返回的格式化回复。
+type Reply struct {
+	Text      string
+	Rich      bool
+	NoPreview bool
+	Buttons   [][]ReplyButton
+}
+
 // Command 是用户以 / 开头直接输入的命令，不经过模型。
 type Command struct {
 	// Name 用英文，方便在各个平台上输入。
@@ -138,8 +156,40 @@ type Command struct {
 	// Manual 表示默认需要手动输入，只有约定的面板入口能放进相应人群的菜单。
 	Manual bool `json:"-"`
 	// Mention 表示在群里要 @ 它才执行。
-	Mention bool                                                   `json:"-"`
-	Run     func(ctx context.Context, args string) (string, error) `json:"-"`
+	Mention  bool                                                   `json:"-"`
+	Run      func(ctx context.Context, args string) (string, error) `json:"-"`
+	RunReply func(ctx context.Context, args string) (Reply, error)  `json:"-"`
+}
+
+// Execute 执行命令并返回带格式与按钮的回复。
+func (c Command) Execute(ctx context.Context, args string) (Reply, error) {
+	if c.RunReply != nil {
+		return c.RunReply(ctx, args)
+	}
+	if c.Run == nil {
+		return Reply{}, nil
+	}
+	text, err := c.Run(ctx, args)
+	return Reply{Text: text}, err
+}
+
+// FormatButtonsMarkdown 在不支持按钮的界面里把网址按钮附在正文后面。
+func FormatButtonsMarkdown(text string, rows [][]ReplyButton) string {
+	var links []string
+	for _, row := range rows {
+		for _, b := range row {
+			if b.Text != "" && b.URL != "" {
+				links = append(links, fmt.Sprintf("- [%s](%s)", b.Text, b.URL))
+			}
+		}
+	}
+	if len(links) == 0 {
+		return text
+	}
+	if strings.TrimSpace(text) == "" {
+		return strings.Join(links, "\n")
+	}
+	return strings.TrimRight(text, "\n") + "\n\n" + strings.Join(links, "\n")
 }
 
 // Match 返回名称或别名为 name 的命令，没有时为 -1。名称优先于别名。
@@ -150,20 +200,87 @@ func Match(commands []Command, name string) int {
 	return slices.IndexFunc(commands, func(c Command) bool { return slices.Contains(c.Aliases, name) })
 }
 
-// Help 写出命令列表。
+var richEscaper = strings.NewReplacer(`\`, `\\`, "`", "\\`", `*`, `\*`, `[`, `\[`, `<`, `\<`)
+
+// Help 写出按来源分组的命令列表（标准 Markdown，用于网页聊天窗口等）。
 func Help(commands []Command) string {
-	text := "可以使用这些命令："
+	return formatHelp(commands, false)
+}
+
+// HelpReply 写出带卡片引用块与折叠区块的命令列表（用于 Telegram 等支持富文本的平台）。
+func HelpReply(commands []Command) Reply {
+	return Reply{Text: formatHelp(commands, true), Rich: true, NoPreview: true}
+}
+
+func formatHelp(commands []Command, collapsible bool) string {
+	type group struct {
+		source string
+		title  string
+		items  []Command
+	}
+	seen := map[string]bool{}
+	bySource := map[string]*group{}
+	order := []string{}
 	for _, c := range commands {
-		text += fmt.Sprintf("\n- `/%s` ", c.Name)
-		if c.Mention {
-			text += "@ 我，"
+		if seen[c.Name] {
+			continue
 		}
-		text += c.Description
-		if c.Source != "" {
-			text += "（" + c.Source + "）"
+		seen[c.Name] = true
+		g := bySource[c.Source]
+		if g == nil {
+			title := c.Source
+			if title == "" {
+				title = "基础命令"
+			}
+			g = &group{source: c.Source, title: title}
+			bySource[c.Source] = g
+			order = append(order, c.Source)
+		}
+		g.items = append(g.items, c)
+	}
+	if len(order) == 0 {
+		return "现在没有可以使用的命令。"
+	}
+	// 基础命令排第一，自定义指令紧随其后，其余插件保持原顺序。
+	sorted := make([]*group, 0, len(order))
+	if g := bySource[""]; g != nil {
+		sorted = append(sorted, g)
+	}
+	if g := bySource[CustomCommandSource]; g != nil {
+		sorted = append(sorted, g)
+	}
+	for _, src := range order {
+		if src != "" && src != CustomCommandSource {
+			sorted = append(sorted, bySource[src])
 		}
 	}
-	return text
+
+	var b strings.Builder
+	b.WriteString("**可用命令**")
+	for _, g := range sorted {
+		b.WriteString("\n\n**")
+		b.WriteString(richEscaper.Replace(g.title))
+		b.WriteString("**")
+		prefix := "> "
+		if collapsible && len(g.items) >= 5 {
+			prefix = ">> "
+		}
+		for _, c := range g.items {
+			b.WriteByte('\n')
+			b.WriteString(prefix)
+			b.WriteByte('/')
+			b.WriteString(c.Name)
+			desc := strings.TrimSpace(c.Description)
+			if c.Mention || desc != "" {
+				b.WriteString(" · ")
+			}
+			if c.Mention {
+				b.WriteString("@ 我，")
+			}
+			b.WriteString(richEscaper.Replace(desc))
+		}
+	}
+	return b.String()
 }
 
 // HelpCommand 列出当前可以使用的命令。
@@ -184,9 +301,12 @@ func (a *Assistant) Commands(ctx context.Context, s Scope) []Command {
 		}
 	}
 	if len(out) > 0 {
-		out = append(out, Command{Name: HelpCommand, Description: "查看可用的命令", Locales: map[string]string{"en": "See what I can do", "ja": "使えるコマンドを見ます"}, Mention: s.Room, Run: func(context.Context, string) (string, error) {
-			return Help(out), nil
-		}})
+		out = append(out, Command{
+			Name: HelpCommand, Description: "查看可用的命令",
+			Locales: map[string]string{"en": "See what I can do", "ja": "使えるコマンドを見ます"},
+			Mention: s.Room,
+			Run:     func(context.Context, string) (string, error) { return Help(out), nil },
+		})
 	}
 	return out
 }

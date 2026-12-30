@@ -587,21 +587,60 @@ func merge(m map[string]string, key, value string) map[string]string {
 func (o outgoing) entities() (string, []tgEntity) {
 	var b strings.Builder
 	list := []tgEntity{}
-	for _, p := range o.pieces() {
-		e := tgEntity{Type: p.kind, Offset: units(b.String()), Length: units(p.text)}
-		switch p.kind {
-		case "text_mention":
-			if id, err := strconv.ParseInt(p.value, 10, 64); err == nil && id > 0 {
-				e.User = &tgUser{ID: id, FirstName: strings.TrimPrefix(p.text, "@")}
-				list = append(list, e)
-			}
-		case "text_link":
-			e.URL = p.value
-			list = append(list, e)
-		case "bold", "code":
-			list = append(list, e)
+	lines := o.lines()
+	offset := 0
+	for i := 0; i < len(lines); {
+		if i > 0 {
+			b.WriteByte('\n')
+			offset++
 		}
-		b.WriteString(p.text)
+		quote := lines[i].quote
+		blockIdx := -1
+		blockStart := offset
+		if quote != "" {
+			blockIdx = len(list)
+			list = append(list, tgEntity{Type: quote, Offset: blockStart})
+		}
+		end := i + 1
+		if quote != "" {
+			for end < len(lines) && lines[end].quote == quote {
+				end++
+			}
+		}
+		for j := i; j < end; j++ {
+			if j > i {
+				b.WriteByte('\n')
+				offset++
+			}
+			for _, p := range o.pieces(lines[j].text) {
+				n := units(p.text)
+				e := tgEntity{Type: p.kind, Offset: offset, Length: n}
+				switch p.kind {
+				case "text_mention":
+					if id, err := strconv.ParseInt(p.value, 10, 64); err == nil && id > 0 {
+						e.User = &tgUser{ID: id, FirstName: strings.TrimPrefix(p.text, "@")}
+						list = append(list, e)
+					}
+				case "text_link":
+					e.URL = p.value
+					list = append(list, e)
+				case "bold", "code":
+					if n > 0 {
+						list = append(list, e)
+					}
+				}
+				b.WriteString(p.text)
+				offset += n
+			}
+		}
+		if blockIdx >= 0 {
+			if offset > blockStart {
+				list[blockIdx].Length = offset - blockStart
+			} else {
+				list = append(list[:blockIdx], list[blockIdx+1:]...)
+			}
+		}
+		i = end
 	}
 	return b.String(), list
 }
