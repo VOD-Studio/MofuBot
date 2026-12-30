@@ -103,6 +103,11 @@ type Outlet interface {
 	Used(ctx context.Context, roomID, person string, use Use, day string) error
 }
 
+// RichOutlet 表示支持富文本样式、关闭链接预览与网址按钮的外部平台。
+type RichOutlet interface {
+	SendRich(ctx context.Context, siteID string, out protocol.ChatOutgoing, rich, noPreview bool, buttons [][]assistant.ReplyButton) error
+}
+
 // Use 是平台上按人计数的一种使用。
 type Use string
 
@@ -749,25 +754,32 @@ func (s *Service) extended(ctx context.Context, current *site.Site, room Room, p
 		ctx, cancel := context.WithTimeout(context.Background(), speakTimeout)
 		defer cancel()
 		idle := s.typing(ctx, current.ID, room.ID)
-		text, err := commands[i].Run(ctx, strings.TrimSpace(match[2]))
+		var reply assistant.Reply
+		var err error
 		if commands[i].Name == assistant.HelpCommand {
 			list := append(roomControls(scope), siteHelpCommands(current.Hello.ChatCommands, room.Direct, scope.Admin)...)
 			list = append(list, commands...)
-			for i := range list {
-				list[i].Mention = list[i].Mention && !room.Direct
+			for j := range list {
+				list[j].Mention = list[j].Mention && !room.Direct
 			}
-			text = assistant.Help(list)
+			if strings.HasPrefix(room.ID, ExternalPrefix) {
+				reply = assistant.HelpReply(list)
+			} else {
+				reply = assistant.Reply{Text: assistant.Help(list)}
+			}
+		} else {
+			reply, err = commands[i].Execute(ctx, strings.TrimSpace(match[2]))
 		}
 		idle()
 		if err != nil {
-			text = "没有成功，过一会儿再试"
+			reply = assistant.Reply{Text: "没有成功，过一会儿再试"}
 			if e, ok := errors.AsType[*assistant.ToolError](err); ok {
-				text = e.Message
+				reply.Text = e.Message
 			} else {
 				slog.Warn("执行插件命令失败", "command", match[1], "error", err)
 			}
 		}
-		if settings.Blocked(text, config.BlockedWords) {
+		if settings.Blocked(reply.Text, config.BlockedWords) {
 			slog.Info("命令的结果含有屏蔽词，没有发送", "site", current.ID, "room", room.ID)
 			return
 		}
@@ -782,8 +794,9 @@ func (s *Service) extended(ctx context.Context, current *site.Site, room Room, p
 			file := f
 			s.send(current.ID, protocol.ChatOutgoing{RoomID: room.ID, File: &file})
 		}
-		if text = clip(strings.TrimSpace(text), maxText); text != "" {
-			s.send(current.ID, protocol.ChatOutgoing{RoomID: room.ID, Text: text, ReplyTo: m.ID})
+		if text := clip(strings.TrimSpace(reply.Text), maxText); text != "" || len(reply.Buttons) > 0 {
+			reply.Text = text
+			s.sendReply(current.ID, room.ID, m.ID, reply)
 		}
 	})
 	return true
@@ -1442,6 +1455,26 @@ func (s *Service) stickerData(ctx context.Context, path string) (string, error) 
 
 func dataURL(mime string, data []byte) string {
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
+}
+
+func (s *Service) sendReply(siteID, roomID, replyTo string, reply assistant.Reply) bool {
+	if strings.HasPrefix(roomID, ExternalPrefix) {
+		if rich, ok := s.Outlet.(RichOutlet); ok && (reply.Rich || reply.NoPreview || len(reply.Buttons) > 0) {
+			out := protocol.ChatOutgoing{ID: store.NewID("chat"), RoomID: roomID, Text: reply.Text, ReplyTo: replyTo}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if err := rich.SendRich(ctx, siteID, out, reply.Rich, reply.NoPreview, reply.Buttons); err != nil {
+				slog.Warn("聊天消息没有送出", "site", siteID, "error", err)
+				return false
+			}
+			return true
+		}
+	}
+	text := clip(strings.TrimSpace(assistant.FormatButtonsMarkdown(reply.Text, reply.Buttons)), maxText)
+	if text == "" {
+		return false
+	}
+	return s.send(siteID, protocol.ChatOutgoing{RoomID: roomID, Text: text, ReplyTo: replyTo})
 }
 
 func (s *Service) send(siteID string, out protocol.ChatOutgoing) bool {

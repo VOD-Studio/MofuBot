@@ -24,3 +24,30 @@ func TestRichText(t *testing.T) {
 		t.Errorf("没有说明时不解析：%q", got)
 	}
 }
+
+func TestRichBlockquotes(t *testing.T) {
+	src := "**下载**\n> 😀**正式版** [点此](https://a.example)\n> 第二行\n>> 折叠第一行\n>> 折叠第二行"
+	out := outgoing{ChatOutgoing: protocol.ChatOutgoing{Text: src}, rich: true}
+	text, list := out.entities()
+	wantText := "下载\n😀正式版 点此\n第二行\n折叠第一行\n折叠第二行"
+	if text != wantText {
+		t.Fatalf("引用块文字不符：\n%q\n%q", text, wantText)
+	}
+	wantEntities := []tgEntity{
+		{Type: "bold", Offset: 0, Length: 2},
+		{Type: "blockquote", Offset: 3, Length: 12},
+		{Type: "bold", Offset: 5, Length: 3},
+		{Type: "text_link", Offset: 9, Length: 2, URL: "https://a.example"},
+		{Type: "expandable_blockquote", Offset: 16, Length: 11},
+	}
+	if !reflect.DeepEqual(list, wantEntities) {
+		t.Fatalf("引用块标记不符：\n%+v\n%+v", list, wantEntities)
+	}
+	if plain := out.plain(); plain != "下载\n😀正式版 点此（https://a.example）\n第二行\n折叠第一行\n折叠第二行" {
+		t.Fatalf("纯文本降级不符：%q", plain)
+	}
+	raw := outgoing{ChatOutgoing: protocol.ChatOutgoing{Text: "> 普通引用\n>> 原样"}}
+	if got, ents := raw.entities(); got != "> 普通引用\n>> 原样" || len(ents) != 0 {
+		t.Fatalf("非富文本不应解析引用：%q %+v", got, ents)
+	}
+}

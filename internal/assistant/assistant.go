@@ -487,11 +487,11 @@ func (r *run) answer(ctx context.Context, past []StoredMessage) (string, error) 
 		}
 		commands := r.Commands(ctx, r.scope)
 		if i := Match(commands, name); i >= 0 {
-			reply, err := commands[i].Run(ctx, strings.TrimSpace(args))
+			reply, err := commands[i].Execute(ctx, strings.TrimSpace(args))
 			if e, ok := errors.AsType[*ToolError](err); ok {
 				return e.Message, nil
 			}
-			return reply, err
+			return FormatButtonsMarkdown(reply.Text, reply.Buttons), err
 		}
 	}
 	if reply := r.intercept(ctx); reply != "" {

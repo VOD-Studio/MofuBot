@@ -100,22 +100,52 @@ var richText = regexp.MustCompile("\\\\([\\\\`*\\[\\]<])|<@([^<>\\s]+)>|\\[((?:\
 
 var unescape = regexp.MustCompile("\\\\([\\\\`*\\[\\]<])")
 
-// pieces 把文字拆成几段。没有名字的 @ 去掉。
-func (o outgoing) pieces() (out []piece) {
+// richLine 是按行拆开后的文字。quote 仅在 rich 为真时出现，对应 Telegram 的引用块或折叠引用块。
+type richLine struct {
+	quote string
+	text  string
+}
+
+// lines 按行拆分消息。rich 为真时识别 "> "（引用块）和 ">> "（折叠引用块）。
+func (o outgoing) lines() []richLine {
+	if !o.rich {
+		return []richLine{{text: o.Text}}
+	}
+	raw := strings.Split(o.Text, "\n")
+	out := make([]richLine, 0, len(raw))
+	for _, line := range raw {
+		switch {
+		case line == ">>":
+			out = append(out, richLine{quote: "expandable_blockquote"})
+		case strings.HasPrefix(line, ">> "):
+			out = append(out, richLine{quote: "expandable_blockquote", text: strings.TrimPrefix(line, ">> ")})
+		case line == ">":
+			out = append(out, richLine{quote: "blockquote"})
+		case strings.HasPrefix(line, "> "):
+			out = append(out, richLine{quote: "blockquote", text: strings.TrimPrefix(line, "> ")})
+		default:
+			out = append(out, richLine{text: line})
+		}
+	}
+	return out
+}
+
+// pieces 把一段文字拆成几段。没有名字的 @ 去掉。
+func (o outgoing) pieces(src string) (out []piece) {
 	pattern := mentioned
 	if o.rich {
 		pattern = richText
 	}
 	at := 0
-	for _, m := range pattern.FindAllStringSubmatchIndex(o.Text, -1) {
+	for _, m := range pattern.FindAllStringSubmatchIndex(src, -1) {
 		group := func(i int) string {
 			if 2*i+1 >= len(m) || m[2*i] < 0 {
 				return ""
 			}
-			return o.Text[m[2*i]:m[2*i+1]]
+			return src[m[2*i]:m[2*i+1]]
 		}
 		clean := func(i int) string { return unescape.ReplaceAllString(group(i), "$1") }
-		out = append(out, piece{text: o.Text[at:m[0]]})
+		out = append(out, piece{text: src[at:m[0]]})
 		at = m[1]
 		person := group(1)
 		if o.rich {
@@ -136,7 +166,7 @@ func (o outgoing) pieces() (out []piece) {
 			out = append(out, piece{kind: "code", text: clean(6)})
 		}
 	}
-	return append(out, piece{text: o.Text[at:]})
+	return append(out, piece{text: src[at:]})
 }
 
 // button 点了以后打开 URL，或把 Data 交回来，只填其中一项。
@@ -154,10 +184,15 @@ var mentioned = regexp.MustCompile(`<@([^<>\s]+)>`)
 // plain 把 @ 写成名字，用于不能真正 @ 人的平台。
 func (o outgoing) plain() string {
 	var b strings.Builder
-	for _, p := range o.pieces() {
-		b.WriteString(p.text)
-		if p.kind == "text_link" {
-			b.WriteString("（" + p.value + "）")
+	for i, line := range o.lines() {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		for _, p := range o.pieces(line.text) {
+			b.WriteString(p.text)
+			if p.kind == "text_link" {
+				b.WriteString("（" + p.value + "）")
+			}
 		}
 	}
 	return b.String()

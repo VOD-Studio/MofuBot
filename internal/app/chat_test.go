@@ -753,8 +753,8 @@ func TestChatPluginCommands(t *testing.T) {
 		t.Fatalf("中文名也应能用：%+v", m)
 	}
 	r.say("小明", "@Mofu /help", mention)
-	if m := r.next(); !strings.Contains(m.Text, "`/quiet` @ 我") || !strings.Contains(m.Text, "`/changelog` ") || !strings.Contains(m.Text, "`/draw` 抽今天的签") || strings.Contains(m.Text, "/抽签") {
-		t.Fatalf("应列出英文命令和中文说明：%+v", m)
+	if m := r.next(); strings.Contains(m.Text, "`/") || !strings.Contains(m.Text, "**基础命令**") || !strings.Contains(m.Text, "/quiet · @ 我") || !strings.Contains(m.Text, "/changelog · ") || !strings.Contains(m.Text, "**百宝箱**") || !strings.Contains(m.Text, "/draw · 抽今天的签") || strings.Contains(m.Text, "/抽签") {
+		t.Fatalf("应按来源分组列出英文命令和中文说明，不带多余反引号：%+v", m)
 	}
 	listed := func(in protocol.ChatCommandsRequest) map[string]protocol.ChatCommand {
 		t.Helper()
