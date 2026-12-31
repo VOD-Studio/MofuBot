@@ -61,7 +61,18 @@ func (r *run) step(s Step) {
 	r.mu.Unlock()
 }
 
+// answered 记下写回答用的模型，核对、读图等另外的调用不算。
+func (r *run) answered(a models.Attempt) {
+	r.mu.Lock()
+	r.model = a.Model
+	r.mu.Unlock()
+	r.attempt(a)
+}
+
 func (r *run) attempt(a models.Attempt) {
+	r.mu.Lock()
+	r.tokens += a.Usage.Input + a.Usage.Output
+	r.mu.Unlock()
 	s := Step{Kind: "model", Name: a.Model, Status: "ok", MS: a.Duration.Milliseconds(), Tokens: a.Usage, Cost: a.Cost}
 	if a.Err != nil {
 		s.Status, s.Output = "error", a.Err.Error()

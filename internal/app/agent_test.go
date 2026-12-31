@@ -90,7 +90,9 @@ func runFakeAgent(r io.Reader, w io.Writer) {
 				result = `{"stopReason":"cancelled"}`
 				break
 			}
-			update(`{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed"}`)
+			update(`{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed","rawInput":{"command":"make test"},"content":[{"type":"content","content":{"type":"text","text":"ok 全部通过"}}]}`)
+			update(`{"sessionUpdate":"plan","entries":[{"content":"跑测试","status":"completed"},{"content":"改文件","status":"in_progress"}]}`)
+			update(`{"sessionUpdate":"tool_call","toolCallId":"c2","title":"改 a.go","kind":"edit","status":"completed","content":[{"type":"diff","path":"` + dir + `/a.go","oldText":"一\n二\n","newText":"一\n三\n"}]}`)
 			say(fmt.Sprintf("第 %d 件，在 %s，得到 %s", count, dir, answer.Result.Outcome.Option))
 			result = `{"stopReason":"end_turn"}`
 		default:
@@ -160,7 +162,7 @@ func TestExternalAgent(t *testing.T) {
 	}
 
 	var out struct{ Runs []connect.Run }
-	if h.admin("GET", "connections/runs", nil, &out); len(out.Runs) != 4 || out.Runs[0].Status != connect.RunFailed || out.Runs[3].Status != connect.RunDone || len(out.Runs[3].Steps) != 1 || out.Runs[3].Steps[0].Status != "completed" {
+	if h.admin("GET", "connections/runs", nil, &out); len(out.Runs) != 4 || out.Runs[0].Status != connect.RunFailed || out.Runs[3].Status != connect.RunDone || len(out.Runs[3].Steps) != 2 || out.Runs[3].Steps[0].Status != "completed" {
 		t.Errorf("记录不完整：%+v", out.Runs)
 	}
 

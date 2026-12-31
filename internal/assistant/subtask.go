@@ -143,6 +143,7 @@ func (r *run) delegate(ctx context.Context, task string, doing func(note string)
 		r.seen = map[string]Source{}
 	}
 	maps.Copy(r.seen, child.seen)
+	r.tokens += child.tokens
 	r.mu.Unlock()
 	for _, s := range child.trace.Steps {
 		s.Name = "子任务：" + s.Name

@@ -383,6 +383,18 @@ func (s *Server) siteRoutes() {
 		}
 		writeJSON(w, http.StatusOK, protocol.ChatCommands{Commands: list})
 	})
+	handle("POST /v1/site/chat/stop", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.ChatStop
+		if decode(w, r, 4<<10, &in) {
+			noContent(w, r, s.Chat.Stop(current.ID, in))
+		}
+	})
+	handle("POST /v1/site/chat/approvals/{id}", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.ChatDecision
+		if decode(w, r, 4<<10, &in) {
+			noContent(w, r, s.Chat.Decide(current.ID, r.PathValue("id"), in))
+		}
+	})
 	handle("POST /v1/site/chat/events", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
 		var in protocol.ChatEvent
 		if !decode(w, r, 64<<10, &in) {

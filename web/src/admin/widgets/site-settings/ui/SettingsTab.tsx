@@ -106,6 +106,12 @@ export function SettingsTab({ base, site }: { base: string; site: Site }) {
 							value={value.stream}
 							onChange={(stream) => patch({ stream })}
 						/>
+						<Check
+							label="显示模型和用量"
+							help="聊天室的回答后面写明用了哪个模型、多少 token，那里的人都能看到。网站要支持展示回答过程。"
+							value={value.usage}
+							onChange={(usage) => patch({ usage })}
+						/>
 					</Card>
 				</div>
 				<Card

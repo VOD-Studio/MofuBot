@@ -18,6 +18,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -284,6 +285,16 @@ func (c *Client) ChatCommands(ctx context.Context, in protocol.ChatCommandsReque
 	var out protocol.ChatCommands
 	err := c.do(ctx, http.MethodPost, "/v1/site/chat/commands", in, &out)
 	return out.Commands, err
+}
+
+// StopChat 让一条还没说完的发言停下。谁能这样做由网站判断，已经说完时返回 not_found。
+func (c *Client) StopChat(ctx context.Context, in protocol.ChatStop) error {
+	return c.do(ctx, http.MethodPost, "/v1/site/chat/stop", in, nil)
+}
+
+// DecideChat 提交对 ChatProcess.Approval 的决定，已经有了决定或过期时返回 not_found。
+func (c *Client) DecideChat(ctx context.Context, approvalID string, in protocol.ChatDecision) error {
+	return c.do(ctx, http.MethodPost, "/v1/site/chat/approvals/"+url.PathEscape(approvalID), in, nil)
 }
 
 // LinkChannels 列出一个网站用户能绑定哪些平台上的账号，以及已经绑定的。

@@ -610,6 +610,8 @@
 		"看得到用了多久、查了什么、找到哪些网页，不含思考的内容。": "Shows how long it took, what it looked up and which pages it found, but not its thoughts.",
 		"长回答边写边显示": "Show long answers as they're written",
 		"聊天窗口里逐字出现。聊天室里短句仍写完再分条发，长的写在同一条里。": "In the chat window, text appears as it's written. In chat rooms, short replies are still sent as separate messages when finished, and long ones are written in a single message.",
+		"显示模型和用量": "Show model and usage",
+		"聊天室的回答后面写明用了哪个模型、多少 token，那里的人都能看到。网站要支持展示回答过程。": "Answers in chat rooms say which model was used and how many tokens it took, and everyone there can see it. The website must support showing the answer process.",
 		"别名": "Nicknames",
 		"每行一个，群里这样叫它也会应。": "One per line. It answers to these in group chats too.",
 		"推荐问题": "Suggested questions",
@@ -2136,6 +2138,7 @@
 		"指令": "Commands"
 	},
 	"server": {
+		"decision 必须是 once、always 或 reject": "decision must be once, always or reject",
 		"无法识别 Telegram 接口响应（状态 {0}）": "Invalid Telegram API response (status {0})",
 		"Telegram 接口不存在，请检查接口地址和令牌": "Telegram endpoint not found. Check the endpoint and token",
 		"机器人已紧急暂停，暂不发送消息或执行新处罚": "Emergency pause is active. The bot cannot send messages or apply new penalties",

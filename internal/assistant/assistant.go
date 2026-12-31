@@ -111,6 +111,8 @@ type Scope struct {
 	Message *plugin.ChatMessage
 	// Speaker 是聊天室里正在回应的人，窗口里为空，看 Owner 即可。
 	Speaker Speaker
+	// Asks 表示这个聊天室里能请提出要求的人同意，需要确认的工具可以用。
+	Asks bool
 	// AddPicture 让回答附带一张生成的图片，当前场景不能发图时为空。
 	AddPicture func(ctx context.Context, mime string, data []byte) error
 	// AddVoice 让回答附带一段语音，text 是说的内容，当前场景不能发语音时为空。
@@ -371,6 +373,14 @@ type run struct {
 	owed      string
 	cards     []protocol.ChatCard
 	reactions []protocol.ChatReaction
+	// choices 与 picks 是随发言给出的答案和推荐。
+	choices []protocol.Choice
+	picks   *protocol.Picks
+	// approve 在聊天室里请提出要求的人同意，为空时这里没有人能同意。
+	approve Approver
+	// model 与 tokens 是写回答的模型和这一轮的用量。
+	model  string
+	tokens int
 	// paths 是见过的站内路径与它们的完整地址，made 是刚发布的内容的地址。
 	paths map[string]string
 	made  string
@@ -466,6 +476,9 @@ func (r *run) execute(ctx context.Context, past []StoredMessage) {
 		r.turn.emit(Event{Type: EventError, Text: publicError(err)})
 	}
 }
+
+// Problem 说明这次为什么没有说完，可以给任何人看。
+func Problem(err error) string { return publicError(err) }
 
 // publicError 不把供应商的错误细节展示给访客，完整原因在日志与用量记录中。
 func publicError(err error) string {
@@ -610,7 +623,7 @@ func (r *run) converse(ctx context.Context, system string, messages []llm.Messag
 		r.mu.Lock()
 		r.process.asked = asked
 		r.mu.Unlock()
-		resp, err := r.Models.Generate(ctx, models.Call{Task: models.TaskChat, SiteID: r.req.Site.ID, Observe: r.attempt}, llm.Request{System: system, Messages: messages, Tools: specs}, func(d llm.Delta) {
+		resp, err := r.Models.Generate(ctx, models.Call{Task: models.TaskChat, SiteID: r.req.Site.ID, Observe: r.answered}, llm.Request{System: system, Messages: messages, Tools: specs}, func(d llm.Delta) {
 			if d.Thinking != "" {
 				thought = true
 				r.think(d.Thinking)

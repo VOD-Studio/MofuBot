@@ -26,7 +26,10 @@ type pending struct {
 
 // confirm 请求用户同意执行工具。网站功能不走这里，它们由页面直接向网站确认。
 func (r *run) confirm(ctx context.Context, callID, title string, details []protocol.ConfirmationDetail) error {
-	// 只有聊天窗口能收到 EventConfirm。群里由网站自己确认，不能代答或空等。
+	// 只有聊天窗口能收到 EventConfirm。聊天室里要网站能请本人答复，否则不能代答或空等。
+	if r.approve != nil {
+		return r.approve(ctx, title, details)
+	}
 	if r.scope.Room {
 		return &ToolError{Status: "rejected", Message: "这里没有人能同意这项操作"}
 	}
@@ -62,6 +65,9 @@ func (r *run) confirm(ctx context.Context, callID, title string, details []proto
 		return &ToolError{Status: "rejected", Message: "对话已停止，操作没有执行"}
 	}
 }
+
+// Approver 请提出要求的人同意一件事，被拒绝或等不到回答时返回 *ToolError。
+type Approver func(ctx context.Context, title string, details []protocol.ConfirmationDetail) error
 
 // active 是正在执行的工具，供工具在运行中与用户沟通。
 type active struct {

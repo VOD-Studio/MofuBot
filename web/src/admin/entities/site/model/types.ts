@@ -25,6 +25,8 @@ export interface Settings {
 	follow_persona: boolean;
 	process: "off" | "steps" | "full";
 	stream: boolean;
+	/** 聊天室的回答后面写明模型和用量 */
+	usage: boolean;
 	timezone: string;
 	widget: { enabled: boolean; color: string; position: "left" | "right"; theme: EditableTheme };
 	limits: { guest_messages: number; user_messages: number; tokens: number; pictures: number; voices: number; songs: number };

@@ -37,6 +37,11 @@ type draft struct {
 	// before 是开始想之前做的事，例如看图，排在 steps 前面。
 	before, steps []protocol.Step
 	text          string
+	started       time.Time
+	// approval 是正在等对方同意的事，model 与 tokens 是到目前为止用的模型和用量。
+	approval *protocol.Approval
+	model    string
+	tokens   int
 	// streamed 表示已经显示过回答的一部分，剩下的也要写在同一条里。
 	streamed, ended bool
 }
@@ -93,7 +98,20 @@ func (d *draft) put(state protocol.ProcessState, text string) bool {
 		d.id = store.NewID("chat")
 	}
 	d.last = time.Now()
-	return d.send(protocol.ChatOutgoing{ID: d.id, RoomID: d.roomID, ReplyTo: d.replyTo, Text: text, Process: &protocol.ChatProcess{State: state, Steps: slices.Concat(d.before, d.steps)}})
+	return d.send(protocol.ChatOutgoing{ID: d.id, RoomID: d.roomID, ReplyTo: d.replyTo, Text: text, Process: &protocol.ChatProcess{State: state, Steps: slices.Concat(d.before, d.steps), Approval: d.approval}})
+}
+
+// ending 是一条发言结束时的样子。
+type ending struct {
+	state protocol.ProcessState
+	// steps 为空时沿用最近一次的。
+	steps []protocol.Step
+	text  string
+	// byUser 与 problem 说明为什么停下。
+	byUser  bool
+	problem string
+	choices []protocol.Choice
+	picks   *protocol.Picks
 }
 
 // begin 马上告诉对方已经在想了，免得对方不知道它在做什么。
@@ -147,7 +165,7 @@ func (d *draft) shown() (shown, whole bool) {
 }
 
 // finish 以最终内容结束，没有显示过时不发出任何东西。
-func (d *draft) finish(state protocol.ProcessState, steps []protocol.Step, text string) bool {
+func (d *draft) finish(end ending) bool {
 	if d == nil {
 		return false
 	}
@@ -163,16 +181,24 @@ func (d *draft) finish(state protocol.ProcessState, steps []protocol.Step, text 
 	if d.id == "" {
 		return false
 	}
-	if steps != nil {
-		d.steps = steps
+	if end.steps != nil {
+		d.steps = end.steps
+	}
+	d.approval = nil
+	if end.state == protocol.ProcessStopped {
+		// 已经写出的部分对方看过了，留着。
+		end.text = d.text
 	}
 	// 停在半路的步骤不会再有结果。
 	d.before, d.steps = halted(d.before), halted(d.steps)
-	if state == protocol.ProcessDone && text == "" && len(d.before)+len(d.steps) == 0 {
+	if end.state == protocol.ProcessDone && end.text == "" && len(d.before)+len(d.steps) == 0 {
 		// 只发了表情或图片时也要留下点什么，空的发言没法显示。
 		d.steps = []protocol.Step{{ID: store.NewID("step"), Kind: protocol.StepThink, Status: "ok"}}
 	}
-	return d.put(state, text)
+	return d.send(protocol.ChatOutgoing{ID: d.id, RoomID: d.roomID, ReplyTo: d.replyTo, Text: end.text, Process: &protocol.ChatProcess{
+		State: end.state, Steps: slices.Concat(d.before, d.steps), Model: d.model, Tokens: d.tokens, MS: max(time.Since(d.started).Milliseconds(), 1),
+		StoppedByUser: end.byUser, Problem: end.problem, Choices: end.choices, Picks: end.picks,
+	}})
 }
 
 func halted(steps []protocol.Step) []protocol.Step {
@@ -180,6 +206,15 @@ func halted(steps []protocol.Step) []protocol.Step {
 	for i := range steps {
 		if steps[i].Status == "running" {
 			steps[i].Status = "stopped"
+		}
+		if slices.ContainsFunc(steps[i].Plan, func(v protocol.PlanItem) bool { return v.Status == "running" }) {
+			// 没有说做完，不能当作做完了。
+			steps[i].Plan = slices.Clone(steps[i].Plan)
+			for j := range steps[i].Plan {
+				if steps[i].Plan[j].Status == "running" {
+					steps[i].Plan[j].Status = ""
+				}
+			}
 		}
 	}
 	return steps
@@ -193,7 +228,7 @@ func (s *Service) draftFor(siteID string, l *live, room Room, config settings.Se
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.draft == nil {
-		l.draft = &draft{roomID: room.ID, hidden: config.Process == settings.ProcessOff, send: func(out protocol.ChatOutgoing) bool { return s.send(siteID, out) }}
+		l.draft = &draft{started: time.Now(), roomID: room.ID, hidden: config.Process == settings.ProcessOff, send: func(out protocol.ChatOutgoing) bool { return s.send(siteID, out) }}
 		if !room.Direct {
 			l.draft.replyTo = replyTo
 		}

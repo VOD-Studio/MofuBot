@@ -42,6 +42,8 @@ type Settings struct {
 	Trace bool `json:"trace"`
 	// Process 决定把回答过程展示到哪一步，见 ProcessModes。
 	Process string `json:"process"`
+	// Usage 在聊天室的回答后面写明用的模型和用量，会话里的人都能看到。默认关闭。
+	Usage bool `json:"usage"`
 	// Stream 让较长的回答边写边显示，关闭时写完再出现。
 	Stream bool `json:"stream"`
 	// Chat 是在网站聊天室里发言的设置。
