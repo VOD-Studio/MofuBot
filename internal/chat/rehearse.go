@@ -92,7 +92,7 @@ func (s *Service) RehearseIn(ctx context.Context, current *site.Site, roomID str
 	t := newTranscript(messages, config.Location(), config.PersonaSince)
 	target, level, why := len(messages), called, "有人叫它"
 	if text := lines[len(lines)-1].Text; !named(text, append([]string{p.Name}, p.Aliases...)) {
-		d, err := s.consider(ctx, current, *room, p, config, t, occasion{}, nil)
+		d, err := s.consider(ctx, current, *room, p, config, t, occasion{}, nil, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -157,7 +157,7 @@ func (s *Service) Judge(ctx context.Context, current *site.Site, draft *persona.
 		}
 		messages[i] = Message{ID: fmt.Sprintf("judge-%d", i+1), Text: v.Text, SentAt: time.Now(), Sender: protocol.ChatSender{ID: v.Name, Name: v.Name, Self: v.Self}}
 	}
-	d, err := s.consider(ctx, current, Room{Name: "闲聊"}, p, config, newTranscript(messages, config.Location(), time.Time{}), occasion{}, nil)
+	d, err := s.consider(ctx, current, Room{Name: "闲聊"}, p, config, newTranscript(messages, config.Location(), time.Time{}), occasion{}, nil, nil)
 	if err != nil {
 		return nil, err
 	}

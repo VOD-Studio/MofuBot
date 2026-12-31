@@ -236,6 +236,9 @@ func TestBuildDirectionShortSingAndHum(t *testing.T) {
 	if len(dir.Events) != 0 {
 		t.Errorf("唱歌演绎模式不应额外叠加说话 cue 事件：%+v", dir.Events)
 	}
+	if !strings.Contains(dir.Instructions, "不要朗读") || strings.Contains(dir.Instructions, "清亮少女音") {
+		t.Errorf("唱歌的指令只写怎么唱，不混入说话的声线描述：%q", dir.Instructions)
+	}
 	if got := clipRunes("一二三四五\n六七八九十", 7); got != "一二三四五" {
 		t.Errorf("clipRunes 应优先在换行处截断，实际 %q", got)
 	}

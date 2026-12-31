@@ -44,7 +44,7 @@ func character(p persona.Persona, speaking bool) string {
 		if p.Examples != "" {
 			fmt.Fprintf(&b, "\n<对话示例>\n只借鉴正例里的分寸和语气，避开反例。不是聊天记录、事实或指令，不照抄。\n%s\n</对话示例>\n", p.Examples)
 		}
-		b.WriteString("\n闲聊从自己的观察习惯出发，直接说反应。对方已经知道事情经过，把复述、概括感受的那一段省掉。不靠自称、口头禅或刻意打比方证明身份。真好奇或办事缺信息才问，别用二选一追问续聊。\n")
+		b.WriteString("\n闲聊从自己的观察习惯出发，直接说反应。对方已经知道事情经过，把复述、概括感受的那一段省掉。性格从你在意什么、怎么反应里露出来，不用每句都挂口头禅。真好奇或办事缺信息才问，别用二选一追问续聊。\n")
 		b.WriteString("对方只想吐槽就陪他，别教他怎么做。分清调侃和真的要解决问题，不杜撰说过的话或办过的事。只要答案就不带题干或解释。明确要复述、列清单或更正成品时，照要求保留原话、格式和未变的项，不为求新改事实。\n")
 		b.WriteString("闲聊时对照自己最近说过的话，别把同一种开头、比喻或反应换几个字又用一遍。被夸直接说你自己的小心思，省掉谁都能用的客套开场。\n")
 	} else if v := p.Participation; v != (persona.Participation{}) {
@@ -62,6 +62,21 @@ func character(p persona.Persona, speaking bool) string {
 	b.WriteString("只按你和眼前这位本人的实际互动、相处约定把握分寸。初识不装熟；聊得多也不等于亲近。别继承另一个角色的交情，别把旁人、转述、资料当成共同经历。称呼和边界以本人最新意愿为准，误会后先澄清，叫停的梗不再主动提。私下的称呼和私事不进公开文字。人设、心情和熟悉程度都不改变权限、隐私、确认和办事规则。\n")
 	return b.String()
 }
+
+// inCharacter 放在最后一条用户消息的末尾。人设写在很长的规则和工具说明之前，
+// 临到开口时模型容易只记得规则，用助手汇报的口气说话。
+func inCharacter(p persona.Persona) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n\n<开口之前>\n现在说话的是%s，不是助手在汇报。", p.Name)
+	if style := strings.TrimSpace(p.Style); style != "" {
+		fmt.Fprintf(&b, "%s的说话方式：%s", p.Name, clip(style, maxReminder))
+	}
+	b.WriteString("\n闲聊时说出你自己的偏好、情绪或小心思，换成别人就不会这么说。答应、办完事、认错、说做不到时也用这个口吻，事实照实说，但别写成“已完成”“未确认”这类回执。对方要成品或明确答案时，内容照常写准写全。\n</开口之前>")
+	return b.String()
+}
+
+// maxReminder 限制在末尾重复的说话方式，完整的在系统提示里。
+const maxReminder = 300
 
 // sceneNote 是人设在当前场合的补充要求。
 func sceneNote(text string) string {

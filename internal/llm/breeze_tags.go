@@ -154,16 +154,14 @@ func FormatBreezeTaggedText(cleanText, lang string, events []SpeechEvent, perfor
 	lang = NormalizeLang(lang)
 	var applied []string
 
-	// 轻量化哼歌/短句清唱优先使用对应官方表演标签。
 	switch performance {
-	case "hum":
-		if tag := BreezeTag(lang, "hum"); tag != "" {
-			return joinTagStart(lang, tag, text), []string{tag}
+	case "hum", "short_sing":
+		kind := "hum"
+		if performance == "short_sing" {
+			kind = "sing"
 		}
-		return text, nil
-	case "short_sing":
-		if tag := BreezeTag(lang, "sing"); tag != "" {
-			return joinTagStart(lang, tag, text), []string{tag}
+		if tag := BreezeTag(lang, kind); tag != "" {
+			return tagLines(lang, tag, text), []string{tag}
 		}
 		return text, nil
 	}
@@ -194,6 +192,17 @@ func FormatBreezeTaggedText(cleanText, lang string, events []SpeechEvent, perfor
 		break
 	}
 	return text, applied
+}
+
+// tagLines 在每一行前都放上标签。标签只作用在它所在的位置，只放开头时后面几句会变回朗读。
+func tagLines(lang, tag, text string) string {
+	var lines []string
+	for line := range strings.Lines(text) {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, joinTagStart(lang, tag, line))
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func joinTagStart(lang, tag, text string) string {

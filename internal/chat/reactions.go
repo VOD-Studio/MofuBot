@@ -135,6 +135,25 @@ func (s *Service) recentReactionsNote(l *live, now time.Time) string {
 	return "近期有人给你的发言点了表情回应：" + strings.Join(parts, "；") + "。仅供了解当下气氛，无需专门回复或致谢这些表情回应。"
 }
 
+// react 不说话，只给一条消息点表情。没有说话，所以不算接过话，返回 passed。
+func (s *Service) react(siteID string, l *live, roomID, messageID string, d decision, reasons []assistant.DecisionReason, now time.Time) outcome {
+	l.mu.Lock()
+	again := l.reactedTo == messageID
+	l.mu.Unlock()
+	if again {
+		l.look(Look{At: now, Why: clip(d.Why, 40), Reasons: reasons})
+		return passed
+	}
+	if !s.send(siteID, protocol.ChatOutgoing{RoomID: roomID, Reaction: &protocol.ChatReaction{MessageID: messageID, Emoji: d.Emoji}}) {
+		return away
+	}
+	l.mu.Lock()
+	l.reactedAt, l.reactedTo = now, messageID
+	l.mu.Unlock()
+	l.look(Look{At: now, Why: "点了 " + d.Emoji + "：" + clip(d.Why, 30), Reasons: reasons})
+	return passed
+}
+
 // resolveMessageRef 把模型提供的消息序号（或 quote）换算成真实消息 ID。
 func resolveMessageRef(messages []Message, target int) func(string) (string, error) {
 	return func(ref string) (string, error) {

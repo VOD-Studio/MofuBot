@@ -262,7 +262,7 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 		message.Parts = append(message.Parts, llm.Part{File: &f})
 		r.external = true
 	}
-	message.Parts = append(message.Parts, llm.Part{Text: situation})
+	message.Parts = append(message.Parts, llm.Part{Text: situation + inCharacter(p)})
 	started := time.Now()
 	text, err := r.converse(ctx, system, []llm.Message{message}, toolbox)
 	r.saveTrace(ctx, started, text, err)
@@ -327,6 +327,13 @@ func (r *run) cardTool() Tool {
 	}
 }
 
+var (
+	// wantsReaction 匹配可能想让它点表情回应的话。
+	wantsReaction = regexp.MustCompile(`点[^，。！？\n]{0,8}(表情|回应|赞|\p{So})|点(一)?个|点的呢|贴[^，。！？\n]{0,4}表情|(?i:reaction|\breact\b)|リアクション`)
+	// reacted 匹配说自己点过表情的话。只写“点了”时可能在说点菜，要跟着消息或表情才算。
+	reacted = regexp.MustCompile(`点啦|(消息|[那这]条)[^，。！？\n]{0,6}[点贴]|[点贴](了|上|好了|上了)?(个|一个)?\s*(表情|回应|\p{So})|(?i:\breacted\b)`)
+)
+
 // reactTool 对聊天室里的消息添加或取消表情回应。
 func (r *run) reactTool(allowed []string, resolve func(string) (string, error)) Tool {
 	parameters, _ := json.Marshal(map[string]any{
@@ -350,7 +357,9 @@ func (r *run) reactTool(allowed []string, resolve func(string) (string, error)) 
 	})
 	return Tool{
 		Name: "mofu_react", Title: "表情回应", Quiet: true, Parameters: parameters,
-		Description: "给聊天室里的一条消息点表情回应（赞同、开心、安慰、打趣等），可选取消。只点表情就足够表达时，随后直接输出 [沉默] 即可，不必额外发文字；也可以在正常回复的同时顺手点一个。克制使用，不要每条消息都点。",
+		// 顺手点一个表情不等于办好了对方要的别的事，所以不设置 Settles。
+		Hint: wantsReaction, Claim: reacted, Alone: true, Regret: "表情没点上，等会儿再试试",
+		Description: "给聊天室里的一条消息点表情回应，可以取消。对方让你点时必须用它，只在文字里写表情不算点上。对方夸你、道谢、说了好消息、发了好玩的东西、把你逗乐或者正难过时，回复的同时顺手点一个；只点表情就够时随后直接输出 [沉默]。平平常常的问答不用点，同一条消息不重复点。",
 		Run: func(_ context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				Message string `json:"message"`

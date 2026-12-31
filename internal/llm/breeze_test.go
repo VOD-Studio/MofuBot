@@ -185,6 +185,19 @@ func TestBreezeListLanguagesAndSpeakDirected(t *testing.T) {
 		t.Errorf("vivid 模式应提升 guidance_scale：%v", vsEN)
 	}
 
+	// 唱歌：每一句前都有标签，指令强度提高，不带说话用的语速和 use_speaker_boost。
+	sing := SpeechDirection{Language: "zh", Instructions: "唱出来", Speed: 0.93, Performance: "short_sing"}
+	if _, _, err := p.SpeakDirected(t.Context(), "tts-multi", "窗边的风轻轻吹\n\n云朵慢慢排成队", sing, map[string]any{"voice": "v1"}); err != nil {
+		t.Fatalf("唱歌失败：%v", err)
+	}
+	gotSing := captured[len(captured)-1]
+	if gotSing["text"] != "[唱歌]窗边的风轻轻吹\n[唱歌]云朵慢慢排成队" {
+		t.Errorf("每一句都应标上唱歌：%q", gotSing["text"])
+	}
+	if vs, _ := gotSing["voice_settings"].(map[string]any); len(vs) != 1 || vs["guidance_scale"] != singingGuidance {
+		t.Errorf("唱歌的 voice_settings 不符：%v", vs)
+	}
+
 	// 后台显式关闭音频标签时，绝不注入任何标签。
 	noTags := false
 	dirOff := dirZH
