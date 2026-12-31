@@ -205,3 +205,15 @@ func TestSwitchPersona(t *testing.T) {
 		t.Error("心情应随聊天变化")
 	}
 }
+
+// 人设写在很长的规则之前，开口前再提一次说话方式。
+func TestPersonaIsRepeatedRightBeforeSpeaking(t *testing.T) {
+	r := newChatRoom(t)
+	r.model.script(reply{text: "在呀"})
+	r.say("小明", "在吗", mention)
+	r.next()
+	seen := r.model.lastMessages()
+	if rules, last := strings.LastIndex(seen, "在叫你"), strings.LastIndex(seen, "的说话方式："); last < rules {
+		t.Fatalf("说话方式应在这次情况的后面：%s", seen)
+	}
+}

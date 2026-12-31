@@ -262,7 +262,7 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 		message.Parts = append(message.Parts, llm.Part{File: &f})
 		r.external = true
 	}
-	message.Parts = append(message.Parts, llm.Part{Text: situation})
+	message.Parts = append(message.Parts, llm.Part{Text: situation + inCharacter(p)})
 	started := time.Now()
 	text, err := r.converse(ctx, system, []llm.Message{message}, toolbox)
 	r.saveTrace(ctx, started, text, err)

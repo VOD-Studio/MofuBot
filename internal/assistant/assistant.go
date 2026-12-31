@@ -580,7 +580,7 @@ func (r *run) reply(ctx context.Context, past []StoredMessage) (string, error) {
 	if len(fileBlocks) > 0 {
 		body += strings.Join(fileBlocks, "\n\n") + "\n\n"
 	}
-	body += r.req.Text
+	body += strings.TrimSpace(inCharacter(r.persona)) + "\n\n" + r.req.Text
 	parts = append(parts, llm.Part{Text: body})
 	asking := llm.Message{Role: llm.RoleUser, Parts: parts}
 	messages = mergeUsers(append(messages, asking))
