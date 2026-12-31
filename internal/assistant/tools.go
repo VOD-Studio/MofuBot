@@ -464,9 +464,6 @@ func hiddenGroups(all []Tool) []string {
 		groups = append(groups, g)
 	}
 	slices.Sort(groups)
-	if len(groups) > 20 {
-		groups = groups[:20]
-	}
 	return groups
 }
 
@@ -715,14 +712,30 @@ type toolView struct {
 // findTools 按关键词重合程度排序。说明都很短，不需要全文索引。
 func findTools(all []Tool, query, group string) []toolView {
 	terms := knowledge.Terms(query)
+	group = strings.TrimSpace(group)
+	if out := rankTools(all, terms, group, true); len(out) > 0 || group == "" {
+		return out
+	}
+	// 模型常给出分组简称，精确分组未命中时退回到分组名包含匹配。
+	return rankTools(all, terms, group, false)
+}
+
+func rankTools(all []Tool, terms []string, group string, exactGroup bool) []toolView {
 	type scored struct {
 		Tool
 		score float64
 	}
+	lowerGroup := strings.ToLower(group)
 	var ranked []scored
 	for _, t := range all {
-		if group != "" && t.Group != group {
-			continue
+		if group != "" {
+			if exactGroup {
+				if t.Group != group {
+					continue
+				}
+			} else if !strings.Contains(strings.ToLower(t.Group), lowerGroup) {
+				continue
+			}
 		}
 		title := strings.ToLower(t.Title + " " + strings.Join(t.Keywords, " ") + " " + strings.ReplaceAll(t.Name, "_", " "))
 		detail := strings.ToLower(t.Group + " " + t.Description)
