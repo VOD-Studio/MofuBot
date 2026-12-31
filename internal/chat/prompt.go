@@ -168,6 +168,7 @@ func situation(platform string, r Room, config settings.Settings, t transcript, 
 type decision struct {
 	Action  string  `json:"action"`
 	Message int     `json:"message"`
+	Emoji   string  `json:"emoji"`
 	Mood    string  `json:"mood"`
 	Valence float64 `json:"valence"`
 	Arousal float64 `json:"arousal"`
@@ -178,6 +179,24 @@ type decision struct {
 func (d decision) speaks(messages []Message) bool {
 	return d.Action == "reply" && d.Message >= 1 && d.Message <= len(messages) && !messages[d.Message-1].Sender.Self
 }
+
+// reacts 表示决定只点一个表情，并且选中了一条别人说的话和一个可用的表情。
+func (d decision) reacts(messages []Message, allowed []string) bool {
+	return d.Action == "react" && d.Message >= 1 && d.Message <= len(messages) && !messages[d.Message-1].Sender.Self && slices.Contains(allowed, d.Emoji)
+}
+
+// reactRest 是主动点过表情之后，要过多久才会再主动点。
+const reactRest = 90 * time.Second
+
+// reactChoice 接在 considerFormat 后面，只在这里能点表情时使用。
+const reactChoice = `
+<点表情>
+除了上面几种，action 还可以是 react：不说话，只给一条消息点一个表情，message 填那条，再加一项 "emoji"，从下面照抄一个：
+%s
+有人说了好消息、晒了成果或好玩的东西、把你逗乐了、讲了难过的事、跟大家打招呼或道晚安，而你没有更多的话要补时，选 react 比 silent 更像群友。不按上面的话题偏好筛选。
+有人在提问或求助时不能用 react 搪塞；争吵、谈私事、叫停的话不点；看不出情绪的普通陈述选 silent。
+</点表情>
+`
 
 // memeRest 是自己抛过梗之后，要再说几条才会想到下一个。
 const memeRest = 3
@@ -194,10 +213,13 @@ valence 为愉悦度（-2 到 2），arousal 为激活度（-2 到 2），平静
 </任务>
 `
 
-func (s *Service) consider(ctx context.Context, current *site.Site, r Room, p persona.Persona, config settings.Settings, t transcript, why occasion, behaviorNotes []string) (decision, error) {
+func (s *Service) consider(ctx context.Context, current *site.Site, r Room, p persona.Persona, config settings.Settings, t transcript, why occasion, behaviorNotes, reactions []string) (decision, error) {
 	var d decision
 	feeling := s.Assistant.Moods.Line(ctx, s.moodKey(ctx, current.ID, r, p), p)
 	system := assistant.ParticipationPrompt(p) + "\n<场景>\n" + config.Prompt(settings.PromptConsider, ConsiderRules) + considerFormat
+	if len(reactions) > 0 {
+		system += fmt.Sprintf(reactChoice, strings.Join(reactions, " "))
+	}
 	extra := feeling
 	if note := s.lessonNote(ctx, current.ID, r.ID, p.ID); note != "" {
 		extra += "\n" + note

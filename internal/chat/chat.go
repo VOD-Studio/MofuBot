@@ -202,6 +202,9 @@ type live struct {
 	looks []Look
 	// reactions 是近期有人给 MofuBot 消息点下的表情回应，旧的在前。
 	reactions []recentReaction
+	// reactedAt 是上次主动点表情的时间，reactedTo 是那条消息，不重复点。
+	reactedAt time.Time
+	reactedTo string
 	// draft 是正在写、已经显示出来的发言，说完后清空。
 	draft *draft
 }
@@ -1072,12 +1075,26 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 			return passed, nil // 不能用最后一条旁人的话代替已经不在记录里的点名消息。
 		}
 	} else {
-		d, err := s.consider(ctx, current, *room, p, config, t, why, beh.ContextNotes)
+		var options []string
+		l.mu.Lock()
+		if !room.Comments && reach.Platform == "" && now.Sub(l.reactedAt) >= reactRest {
+			options = current.Hello.Reactions
+		}
+		l.mu.Unlock()
+		d, err := s.consider(ctx, current, *room, p, config, t, why, beh.ContextNotes, options)
 		if err != nil {
 			return passed, err
 		}
 		s.Assistant.Moods.Apply(ctx, moodKey, p, d.Mood, d.Valence/2, d.Arousal/2, "consider")
 		turnEmotion = mood.TurnEmotion{Feeling: d.Mood, Valence: d.Valence / 2, Arousal: d.Arousal / 2}
+		if d.reacts(messages, options) {
+			if beforeSend != nil {
+				if ok, err := beforeSend(); !ok {
+					return away, err
+				}
+			}
+			return s.react(current.ID, l, roomID, messages[d.Message-1].ID, d, beh.Reasons, now), nil
+		}
 		speak := d.speaks(messages)
 		l.look(Look{At: now, Spoke: speak, Why: clip(d.Why, 40), Reasons: beh.Reasons})
 		if d.Action == "wait" && !why.waited {
