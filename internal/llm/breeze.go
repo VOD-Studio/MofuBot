@@ -241,12 +241,23 @@ func isBadParam(err error) bool {
 	return ok && (e.Status == http.StatusBadRequest || e.Status == http.StatusUnprocessableEntity)
 }
 
+// singingGuidance 是唱歌时对演绎指令的遵循程度，取对方建议范围 1–3 的上限。默认的 1 太弱，歌词会被念出来。
+const singingGuidance = 3.0
+
 func breezeVoiceSettings(extra map[string]any, hasInstructions bool, dir SpeechDirection) (map[string]any, bool) {
 	vs := map[string]any{}
 	if existing, ok := extra["voice_settings"].(map[string]any); ok {
 		maps.Copy(vs, existing)
 	}
 	changed := false
+	if dir.Performance == "hum" || dir.Performance == "short_sing" {
+		// 指令强度大于 1 时对方不使用 use_speaker_boost；语速是说话用的，唱歌时会打乱节奏。
+		if _, ok := vs["guidance_scale"]; !ok && hasInstructions {
+			vs["guidance_scale"] = singingGuidance
+			changed = true
+		}
+		return vs, changed
+	}
 	if hasInstructions {
 		if strings.EqualFold(dir.Caps.Expressiveness, "vivid") {
 			if _, ok := vs["guidance_scale"]; !ok {

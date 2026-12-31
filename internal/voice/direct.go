@@ -352,6 +352,9 @@ func sameLangText(text, targetLang string) bool {
 
 func composeInstructions(in instructionInput) string {
 	lang := llm.NormalizeLang(in.Lang)
+	if in.Performance == "hum" || in.Performance == "short_sing" {
+		return composeSinging(in, lang)
+	}
 	switch lang {
 	case "en":
 		return composeEN(in)
@@ -362,16 +365,48 @@ func composeInstructions(in instructionInput) string {
 	}
 }
 
+// composeSinging 只写怎么唱。人设的声线描述、语速和语气说的都是怎么说话，混进来会把唱歌带回朗读。
+func composeSinging(in instructionInput, lang string) string {
+	hum := in.Performance == "hum"
+	feeling := cmp.Or(in.EmotionOverride, in.Turn.Feeling)
+	pick := func(sing, hummed string) string {
+		if hum {
+			return hummed
+		}
+		return sing
+	}
+	var parts []string
+	sep := "；"
+	switch lang {
+	case "en":
+		sep = ". "
+		parts = append(parts, pick("Sing these lyrics as a song, do not read them aloud: a clear melody that rises and falls, a steady beat, and held notes at the end of each line",
+			"Hum this as a tune, do not read it aloud: a soft, relaxed melody that rises and falls"), "A cappella, in your own natural voice")
+	case "ja":
+		sep = "。"
+		parts = append(parts, pick("歌詞を朗読せず、歌として歌う。はっきりしたメロディーの起伏と一定のリズムをつけ、各行の終わりの音を伸ばす",
+			"朗読せず、鼻歌としてメロディーを口ずさむ。力を抜いて、ゆるやかに音を上下させる"), "伴奏なしで、自分の自然な声のまま")
+	default:
+		parts = append(parts, pick("把这几句当成歌唱出来，不要朗读：有清楚的旋律起伏和稳定的节拍，每句最后一个字拖长",
+			"把这几句哼成一段小调，不要朗读：放松，旋律轻轻起伏"), "没有伴奏，用自己本来的声音")
+	}
+	if feeling != "" && sameLangText(feeling, lang) {
+		switch lang {
+		case "en":
+			parts = append(parts, "Mood of the song: "+feeling)
+		case "ja":
+			parts = append(parts, "歌の気持ち："+feeling)
+		default:
+			parts = append(parts, "唱的时候心里想着："+feeling)
+		}
+	}
+	return strings.Join(parts, sep)
+}
+
 func composeZH(in instructionInput) string {
 	var parts []string
 	if in.BaseManner != "" && sameLangText(in.BaseManner, "zh") {
 		parts = append(parts, in.BaseManner)
-	}
-	switch in.Performance {
-	case "hum":
-		parts = append(parts, "保持原本声线，自然随口轻哼一段旋律")
-	case "short_sing":
-		parts = append(parts, "保持原本声线，自然轻柔地清唱这几句")
 	}
 	if in.EmpathyMode == empathyComfort {
 		parts = append(parts, "对方此刻心情低落，请用轻柔、温暖、耐心安慰的语气说话，不要带嬉笑感")
@@ -428,12 +463,6 @@ func composeEN(in instructionInput) string {
 	if in.BaseManner != "" && sameLangText(in.BaseManner, "en") {
 		parts = append(parts, in.BaseManner)
 	}
-	switch in.Performance {
-	case "hum":
-		parts = append(parts, "Keep the character's natural voice and hum casually")
-	case "short_sing":
-		parts = append(parts, "Keep the character's natural voice and sing these short lines a cappella")
-	}
 	if in.EmpathyMode == empathyComfort {
 		parts = append(parts, "Speak softly, gently, and reassuringly to comfort the listener; avoid playful laughter")
 	} else {
@@ -489,12 +518,6 @@ func composeJA(in instructionInput) string {
 	var parts []string
 	if in.BaseManner != "" && sameLangText(in.BaseManner, "ja") {
 		parts = append(parts, in.BaseManner)
-	}
-	switch in.Performance {
-	case "hum":
-		parts = append(parts, "元の声質を保ちつつ、気楽に鼻歌を口ずさむ")
-	case "short_sing":
-		parts = append(parts, "元の声質を保ちつつ、短いフレーズをやさしくアカペラで歌う")
 	}
 	if in.EmpathyMode == empathyComfort {
 		parts = append(parts, "相手を安心させるように、優しく落ち着いたトーンで寄り添って話す")
