@@ -92,7 +92,7 @@ func TestChatVoiceFallsBackWhenUnheard(t *testing.T) {
 	r := newChatRoom(t)
 	v := &vendor{fakeModel: r.model, models: []string{"acme-asr", "backup-asr"}}
 	provider := r.addVendor(v)
-	var ids []string
+	ids := make([]string, 0, len(v.models))
 	for _, name := range v.models {
 		m, err := r.app.Assistant.Models.SaveModel(t.Context(), models.Model{ProviderID: provider, Model: name, Name: name})
 		if err != nil {
