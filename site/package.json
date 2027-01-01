@@ -12,7 +12,7 @@
 	"devDependencies": {
 		"@astrojs/check": "^0.9.12",
 		"@astrojs/markdown-satteri": "^0.5.1",
-		"@fontsource-variable/fredoka": "^5.3.1",
+		"@fontsource-variable/fredoka": "^6.0.0",
 		"@fontsource-variable/manrope": "^6.0.0",
 		"@fontsource-variable/nunito": "^5.3.1",
 		"@fontsource/smiley-sans": "^6.0.0",
