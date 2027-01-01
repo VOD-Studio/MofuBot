@@ -63,6 +63,8 @@ type reply struct {
 	tools  []toolUse
 	status int
 	hold   chan struct{}
+	// truncated 表示写到长度上限。
+	truncated bool
 	// ponder 是开口前安静地想多久，reasoning 是只计入用量的思考。
 	ponder    time.Duration
 	reasoning int
@@ -118,6 +120,9 @@ func (m *fakeModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		args, _ := json.Marshal(t.args)
 		send(fmt.Sprintf(`{"choices":[{"delta":{"tool_calls":[{"index":%d,"id":"c%d","function":{"name":%q,"arguments":%s}}]}}]}`, i, i, t.name, args))
 		finish = "tool_calls"
+	}
+	if next.truncated {
+		finish = "length"
 	}
 	send(`{"choices":[{"delta":{},"finish_reason":"` + finish + `"}],"usage":{"prompt_tokens":100,"completion_tokens":10,"completion_tokens_details":{"reasoning_tokens":` + strconv.Itoa(next.reasoning) + `}}}`)
 	send("[DONE]")

@@ -1,7 +1,9 @@
 package app
 
 import (
+	"encoding/base64"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -155,4 +157,141 @@ func TestRoomAsksForApproval(t *testing.T) {
 	if titles, _ := ask(mention); len(titles) != 0 {
 		t.Errorf("不是管理员时不能用：%v", titles)
 	}
+}
+
+// queued 收下排队的变化，直到 want 成立。其余更新交给 seen。
+func (r *chatRoom) queued(want []string, seen func(protocol.ChatOutgoing)) {
+	r.t.Helper()
+	for {
+		m := r.next()
+		if m.Queue == nil {
+			if seen != nil {
+				seen(m)
+			}
+			continue
+		}
+		if slices.Equal(m.Queue.MessageIDs, want) {
+			return
+		}
+	}
+}
+
+func TestRoomQueuesAndJumps(t *testing.T) {
+	r := controlled(t)
+	r.site.Hello.ChatQueue = true
+	long := strings.Repeat("浇水要看土。", 20)
+	hold := make(chan struct{})
+	defer close(hold)
+	r.model.script(reply{text: long, hold: hold}, reply{text: "三升"}, reply{text: "白色的"})
+	first := r.say("小明", "详细讲讲浇水", mention)
+	m := r.next()
+	for m.Process == nil || m.Process.State == protocol.ProcessWorking {
+		m = r.next()
+	}
+	// 已经在写了，后面的问题排队，不打断。
+	second := r.say("小明", "盆要什么颜色", mention)
+	r.queued([]string{second}, nil)
+	third := r.say("小明", "一次浇多少", mention)
+	r.queued([]string{second, third}, nil)
+	other := r.say("小红", "有虎尾兰吗", mention)
+	r.queued([]string{second, third, other}, nil)
+
+	for _, id := range []string{first, other, "没有"} {
+		if err := r.client.NextChat(t.Context(), protocol.ChatNext{RoomID: "r1", MessageID: id}); err == nil {
+			t.Errorf("%s 不能插到前面", id)
+		}
+	}
+	if err := r.client.NextChat(t.Context(), protocol.ChatNext{RoomID: "r1", MessageID: third}); err != nil {
+		t.Fatal(err)
+	}
+	stopped := false
+	r.queued([]string{second, other}, func(m protocol.ChatOutgoing) {
+		stopped = stopped || m.Process != nil && m.Process.State == protocol.ProcessStopped && m.Process.StoppedByUser
+	})
+	if !stopped {
+		t.Error("正在写的应停下")
+	}
+	answer := func() protocol.ChatOutgoing {
+		for {
+			if m := r.next(); m.Process != nil && m.Process.State == protocol.ProcessDone {
+				return m
+			}
+		}
+	}
+	if m := answer(); m.Text != "三升" || m.ReplyTo != third {
+		t.Errorf("应先回应插到前面的一条：%+v", m)
+	}
+	if m := answer(); m.Text != "白色的" || m.ReplyTo != second {
+		t.Errorf("再按顺序回应：%+v", m)
+	}
+}
+
+func TestRoomSaysWhyItEnded(t *testing.T) {
+	r := controlled(t)
+	r.model.script(reply{text: strings.Repeat("浇水要看土。", 20) + "然后", truncated: true}, reply{status: 500}, reply{status: 500}, reply{status: 500}, reply{status: 500})
+	r.say("小明", "详细讲讲浇水", mention)
+	if m, _ := r.final(); m.Process.State != protocol.ProcessStopped || m.Process.Reason != protocol.ReasonLength || !strings.HasSuffix(m.Text, "然后") {
+		t.Errorf("写到上限时应留下写出的部分并说明：%+v", m)
+	}
+	r.app.Chat.Wait(t.Context())
+	r.say("小明", "虎尾兰呢", mention)
+	if m, _ := r.final(); m.Process.State != protocol.ProcessStopped || m.Process.Reason != protocol.ReasonModel {
+		t.Errorf("模型没有响应时应说明：%+v", m)
+	}
+	r.app.Chat.Wait(t.Context())
+
+	config, err := r.app.Assistant.Settings.Get(t.Context(), r.siteID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Limits.Tokens = 1
+	if err := r.app.Assistant.Settings.Save(t.Context(), r.siteID, config); err != nil {
+		t.Fatal(err)
+	}
+	r.say("小明", "还在吗", mention)
+	if m, _ := r.final(); m.Process.State != protocol.ProcessStopped || m.Process.Reason != protocol.ReasonQuota || m.Process.ResetsAt == nil {
+		t.Errorf("用量到上限时应说明什么时候恢复：%+v", m)
+	}
+}
+
+func TestRoomShowsWhatItReads(t *testing.T) {
+	r := controlled(t)
+	r.model.script(reply{text: "看过了"})
+	pdf := "data:application/pdf;base64," + base64.StdEncoding.EncodeToString([]byte("%PDF-1.4\n<</Type/Pages/Count 12>>"))
+	asked := r.say("小明", "看看清单", func(m *protocol.ChatMessage) {
+		m.Mentioned = true
+		m.Files = []protocol.ChatFile{{Name: "清单.pdf", Data: pdf}, {Name: "备注.txt", Data: "data:text/plain;base64,aGk="}}
+	})
+	m, _ := r.final()
+	i := slices.IndexFunc(m.Process.Steps, func(s protocol.Step) bool { return s.Icon == protocol.IconFile })
+	want := []protocol.Attachment{{MessageID: asked, Name: "清单.pdf", Pages: 12}, {MessageID: asked, Name: "备注.txt"}}
+	if i < 0 || !slices.Equal(m.Process.Steps[i].Attachments, want) {
+		t.Errorf("应写明在读哪些文件、一共几页：%+v", m.Process.Steps)
+	}
+}
+
+func TestRoomApprovalExpires(t *testing.T) {
+	r := controlled(t)
+	r.app.Chat.Scale = 0.0005
+	r.addAgent(connect.Agent{Command: []string{os.Args[0]}, Env: map[string]string{fakeAgent: "1"}, Audience: assistant.Audience{Rooms: []string{assistant.AnyRoom}}})
+	r.model.script(reply{tools: []toolUse{{"mofu_run_agent", `{"agent":"小码","task":"跑测试"}`}}}, reply{text: "没跑成"})
+	r.say("小明", "跑一下测试", byAdmin)
+	asked := ""
+	for {
+		m := r.next()
+		if a := m.Process.Approval; a != nil {
+			asked = a.UserID
+		}
+		if m.Process.State == protocol.ProcessStopped {
+			if m.Process.Reason != protocol.ReasonApproval || m.Process.StoppedByUser {
+				t.Errorf("没人同意时应说明：%+v", m.Process)
+			}
+			break
+		}
+	}
+	if asked != "id-小明" {
+		t.Errorf("应写明由谁决定：%q", asked)
+	}
+	r.app.Chat.Wait(t.Context())
+	r.quiet()
 }

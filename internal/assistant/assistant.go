@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"slices"
 	"strings"
 	"sync"
@@ -373,6 +374,8 @@ type run struct {
 	owed      string
 	cards     []protocol.ChatCard
 	reactions []protocol.ChatReaction
+	// truncated 表示回答写到长度上限就断了。
+	truncated bool
 	// choices 与 picks 是随发言给出的答案和推荐。
 	choices []protocol.Choice
 	picks   *protocol.Picks
@@ -480,9 +483,29 @@ func (r *run) execute(ctx context.Context, past []StoredMessage) {
 // Problem 说明这次为什么没有说完，可以给任何人看。
 func Problem(err error) string { return publicError(err) }
 
+// ErrOverBudget 表示网站今天的用量到了管理员设的上限。
+var ErrOverBudget = errors.New("今天的用量到上限了")
+
+// Reason 说明 err 属于哪一类，都不是时为空。
+func Reason(err error) protocol.ProcessReason {
+	_, answered := errors.AsType[*llm.APIError](err)
+	_, unreachable := errors.AsType[net.Error](err)
+	switch {
+	case errors.Is(err, ErrOverBudget), llm.KeyTrouble(err) == llm.KeyBroke:
+		return protocol.ReasonQuota
+	case errors.Is(err, context.DeadlineExceeded):
+		return protocol.ReasonTimeout
+	case errors.Is(err, models.ErrNotConfigured), answered, unreachable:
+		return protocol.ReasonModel
+	}
+	return ""
+}
+
 // publicError 不把供应商的错误细节展示给访客，完整原因在日志与用量记录中。
 func publicError(err error) string {
 	switch {
+	case Reason(err) == protocol.ReasonQuota:
+		return "额度用完了。"
 	case errors.Is(err, models.ErrNotConfigured):
 		return "还没有配置可用的模型。"
 	case errors.Is(err, context.DeadlineExceeded):
@@ -675,6 +698,7 @@ func (r *run) converse(ctx context.Context, system string, messages []llm.Messag
 		}
 		// 截断时工具参数可能不完整，不能执行。
 		if resp.Truncated || (len(calls) == 0 && step == steps-1) {
+			r.truncated = resp.Truncated && reply.Len() > 0
 			return r.admit(toolbox, reply.String()), nil
 		}
 		if len(calls) == 0 {

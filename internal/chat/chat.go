@@ -205,12 +205,18 @@ type live struct {
 	// reactedAt 是上次主动点表情的时间，reactedTo 是那条消息，不重复点。
 	reactedAt time.Time
 	reactedTo string
+	// queued 是上次告诉网站的排队情况。
+	queued []string
 	// draft 是正在写、已经显示出来的发言，说完后清空。
 	draft *draft
 }
 
 // call 是一条点名消息。
-type call struct{ id, sender string }
+type call struct {
+	id, sender string
+	// alone 表示对方要求先回应这一条，不和他的其他问题合在一起。
+	alone bool
+}
 
 // tell 表示今天还没有告诉过这个人用到上限了，同一天只说一次。
 func (l *live) tell(person, day string) bool {
@@ -247,6 +253,10 @@ func (l *live) enqueue(c call) {
 func (l *live) next() (ids []string, sender string) {
 	if len(l.calls) == 0 {
 		return nil, ""
+	}
+	if c := l.calls[0]; c.alone {
+		l.calls = slices.Clone(l.calls[1:])
+		return []string{c.id}, c.sender
 	}
 	sender = l.calls[0].sender
 	l.calls = slices.DeleteFunc(slices.Clone(l.calls), func(v call) bool {
@@ -373,6 +383,11 @@ func (s *Service) ReceiveFull(ctx context.Context, current *site.Site, in protoc
 		if err := s.remove(ctx, current.ID, in.Room.ID, m.ID); err != nil {
 			return err
 		}
+		l := s.live(current.ID, in.Room.ID)
+		l.mu.Lock()
+		l.calls = slices.DeleteFunc(slices.Clone(l.calls), func(c call) bool { return c.id == m.ID })
+		s.tellQueue(current, in.Room.ID, l)
+		l.mu.Unlock()
 		s.Assistant.EmitEvent(assistant.HostEvent{
 			Name: "message.deleted",
 			Scope: assistant.Scope{
@@ -515,7 +530,7 @@ func (s *Service) ReceiveFull(ctx context.Context, current *site.Site, in protoc
 		s.send(current.ID, protocol.ChatOutgoing{RoomID: room.ID, Typing: true})
 	}
 	if level == called {
-		l.enqueue(call{m.ID, m.Sender.ID})
+		l.enqueue(call{id: m.ID, sender: m.Sender.ID})
 		if !room.Comments {
 			// 撤回后再次收到同编号的消息，不沿用上一次的功能。
 			l.offers = slices.DeleteFunc(l.offers, func(o offer) bool { return o.messageID == m.ID })
@@ -526,10 +541,12 @@ func (s *Service) ReceiveFull(ctx context.Context, current *site.Site, in protoc
 				l.offers = append(l.offers, offer{messageID: m.ID, sender: m.Sender.ID, peer: in.Peer, functions: in.Functions, notes: limitFunctionNotes(in.FunctionNotes)})
 			}
 		}
-		if l.thinking != nil && l.restarts < maxRestarts && (l.answering == "" || l.answering == m.Sender.ID) {
+		if l.thinking != nil && l.restarts < maxRestarts && (l.answering == "" || l.answering == m.Sender.ID) && (!current.Hello.ChatQueue || !l.draft.settled(s.delay(supplementFor))) {
 			// 对方还在补充，把新消息一起考虑进去。别人叫它时排在后面，不打断这一次。
 			l.restarts++
 			l.thinking()
+		} else if l.busy {
+			s.tellQueue(current, room.ID, l)
 		}
 	}
 	s.schedule(l, level, current, room.ID)
@@ -836,6 +853,7 @@ func (s *Service) handle(current *site.Site, roomID string, l *live) {
 		return
 	}
 	calls, sender := l.next()
+	s.tellQueue(current, roomID, l)
 	level, unseen, why := l.level, l.unseen, occasion{called: len(calls) > 0, decided: l.decided}
 	l.decided = nil
 	if level == overheard {
@@ -849,16 +867,17 @@ func (s *Service) handle(current *site.Site, roomID string, l *live) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	stopped := errors.Is(context.Cause(ctx), errStopped)
-	interrupted := errors.Is(err, context.Canceled) && len(l.calls) > 0 && !stopped
+	expired := errors.Is(context.Cause(ctx), errExpired)
+	interrupted := errors.Is(err, context.Canceled) && len(l.calls) > 0 && !stopped && !expired
 	l.busy, l.answering, l.thinking, l.stop = false, "", nil, nil
 	switch {
 	case interrupted:
 		again := make([]call, len(calls), len(calls)+len(l.calls))
 		for i, id := range calls {
-			again[i] = call{id, sender}
+			again[i] = call{id: id, sender: sender}
 		}
 		l.calls, l.decided = append(again, l.calls...), append(why.decided, l.decided...)
-	case err != nil && !stopped:
+	case err != nil && !stopped && !expired && !errors.Is(err, assistant.ErrOverBudget):
 		slog.Warn("聊天回复失败", "site", current.ID, "room", roomID, "error", err)
 	}
 	if !interrupted {
@@ -867,8 +886,13 @@ func (s *Service) handle(current *site.Site, roomID string, l *live) {
 			// 说完的草稿已经结束，这里只处理没有说成的。想过之后决定不说话不算出错。
 			end := ending{state: protocol.ProcessStopped}
 			switch {
+			case expired:
+				end.problem, end.reason = "没有人在时限内同意，这件事没有做。", protocol.ReasonApproval
 			case err != nil:
-				end.problem = assistant.Problem(err)
+				end.problem, end.reason = assistant.Problem(err), assistant.Reason(err)
+				if over, ok := errors.AsType[*overBudget](err); ok {
+					end.resets = &over.until
+				}
 			case result == passed:
 				end.state = protocol.ProcessDone
 			}
@@ -1028,6 +1052,11 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 		}
 	}
 	if over, err := s.Assistant.OverBudget(ctx, current.ID, config); err != nil || over {
+		if over && len(calls) > 0 && reach.Platform == "" && current.Hello.ChatProcess {
+			// 能显示过程的网站上直说，不然对方会一直等。
+			s.draftFor(current, l, *room, config, calls[len(calls)-1]).begin()
+			return away, &overBudget{config.Today().AddDate(0, 0, 1)}
+		}
 		return away, err
 	}
 	// report 表示只是来告诉对方代办的结果，这时没有新的要求，不能再提出操作。
@@ -1045,7 +1074,7 @@ func (s *Service) respond(ctx context.Context, current *site.Site, roomID string
 	}
 	var d *draft
 	if level == called && len(calls) > 0 && reach.Platform == "" && current.Hello.ChatProcess {
-		d = s.draftFor(current.ID, l, *room, config, calls[len(calls)-1])
+		d = s.draftFor(current, l, *room, config, calls[len(calls)-1])
 		d.begin()
 	}
 	// 看不到过程的聊天室从听语音、看图起就一直显示正在输入。
@@ -1382,7 +1411,11 @@ func (s *Service) deliver(ctx context.Context, siteID string, room Room, config 
 	shown, whole := d.shown()
 	// 答案和推荐显示在话的下面，分成几条会隔开。
 	attached := len(said.Choices) > 0 || said.Picks != nil
-	segments := capChatSegments(t.express(said.Text, config.Split && !whole && !attached), maxChatPiece)
+	segments := capChatSegments(t.express(said.Text, config.Split && !whole && !attached && !said.Truncated), maxChatPiece)
+	written := ending{state: protocol.ProcessDone, steps: said.Steps, choices: said.Choices, picks: said.Picks}
+	if said.Truncated {
+		written.state, written.reason, written.problem = protocol.ProcessStopped, protocol.ReasonLength, "写到长度上限，话没有说完。"
+	}
 	silentReply := strings.Contains(said.Text, silence)
 	hasMedia := said.Voice != nil || said.Sticker != "" || len(said.Pictures) > 0 || len(said.Files) > 0 || len(said.Cards) > 0 || attached
 	if len(segments) == 0 && len(said.Reactions) == 0 && (!hasMedia || silentReply) {
@@ -1401,7 +1434,7 @@ func (s *Service) deliver(ctx context.Context, siteID string, room Room, config 
 		}
 	}
 	if shown && !sent {
-		d.finish(ending{state: protocol.ProcessDone, steps: said.Steps, choices: said.Choices, picks: said.Picks})
+		d.finish(written)
 	}
 	attach := func(out protocol.ChatOutgoing) {
 		out.RoomID = roomID
@@ -1410,7 +1443,8 @@ func (s *Service) deliver(ctx context.Context, siteID string, room Room, config 
 	for i, v := range segments {
 		if i == 0 && shown {
 			// 对方已经看到它在写了，直接写完，不再模拟打字和错字。
-			if !d.finish(ending{state: protocol.ProcessDone, steps: said.Steps, text: v.text, choices: said.Choices, picks: said.Picks}) {
+			written.text = v.text
+			if !d.finish(written) {
 				return away, nil
 			}
 			continue
@@ -1651,7 +1685,11 @@ func (s *Service) lookAtImages(ctx context.Context, siteID, roomID string, l *li
 	l.mu.Unlock()
 	var failed atomic.Bool
 	if len(fresh) > 0 {
-		done := d.doing("看图片", protocol.IconImage)
+		looking := make([]protocol.Attachment, len(fresh))
+		for i, p := range fresh {
+			looking[i].MessageID = p.id
+		}
+		done := d.doing("看图片", protocol.IconImage, looking...)
 		defer func() {
 			if failed.Load() {
 				done("error")

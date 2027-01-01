@@ -399,6 +399,7 @@ test("站内聊天支持登记文件能力并双向收发文件，也能停下�
 		},
 	});
 	await site.stopChat({ room_id: "r1", id: "c1" });
+	await site.nextChat({ room_id: "r1", message_id: "m2" });
 	await site.decideChat("ap/1", { room_id: "r1", user_id: "u1", decision: "once" });
 	stopFiles.abort();
 	await done;
@@ -412,6 +413,7 @@ test("站内聊天支持登记文件能力并双向收发文件，也能停下�
 	});
 	assert.deepEqual((outgoing[0] as { file: unknown }).file, replyFile);
 	assert.deepEqual(received["/v1/site/chat/stop"], { room_id: "r1", id: "c1" });
+	assert.deepEqual(received["/v1/site/chat/next"], { room_id: "r1", message_id: "m2" });
 	assert.deepEqual(received["/v1/site/chat/approvals/ap%2F1"], { room_id: "r1", user_id: "u1", decision: "once" });
 });
 

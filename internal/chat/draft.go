@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"sync"
@@ -8,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/VOD-Studio/mofubot/internal/settings"
+	"github.com/VOD-Studio/mofubot/internal/site"
 	"github.com/VOD-Studio/mofubot/internal/store"
 	"github.com/VOD-Studio/mofubot/protocol"
 )
@@ -110,6 +112,9 @@ type ending struct {
 	// byUser 与 problem 说明为什么停下。
 	byUser  bool
 	problem string
+	reason  protocol.ProcessReason
+	// resets 是额度恢复的时间，不知道时为空。
+	resets  *time.Time
 	choices []protocol.Choice
 	picks   *protocol.Picks
 }
@@ -127,11 +132,11 @@ func (d *draft) begin() {
 }
 
 // doing 显示开始想之前正在做的事，返回的函数在结束时用步骤的状态调用，为空时不再显示这一步。
-func (d *draft) doing(title, icon string) func(status string) {
+func (d *draft) doing(title, icon string, attachments ...protocol.Attachment) func(status string) {
 	if d == nil || d.hidden {
 		return func(string) {}
 	}
-	step, started := protocol.Step{ID: store.NewID("step"), Kind: protocol.StepTool, Title: title, Icon: icon, Status: "running"}, time.Now()
+	step, started := protocol.Step{ID: store.NewID("step"), Kind: protocol.StepTool, Title: title, Icon: icon, Status: "running", Attachments: attachments}, time.Now()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.before = append(d.before, step)
@@ -152,6 +157,16 @@ func (d *draft) doing(title, icon string) func(status string) {
 			d.later()
 		}
 	}
+}
+
+// settled 判断已经想了一会儿，这时的新问题另外排队，不再打断。
+func (d *draft) settled(after time.Duration) bool {
+	if d == nil {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.id != "" && !d.ended && (d.text != "" || time.Since(d.started) >= after)
 }
 
 // shown 判断有没有显示出来，whole 表示回答也已经显示了一部分。
@@ -187,7 +202,7 @@ func (d *draft) finish(end ending) bool {
 	d.approval = nil
 	if end.state == protocol.ProcessStopped {
 		// 已经写出的部分对方看过了，留着。
-		end.text = d.text
+		end.text = cmp.Or(end.text, d.text)
 	}
 	// 停在半路的步骤不会再有结果。
 	d.before, d.steps = halted(d.before), halted(d.steps)
@@ -197,7 +212,7 @@ func (d *draft) finish(end ending) bool {
 	}
 	return d.send(protocol.ChatOutgoing{ID: d.id, RoomID: d.roomID, ReplyTo: d.replyTo, Text: end.text, Process: &protocol.ChatProcess{
 		State: end.state, Steps: slices.Concat(d.before, d.steps), Model: d.model, Tokens: d.tokens, MS: max(time.Since(d.started).Milliseconds(), 1),
-		StoppedByUser: end.byUser, Problem: end.problem, Choices: end.choices, Picks: end.picks,
+		StoppedByUser: end.byUser, Problem: end.problem, Reason: end.reason, ResetsAt: end.resets, Choices: end.choices, Picks: end.picks,
 	}})
 }
 
@@ -221,15 +236,16 @@ func halted(steps []protocol.Step) []protocol.Step {
 }
 
 // draftFor 准备这次发言的草稿，网站不支持或管理员关闭了展示时返回 nil。
-func (s *Service) draftFor(siteID string, l *live, room Room, config settings.Settings, replyTo string) *draft {
+func (s *Service) draftFor(current *site.Site, l *live, room Room, config settings.Settings, replyTo string) *draft {
 	if config.Process == settings.ProcessOff && !config.Stream || room.Comments {
 		return nil
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.draft == nil {
-		l.draft = &draft{started: time.Now(), roomID: room.ID, hidden: config.Process == settings.ProcessOff, send: func(out protocol.ChatOutgoing) bool { return s.send(siteID, out) }}
-		if !room.Direct {
+		l.draft = &draft{started: time.Now(), roomID: room.ID, hidden: config.Process == settings.ProcessOff, send: func(out protocol.ChatOutgoing) bool { return s.send(current.ID, out) }}
+		// 私聊里只有后面还排着别的问题时，才需要说明在回哪一条。
+		if !room.Direct || current.Hello.ChatQueue && len(l.calls) > 0 {
 			l.draft.replyTo = replyTo
 		}
 	}

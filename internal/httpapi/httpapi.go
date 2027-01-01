@@ -389,6 +389,12 @@ func (s *Server) siteRoutes() {
 			noContent(w, r, s.Chat.Stop(current.ID, in))
 		}
 	})
+	handle("POST /v1/site/chat/next", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
+		var in protocol.ChatNext
+		if decode(w, r, 4<<10, &in) {
+			noContent(w, r, s.Chat.Next(current.ID, in))
+		}
+	})
 	handle("POST /v1/site/chat/approvals/{id}", func(w http.ResponseWriter, r *http.Request, current *site.Site) {
 		var in protocol.ChatDecision
 		if decode(w, r, 4<<10, &in) {

@@ -2138,6 +2138,7 @@
 		"指令": "Commands"
 	},
 	"server": {
+		"今天的用量到上限了": "Today's usage limit has been reached",
 		"decision 必须是 once、always 或 reject": "decision must be once, always or reject",
 		"无法识别 Telegram 接口响应（状态 {0}）": "Invalid Telegram API response (status {0})",
 		"Telegram 接口不存在，请检查接口地址和令牌": "Telegram endpoint not found. Check the endpoint and token",

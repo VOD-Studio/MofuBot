@@ -24,6 +24,9 @@ type filed struct {
 	native    []llm.File
 	summary   string
 	described bool
+	// attachments 是其中要读的文件，shown 表示已经在回答过程里写过在读它们。
+	attachments []protocol.Attachment
+	shown       bool
 }
 
 // ingestFiles 解析新消息附带的文件，把图片/语音分别送进既有链路，把文本与 PDF 缓存在房间状态里。
@@ -42,6 +45,7 @@ func ingestFiles(l *live, m protocol.ChatMessage, blocked []string) string {
 			continue
 		}
 		info := assistant.InspectFile(name, mime, data)
+		read := protocol.Attachment{MessageID: m.ID, Name: clip(info.Name, 200)}
 		switch info.Kind {
 		case assistant.FileImage:
 			if len(imgURLs) < maxImages {
@@ -53,11 +57,15 @@ func ingestFiles(l *live, m protocol.ChatMessage, blocked []string) string {
 			l.voices = slices.Clone(l.voices[max(len(l.voices)-keepVoices, 0):])
 			summaries = append(summaries, fmt.Sprintf("%s（%s）", info.Name, assistant.FormatSize(info.Size)))
 		case assistant.FileNative:
-			entry.native = append(entry.native, llm.File{Name: info.Name, Data: info.DataURL})
+			if info.MIME == "application/pdf" {
+				read.Pages = assistant.PDFPages(data)
+			}
+			entry.native, entry.attachments = append(entry.native, llm.File{Name: info.Name, Data: info.DataURL}), append(entry.attachments, read)
 			entry.blocks = append(entry.blocks, assistant.FormatFileBlock(info))
 			summaries = append(summaries, fmt.Sprintf("%s（%s）", info.Name, assistant.FormatSize(info.Size)))
 		case assistant.FileText:
 			if !settings.Blocked(info.Text, blocked) {
+				entry.attachments = append(entry.attachments, read)
 				entry.blocks = append(entry.blocks, assistant.FormatFileBlock(info))
 				summaries = append(summaries, fmt.Sprintf("%s（%s）：%s", info.Name, assistant.FormatSize(info.Size), clip(info.Text, 600)))
 			} else {
@@ -110,17 +118,22 @@ func filesFor(l *live, messages []Message, target int) ([]llm.File, []string, in
 func (s *Service) readIncomingFiles(ctx context.Context, siteID, roomID string, l *live, d *draft) {
 	l.mu.Lock()
 	var fresh []filed
+	var reading []protocol.Attachment
 	for i, f := range l.files {
+		if !f.shown {
+			reading = append(reading, f.attachments...)
+			l.files[i].shown = true
+		}
 		if !f.described && len(f.native) > 0 {
 			fresh = append(fresh, f)
 			l.files[i].described = true
 		}
 	}
 	l.mu.Unlock()
-	if len(fresh) == 0 {
+	if len(fresh) == 0 && len(reading) == 0 {
 		return
 	}
-	done := d.doing("读文件", protocol.IconFile)
+	done := d.doing("读文件", protocol.IconFile, reading...)
 	var failed atomic.Bool
 	defer func() {
 		if failed.Load() {
@@ -143,7 +156,7 @@ func (s *Service) readIncomingFiles(ctx context.Context, siteID, roomID string, 
 				l.mu.Lock()
 				for i := range l.files {
 					if l.files[i].id == item.id {
-						l.files[i].described = false
+						l.files[i].described, l.files[i].shown = false, false
 					}
 				}
 				l.mu.Unlock()

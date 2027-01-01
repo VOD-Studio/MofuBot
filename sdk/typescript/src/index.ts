@@ -7,6 +7,7 @@ import {
 	type ChatCommandsRequest,
 	type ChatDecision,
 	type ChatIncoming,
+	type ChatNext,
 	type ChatOutgoing,
 	type ChatPolicy,
 	type ChatStop,
@@ -250,6 +251,11 @@ export class MofuBot {
 	/** 让一条还没说完的发言停下。谁能这样做由网站判断，已经说完时抛出 404 */
 	async stopChat(request: ChatStop): Promise<void> {
 		await this.#request("POST", "/v1/site/chat/stop", request);
+	}
+
+	/** 让正在写的回答停下，先回应排队的一条。调用前要核实是他本人点的，已经不在排队时抛出 404 */
+	async nextChat(request: ChatNext): Promise<void> {
+		await this.#request("POST", "/v1/site/chat/next", request);
 	}
 
 	/** 提交对 `ChatProcess.approval` 的决定，已经有了决定或过期时抛出 404 */
