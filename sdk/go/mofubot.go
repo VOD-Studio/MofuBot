@@ -292,6 +292,11 @@ func (c *Client) StopChat(ctx context.Context, in protocol.ChatStop) error {
 	return c.do(ctx, http.MethodPost, "/v1/site/chat/stop", in, nil)
 }
 
+// NextChat 让正在写的回答停下，先回应 in.MessageID。调用前要核实是发这条消息的人点的。已经不在排队时返回错误。
+func (c *Client) NextChat(ctx context.Context, in protocol.ChatNext) error {
+	return c.do(ctx, http.MethodPost, "/v1/site/chat/next", in, nil)
+}
+
 // DecideChat 提交对 ChatProcess.Approval 的决定，已经有了决定或过期时返回 not_found。
 func (c *Client) DecideChat(ctx context.Context, approvalID string, in protocol.ChatDecision) error {
 	return c.do(ctx, http.MethodPost, "/v1/site/chat/approvals/"+url.PathEscape(approvalID), in, nil)

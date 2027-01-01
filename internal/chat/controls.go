@@ -11,21 +11,65 @@ import (
 	"time"
 
 	"github.com/VOD-Studio/mofubot/internal/assistant"
+	"github.com/VOD-Studio/mofubot/internal/site"
 	"github.com/VOD-Studio/mofubot/internal/store"
 	"github.com/VOD-Studio/mofubot/protocol"
 )
 
 const (
 	// workTimeout 是能停下的聊天室里一次回答的时限。等人点头和外部智能体干活都要时间，对方不想等可以让它停下。
-	workTimeout = 20 * time.Minute
+	workTimeout = 30 * time.Minute
 	// approvalTimeout 之后按不同意处理。
-	approvalTimeout = 5 * time.Minute
+	approvalTimeout = 10 * time.Minute
 	// allowedFor 之内同一个人不用再同意同样的事，用一次就重新计时。
 	allowedFor = 10 * time.Minute
+	// supplementFor 之内的补充和前面的一起考虑，之后的另外排队，只对能显示排队的网站有效。
+	supplementFor = 4 * time.Second
 )
 
 // errStopped 是有人让它停下时的取消原因。
 var errStopped = errors.New("chat: stopped")
+
+// errExpired 是没有人在时限内同意时的取消原因。
+var errExpired = errors.New("chat: approval expired")
+
+// overBudget 是用量到了上限，until 是恢复的时间。
+type overBudget struct{ until time.Time }
+
+func (e *overBudget) Error() string { return assistant.ErrOverBudget.Error() }
+func (e *overBudget) Unwrap() error { return assistant.ErrOverBudget }
+
+// tellQueue 在排队的消息有变化时告诉网站。调用方持有 l.mu。
+func (s *Service) tellQueue(current *site.Site, roomID string, l *live) {
+	if !current.Hello.ChatQueue || strings.HasPrefix(roomID, ExternalPrefix) {
+		return
+	}
+	ids := make([]string, len(l.calls))
+	for i, c := range l.calls {
+		ids[i] = c.id
+	}
+	if !slices.Equal(ids, l.queued) {
+		l.queued = ids
+		s.send(current.ID, protocol.ChatOutgoing{RoomID: roomID, Queue: &protocol.ChatQueue{MessageIDs: ids}})
+	}
+}
+
+// Next 让正在写的回答停下，先回应排队的一条。正在回应别人时不行。
+func (s *Service) Next(siteID string, in protocol.ChatNext) error {
+	l := s.live(siteID, in.RoomID)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := slices.IndexFunc(l.calls, func(c call) bool { return c.id == in.MessageID })
+	if i < 0 || l.stop == nil || l.answering != l.calls[i].sender {
+		return store.ErrNotFound
+	}
+	first := l.calls[i]
+	first.alone = true
+	l.calls = append([]call{first}, slices.Delete(slices.Clone(l.calls), i, i+1)...)
+	l.draft.finish(ending{state: protocol.ProcessStopped, byUser: true})
+	l.stop(errStopped)
+	return nil
+}
 
 // approval 是正在等人同意的一件事。
 type approval struct {
@@ -89,7 +133,7 @@ func (s *Service) approver(l *live, d *draft, person string) assistant.Approver 
 			return nil
 		}
 		a := &approval{id: store.NewID("ap"), person: person, decision: make(chan protocol.Decision, 1)}
-		asking := &protocol.Approval{ID: a.id, Title: title, ExpiresAt: time.Now().Add(approvalTimeout)}
+		asking := &protocol.Approval{ID: a.id, UserID: person, Title: title, ExpiresAt: time.Now().Add(s.delay(approvalTimeout))}
 		asking.Detail, asking.Command = describe(details)
 		l.mu.Lock()
 		l.approval = a
@@ -103,7 +147,7 @@ func (s *Service) approver(l *live, d *draft, person string) assistant.Approver 
 			l.mu.Unlock()
 			d.approve(nil)
 		}()
-		timer := time.NewTimer(approvalTimeout)
+		timer := time.NewTimer(s.delay(approvalTimeout))
 		defer timer.Stop()
 		select {
 		case decision := <-a.decision:
@@ -116,10 +160,20 @@ func (s *Service) approver(l *live, d *draft, person string) assistant.Approver 
 			}
 			return rejected("用户没有同意，操作没有执行")
 		case <-timer.C:
+			l.expire()
 			return rejected("用户没有在时限内答复，操作没有执行")
 		case <-ctx.Done():
 			return rejected("对话已停止，操作没有执行")
 		}
+	}
+}
+
+// expire 在没有人同意时结束这次回答：那件事没有做，接着说下去也没有意义。
+func (l *live) expire() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.stop != nil {
+		l.stop(errExpired)
 	}
 }
 

@@ -63,6 +63,9 @@ type Hello struct {
 	// ChatControls 表示对方能在聊天室里让回答停下、答复 ChatProcess.Approval，见 ChatStop 与 ChatDecision。
 	// 要和 ChatProcess 一起使用。没有它时，需要同意的操作在聊天室里一律不做。
 	ChatControls bool `json:"chat_controls,omitempty"`
+	// ChatQueue 表示网站能显示哪些消息在排队等回应，见 ChatOutgoing.Queue 与 ChatNext。要和 ChatProcess 一起使用。
+	// 没有它时，同一个人在回答期间补充的话会打断这次回答，和前面的一起重新考虑。
+	ChatQueue bool `json:"chat_queue,omitempty"`
 	// Songs 表示有人点歌时，网站能提供原曲供 MofuBot 翻唱，见 SongRequest。
 	Songs bool `json:"songs,omitempty"`
 	// Grants 表示网站能替 MofuBot 向互通的其他网站申请权限，见 GrantsRequest。
@@ -1054,6 +1057,19 @@ type ChatOutgoing struct {
 	// Process 是这条发言的生成过程，只发给 Hello.ChatProcess 为真的网站。
 	// 有它时，同一个 ID 会发来多次，每次都是完整的内容，后面的替换前面的，直到 State 为 done 或 stopped。
 	Process *ChatProcess `json:"process,omitempty"`
+	// Queue 是这个聊天室里现在排队等回应的消息，单独成一条事件，每次都是完整的。只发给 Hello.ChatQueue 为真的网站。
+	Queue *ChatQueue `json:"queue,omitempty"`
+}
+
+// ChatQueue 列出正在排队的消息，先回应的在前，为空表示没有在排的。
+type ChatQueue struct {
+	MessageIDs []string `json:"message_ids"`
+}
+
+// ChatNext 让正在写的回答停下，先回应排队的一条。只有正在回应的是同一个人时才行，是不是他本人由网站核实。
+type ChatNext struct {
+	RoomID    string `json:"room_id"`
+	MessageID string `json:"message_id"`
 }
 
 // ChatProcess 是一条发言从思考到说完的过程。
@@ -1069,6 +1085,10 @@ type ChatProcess struct {
 	// StoppedByUser 与 Problem 说明为什么停下：有人让它停下，或是出了错。两者都没有时是它自己不说了。
 	StoppedByUser bool   `json:"stopped_by_user,omitempty"`
 	Problem       string `json:"problem,omitempty"`
+	// Reason 是 Problem 属于哪一类，不认识的按普通的出错处理。
+	Reason ProcessReason `json:"reason,omitempty"`
+	// ResetsAt 是额度什么时候恢复，只在 Reason 为 ReasonQuota 且知道时间时才有。
+	ResetsAt *time.Time `json:"resets_at,omitempty"`
 	// Choices 是反问时给出的现成答案，对方选中时作为普通消息发出，也可以不选、自己写。
 	Choices []Choice `json:"choices,omitempty"`
 	// Approval 是正在等提出要求的人同意的一件事，有了决定后不再出现。只发给 Hello.ChatControls 为真的网站。
@@ -1086,6 +1106,8 @@ type Choice struct {
 // Approval 是要提出要求的人同意才会做的一件事。
 type Approval struct {
 	ID string `json:"id"`
+	// UserID 是由谁决定，即提出要求的人。
+	UserID string `json:"user_id,omitempty"`
 	// Title 是要做什么。
 	Title string `json:"title"`
 	// Detail 是会碰到什么、有什么影响。
@@ -1158,6 +1180,33 @@ const (
 	ProcessStopped ProcessState = "stopped"
 )
 
+// ProcessReason 是没有说完的原因。
+type ProcessReason string
+
+// 没有说完的几类原因。
+const (
+	// ReasonModel 表示模型连不上或没有响应，不是提问的人的问题。
+	ReasonModel ProcessReason = "model"
+	// ReasonQuota 表示额度用完了，在恢复之前再试也没有用。
+	ReasonQuota ProcessReason = "quota"
+	// ReasonLength 表示写到长度上限，话没有说完，Text 是已经写出的部分。
+	ReasonLength ProcessReason = "length"
+	// ReasonApproval 表示到期没有人同意，那件事没有做。
+	ReasonApproval ProcessReason = "approval"
+	// ReasonTimeout 表示用的时间太长。
+	ReasonTimeout ProcessReason = "timeout"
+)
+
+// Attachment 是聊天里发来的图片或文件。
+type Attachment struct {
+	// MessageID 是哪条聊天消息里的。
+	MessageID string `json:"message_id"`
+	// Name 是文件名，图片没有。
+	Name string `json:"name,omitempty"`
+	// Pages 是文件一共有几页，数不出来时为 0。
+	Pages int `json:"pages,omitempty"`
+}
+
 // Step 是过程中的一步：想了一会儿，或用了一个工具。
 type Step struct {
 	ID string `json:"id"`
@@ -1175,6 +1224,8 @@ type Step struct {
 	Status string `json:"status"`
 	// Sources 是找到或读过的内容。
 	Sources []Source `json:"sources,omitempty"`
+	// Attachments 是这一步看的图片或文件。
+	Attachments []Attachment `json:"attachments,omitempty"`
 	// Tasks 是这一步分给几个助手同时去做的事，其他步骤没有。
 	Tasks []StepTask `json:"tasks,omitempty"`
 	// Plan 是这一步列出的计划，之后随进度更新。

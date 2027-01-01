@@ -25,6 +25,8 @@ export interface SiteInfo {
 	chat_process?: boolean;
 	/** 对方能在聊天室里让回答停下、答复 `ChatProcess.approval`，要和 `chat_process` 一起使用 */
 	chat_controls?: boolean;
+	/** 能显示哪些消息在排队等回应，和 chat_process 一起使用，见 `ChatOutgoing.queue` */
+	chat_queue?: boolean;
 	/** 有人点歌时能不能提供原曲，设置 `onSong` 后自动为真 */
 	songs?: boolean;
 	/** 能不能替 MofuBot 向互通的其他网站申请权限，设置 `onGrants` 后自动为真 */
@@ -306,6 +308,8 @@ export interface ChatOutgoing {
 	reaction?: ChatReaction;
 	/** 有它时同一个 id 会发来多次，每次都是完整内容，直到 state 为 done 或 stopped */
 	process?: ChatProcess;
+	/** 现在排队等回应的消息，单独成一条事件，每次都是完整的。只发给 chat_queue 为真的网站 */
+	queue?: ChatQueue;
 }
 
 export interface ChatReaction {
@@ -339,6 +343,10 @@ export interface ChatProcess {
 	/** 为什么停下：有人让它停下，或是出了错 */
 	stopped_by_user?: boolean;
 	problem?: string;
+	/** `problem` 属于哪一类，不认识的按普通的出错处理 */
+	reason?: "model" | "quota" | "length" | "approval" | "timeout" | (string & {});
+	/** 额度什么时候恢复，只在 `reason` 为 `quota` 且知道时间时才有 */
+	resets_at?: string;
 	/** 反问时给出的现成答案，对方选中时作为普通消息发出 */
 	choices?: Choice[];
 	/** 正在等提出要求的人同意的一件事，只发给 chat_controls 为真的网站 */
@@ -356,6 +364,8 @@ export interface Choice {
 /** 要提出要求的人同意才会做的一件事 */
 export interface Approval {
 	id: string;
+	/** 由谁决定，即提出要求的人 */
+	user_id?: string;
 	title: string;
 	/** 会碰到什么、有什么影响 */
 	detail?: string;
@@ -391,6 +401,26 @@ export interface ChatStop {
 	id: string;
 }
 
+/** 让正在写的回答停下，先回应排队的一条。要先核实是他本人点的 */
+export interface ChatNext {
+	room_id: string;
+	message_id: string;
+}
+
+/** 正在排队等回应的消息，先回应的在前 */
+export interface ChatQueue {
+	message_ids: string[];
+}
+
+/** 聊天里发来的图片或文件 */
+export interface Attachment {
+	message_id: string;
+	/** 文件名，图片没有 */
+	name?: string;
+	/** 一共有几页，数不出来时没有 */
+	pages?: number;
+}
+
 /** 提出要求的人对 `Approval` 的决定，always 表示这一轮对话里同样的事不用再问 */
 export interface ChatDecision {
 	room_id: string;
@@ -411,6 +441,8 @@ export interface Step {
 	/** running、ok，其他值都表示没有成功 */
 	status: string;
 	sources?: { title: string; url: string }[];
+	/** 这一步看的图片或文件 */
+	attachments?: Attachment[];
 	/** 这一步分给几个助手同时去做的事 */
 	tasks?: StepTask[];
 	/** 这一步列出的计划，之后随进度更新。status 为空表示还没开始 */

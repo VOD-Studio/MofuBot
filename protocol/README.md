@@ -309,7 +309,8 @@ MofuBot 分享时发出 `"card": { "type": "song", "id": "186016" }`，单独成
 - `plan` 是它列的计划，例如 `[{ "title": "量一量慢在哪", "status": "ok" }, { "title": "改掉它" }]`，没有 `status` 表示还没开始。计划变化时更新的是同一步。
 - `output` 是命令输出的末尾，`omitted` 是前面省略的行数。`files` 是改动的文件，例如 `[{ "path": "list.go", "added": 5, "removed": 3, "diff": "-旧的\n+新的" }]`，`diff` 每行以 `+`、`-` 或空格开头。
 - 来源网站的图标用 `GET /v1/icons/{域名}` 取，不需要凭据，可以直接写在图片地址里，例如 `https://mofubot.example/v1/icons/plants.example`。只有回答里出现过的网站才有，没有时返回 404，网站自己准备替代的样子。由 MofuBot 去取，读者的浏览器不用连接那些网站。
-- 结束时带有 `ms`（一共用的毫秒数）；管理员打开“显示模型和用量”后还有 `model` 和 `tokens`。`stopped` 时 `text` 保留已经写出的部分，`stopped_by_user` 表示有人让它停下，`problem` 是出错的简短原因。
+- `attachments` 是这一步看的图片或文件，例如 `[{ "message_id": "m1", "name": "清单.pdf", "pages": 12 }]`。图片没有 `name`，按 `message_id` 找到那条消息里的图；数不出页数时没有 `pages`。
+- 结束时带有 `ms`（一共用的毫秒数）；管理员打开“显示模型和用量”后还有 `model` 和 `tokens`。`stopped` 时 `text` 保留已经写出的部分，`stopped_by_user` 表示有人让它停下，`problem` 是出错的简短原因，`reason` 是它属于哪一类：`model` 模型连不上或没有响应，`quota` 额度用完（知道什么时候恢复时带 `resets_at`），`length` 写到长度上限、话没有说完，`approval` 到期没有人同意，`timeout` 用时太长。没有 `reason` 或不认识的，按普通的出错处理。
 - `choices` 是它反问时给出的现成答案，每项有 `title` 和可选的 `detail`。对方选中时，把 `title` 当作他发的普通消息转交给 MofuBot，不用另外提交。
 - `picks` 是推荐的几样东西，每项有 `kind`（`place`、`song`、`video`、`page`、`thing`）、`title`、`note`、`reason`、`url`。有 `compare` 时可以放在一起比，每项的 `values` 与它一一对应。
 - 除状态和用量外，以上内容来自模型、网页或外部程序，不可信：按纯文本显示，只打开 http 和 https 的网址。
@@ -325,12 +326,15 @@ MofuBot 分享时发出 `"card": { "type": "song", "id": "186016" }`，单独成
 - 同意：它要做需要点头的事（例如外部智能体想运行一条命令）时，`process` 带有 `approval`：
 
 ```json
-{ "id": "ap_1", "title": "推到 dev 分支", "command": "git push origin dev", "expires_at": "2026-01-01T00:05:00Z" }
+{ "id": "ap_1", "title": "推到 dev 分支", "command": "git push origin dev", "user_id": "u1", "expires_at": "2026-01-01T00:10:00Z" }
 ```
 
-  请提出要求的人选择，再提交 `POST /v1/site/chat/approvals/ap_1`，正文 `{ "room_id": "r1", "user_id": "u1", "decision": "once" }`。`decision` 是 `once`（这一次）、`always`（这一轮对话里同样的事不用再问）或 `reject`。`user_id` 由网站按登录状态填写，不是正在回应的那个人时按 404 处理。有了决定后，下一次更新不再带 `approval`；到期没有决定按不同意处理。
+  `user_id` 是由谁决定。请提出要求的人选择，再提交 `POST /v1/site/chat/approvals/ap_1`，正文 `{ "room_id": "r1", "user_id": "u1", "decision": "once" }`。`decision` 是 `once`（这一次）、`always`（这一轮对话里同样的事不用再问）或 `reject`。`user_id` 由网站按登录状态填写，不是正在回应的那个人时按 404 处理。有了决定后，下一次更新不再带 `approval`；10 分钟内没有决定时那件事不做，这条发言以 `stopped` 结束，`reason` 是 `approval`。
 
-回答已经结束、MofuBot 中途重启过，或 MofuBot 版本较旧时，两个接口都返回 404，网站自己把界面收好即可。聊天记录里有别人的话，所以只有网站管理员（`sender.admin`）提出时才会请求同意；其他人提出，或网站没有声明 `chat_controls` 时，这类事在聊天室里不会做。
+- 排队：登记网站时再写明 `"chat_queue": true` 后，正在回答时又收到的问题会排在后面，网站收到一条只有 `queue` 的发言，`{ "room_id": "r1", "queue": { "message_ids": ["m2"] } }`，每次都是完整的清单，先回应的在前，空的表示没有在排的。刚开始回答的几秒内同一个人补充的话不排队，和前面的一起考虑。没有声明时，补充的话会打断这次回答，和前面的一起重新考虑。
+- 先回这条：`POST /v1/site/chat/next`，正文 `{ "room_id": "r1", "message_id": "m2" }`。正在写的回答停下，接着回应这一条。网站要核实是发这条消息的人点的；正在回应的是别人，或它已经不在排队时返回 404。
+
+回答已经结束、MofuBot 中途重启过，或 MofuBot 版本较旧时，这些接口都返回 404，网站自己把界面收好即可。聊天记录里有别人的话，所以只有网站管理员（`sender.admin`）提出时才会请求同意；其他人提出，或网站没有声明 `chat_controls` 时，这类事在聊天室里不会做。
 
 ### 在聊天室里代办
 

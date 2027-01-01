@@ -101,6 +101,8 @@ type Publication struct {
 // Spoken 是一次发言的结果。
 type Spoken struct {
 	Text string
+	// Truncated 表示写到模型的长度上限，话没有说完。
+	Truncated bool
 	// Sticker 是附带的表情，格式同 Extra.Sticker。
 	Sticker string
 	// Pictures 是生成的图片，使用 data URL。
@@ -281,7 +283,7 @@ func (a *Assistant) Speak(ctx context.Context, s Speech) (Spoken, error) {
 	if config.Usage {
 		model, tokens = r.model, r.tokens
 	}
-	return Spoken{Choices: r.choices, Picks: r.picks, Model: model, Tokens: tokens, Steps: steps, Text: strings.TrimSpace(text), Sticker: r.extra.Sticker, Pictures: r.drawn, Voice: voice, Files: r.sentFiles, Cards: r.cards, Reactions: r.reactions, Published: r.published, TurnEmotion: recorded, finished: r.finished}, err
+	return Spoken{Truncated: err == nil && r.truncated, Choices: r.choices, Picks: r.picks, Model: model, Tokens: tokens, Steps: steps, Text: strings.TrimSpace(text), Sticker: r.extra.Sticker, Pictures: r.drawn, Voice: voice, Files: r.sentFiles, Cards: r.cards, Reactions: r.reactions, Published: r.published, TurnEmotion: recorded, finished: r.finished}, err
 }
 
 // wantsSong 匹配可能想听歌的话。
