@@ -2138,6 +2138,7 @@
 		"指令": "コマンド"
 	},
 	"server": {
+		"今天的用量到上限了": "今日の使用量が上限に達しました",
 		"decision 必须是 once、always 或 reject": "decision は once、always、reject のいずれかにしてください",
 		"无法识别 Telegram 接口响应（状态 {0}）": "Telegram API の応答が無効です（ステータス {0}）",
 		"Telegram 接口不存在，请检查接口地址和令牌": "Telegram の API が見つかりません。接続先とトークンを確認してください",
