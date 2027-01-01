@@ -39,6 +39,8 @@ type vendor struct {
 	painted []string
 	tried   []string
 	voices  []string
+	// hears 是各个识别模型返回的内容，没有写的听得懂。
+	hears map[string]string
 }
 
 func (v *vendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +78,13 @@ func (v *vendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"message":"没有音频"}`, http.StatusBadRequest)
 			return
 		}
-		_, _ = w.Write([]byte(`{"text":"明天去钓鱼"}`))
+		answer := `{"text":"明天去钓鱼"}`
+		for model, other := range v.hears {
+			if bytes.Contains(raw, []byte("\r\n\r\n"+model+"\r\n")) {
+				answer = other
+			}
+		}
+		_, _ = w.Write([]byte(answer))
 	case "/images/generations":
 		v.painted = append(v.painted, body.Model+"："+body.Prompt)
 		_, _ = fmt.Fprintf(w, `{"data":[{"b64_json":%q}]}`, base64.StdEncoding.EncodeToString(pixel(color.White)))

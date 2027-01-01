@@ -2413,6 +2413,8 @@
 		"OpenAI 兼容接口": "OpenAI-compatible API",
 		"适用于所有提供 /chat/completions 的服务，包括本地模型。": "Works with every service that offers /chat/completions, including local models.",
 		"模型没有返回图片": "The model returned no image",
+		"没有听出说了什么": "Couldn't make out what was said",
+		"没有返回识别的文字：{0}": "The service returned no transcript: {0}",
 		"图片过大": "The image is too large",
 		"图片内容损坏": "The image is damaged",
 		"语音没有接收完整": "The audio wasn't received completely",
