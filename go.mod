@@ -1,12 +1,12 @@
 module github.com/VOD-Studio/mofubot
 
-go 1.26.12
+go 1.27.4
 
 require (
 	github.com/coder/websocket v1.8.17
 	github.com/hajimehoshi/go-mp3 v0.3.4
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/thesyncim/gopus v0.1.2
+	github.com/thesyncim/gopus v0.2.11
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
