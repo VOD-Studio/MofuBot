@@ -87,6 +87,46 @@ func TestChatVoice(t *testing.T) {
 	}
 }
 
+// 听不出内容和出错都要换下一个模型，都不行就让它知道自己没听到。
+func TestChatVoiceFallsBackWhenUnheard(t *testing.T) {
+	r := newChatRoom(t)
+	v := &vendor{fakeModel: r.model, models: []string{"acme-asr", "backup-asr"}}
+	provider := r.addVendor(v)
+	var ids []string
+	for _, name := range v.models {
+		m, err := r.app.Assistant.Models.SaveModel(t.Context(), models.Model{ProviderID: provider, Model: name, Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, m.ID)
+	}
+	if err := r.app.Assistant.Models.SetRoute(t.Context(), models.TaskHearing, ids); err != nil {
+		t.Fatal(err)
+	}
+	const empty, broken = `{"text":" "}`, `{"error":{"message":"额度用完"}}`
+	for _, c := range []struct{ name, first, second, want string }{
+		{"空的换下一个", empty, `{"text":"明天去钓鱼"}`, "［语音内容：明天去钓鱼］"},
+		{"出错换下一个", broken, `{"text":"后天去爬山"}`, "［语音内容：后天去爬山］"},
+		{"都是空的", empty, empty, "［这段语音你没听清，不知道说了什么］"},
+		{"都出错", broken, broken, "［语音识别出错，你没有听到内容］"},
+	} {
+		v.mu.Lock()
+		v.hears = map[string]string{"acme-asr": c.first, "backup-asr": c.second}
+		v.mu.Unlock()
+		r.model.script(reply{text: c.name})
+		r.say("小明", "（发了语音）", func(m *protocol.ChatMessage) {
+			m.Mentioned, m.Voice = true, "data:audio/wav;base64,"+base64.StdEncoding.EncodeToString(llm.Silence(1e9).Data)
+		})
+		if out := r.next(); out.Text != c.name {
+			t.Fatalf("%s：%+v", c.name, out)
+		}
+		if seen := r.model.lastMessages(); !strings.Contains(seen, "（发了语音）"+c.want) {
+			t.Errorf("%s：应写明 %s：%s", c.name, c.want, seen)
+		}
+		r.quiet()
+	}
+}
+
 func TestDetectedVoiceIsSavedOnExistingModel(t *testing.T) {
 	h := newHarness(t)
 	v := &vendor{fakeModel: h.model, models: []string{"acme-tts"}}

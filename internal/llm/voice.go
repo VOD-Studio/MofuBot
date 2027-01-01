@@ -2,9 +2,11 @@ package llm
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -265,13 +267,18 @@ func (p *openAI) Listen(ctx context.Context, model string, sound Sound) (string,
 		return "", Usage{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	var out struct {
-		Text string `json:"text"`
-	}
-	if err := decode(resp.Body, &out); err != nil {
+	var raw json.RawMessage
+	if err := decode(resp.Body, &raw); err != nil {
 		return "", Usage{}, err
 	}
-	return strings.TrimSpace(out.Text), Usage{}, nil
+	var out struct {
+		Text *string `json:"text"`
+	}
+	// 有的服务出错时状态码仍是 200，不能当成没有人说话。
+	if err := json.Unmarshal(raw, &out); err != nil || out.Text == nil {
+		return "", Usage{}, fmt.Errorf("没有返回识别的文字：%s", errorMessage(raw))
+	}
+	return strings.TrimSpace(*out.Text), Usage{}, nil
 }
 
 // Voices 实现 Speaker。
@@ -296,8 +303,10 @@ type geminiAudio struct {
 	Candidates []struct {
 		Content struct {
 			Parts []struct {
-				Text   string `json:"text"`
-				Inline struct {
+				Text string `json:"text"`
+				// Thought 表示这一段是思考过程，不是结果。
+				Thought bool `json:"thought"`
+				Inline  struct {
 					MIME string `json:"mimeType"`
 					Data string `json:"data"`
 				} `json:"inlineData"`
@@ -394,7 +403,18 @@ func (p *gemini) Listen(ctx context.Context, model string, sound Sound) (string,
 	var text strings.Builder
 	for _, c := range out.Candidates {
 		for _, part := range c.Content.Parts {
-			text.WriteString(part.Text)
+			if !part.Thought {
+				text.WriteString(part.Text)
+			}
+		}
+	}
+	if text.Len() == 0 {
+		reason := out.Feedback.Reason
+		if len(out.Candidates) > 0 && out.Candidates[0].Finish != "STOP" {
+			reason = cmp.Or(reason, out.Candidates[0].Finish)
+		}
+		if reason != "" {
+			return "", usage, fmt.Errorf("没有返回识别的文字：%s", reason)
 		}
 	}
 	return strings.TrimSpace(text.String()), usage, nil

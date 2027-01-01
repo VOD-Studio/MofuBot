@@ -1616,12 +1616,21 @@ func (s *Service) listen(ctx context.Context, siteID, roomID string, l *live, d 
 			failed = true
 			return
 		}
-		if err == nil && text != "" && !settings.Blocked(text, blocked) {
-			err = s.heard(ctx, siteID, roomID, v.id, clip(text, 2000))
-		}
-		failed = failed || err != nil || text == ""
+		note := "语音内容：" + clip(text, 2000)
 		if err != nil {
+			failed = true
 			slog.Warn("识别聊天语音失败", "error", err)
+			// 不写明的话，它会以为对方什么都没说。
+			note = "语音识别出错，你没有听到内容"
+			if errors.Is(err, models.ErrUnheard) {
+				note = "这段语音你没听清，不知道说了什么"
+			}
+		} else if settings.Blocked(text, blocked) {
+			continue
+		}
+		if err := s.heard(ctx, siteID, roomID, v.id, note); err != nil {
+			failed = true
+			slog.Warn("保存聊天语音内容失败", "error", err)
 		}
 	}
 }

@@ -235,9 +235,9 @@ func (s *Service) saveFilesNote(ctx context.Context, siteID, roomID, id, text st
 	return err
 }
 
-// heard 把语音说的内容接在消息文字后面。
+// heard 把语音说的内容或没听清的说明接在消息文字后面。
 func (s *Service) heard(ctx context.Context, siteID, roomID, id, text string) error {
-	_, err := s.DB.Write.ExecContext(ctx, `UPDATE chat_messages SET text = text || ? WHERE site_id = ? AND room_id = ? AND id = ?`, "［语音内容："+text+"］", siteID, roomID, id)
+	_, err := s.DB.Write.ExecContext(ctx, `UPDATE chat_messages SET text = text || ? WHERE site_id = ? AND room_id = ? AND id = ?`, "［"+text+"］", siteID, roomID, id)
 	return err
 }
 

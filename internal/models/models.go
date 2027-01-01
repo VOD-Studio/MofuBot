@@ -65,6 +65,8 @@ var (
 	ErrNotConfigured = errors.New("没有配置可用的模型")
 	// ErrInvalid 表示后台提交的配置不合法。
 	ErrInvalid = errors.New("模型配置无效")
+	// ErrUnheard 表示模型正常返回，但没有听出说了什么。
+	ErrUnheard = errors.New("没有听出说了什么")
 )
 
 // Provider 是一个模型来源。
@@ -1133,14 +1135,18 @@ func (s *Service) Cover(ctx context.Context, call Call, song llm.Original, repor
 	})
 }
 
-// Listen 把语音写成文字，前一个模型失败时换下一个。
+// Listen 把语音写成文字，前一个模型失败或没听出内容时换下一个。都没听出来时返回 ErrUnheard。
 func (s *Service) Listen(ctx context.Context, call Call, sound llm.Sound) (string, error) {
 	return first(ctx, s, call, func(client llm.Provider, m Model) (string, llm.Usage, error) {
 		listener, ok := client.(llm.Listener)
 		if !ok {
 			return "", llm.Usage{}, fmt.Errorf("%w: %s 不支持语音识别", ErrInvalid, m.Name)
 		}
-		return listener.Listen(ctx, m.Model, sound)
+		text, usage, err := listener.Listen(ctx, m.Model, sound)
+		if err == nil && strings.TrimSpace(text) == "" {
+			err = ErrUnheard
+		}
+		return text, usage, err
 	})
 }
 
